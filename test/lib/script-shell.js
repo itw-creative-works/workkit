@@ -6,7 +6,7 @@
  * setup wires it (the wrapper, or on Windows the built executable), and the
  * env a `workkit` verb runs npm under (wiredNpmEnv).
  * Consumers: test/scripts/script-shell.test.js, script-shell-detached.test.js,
- * suite-hold.test.js, prove.test.js and workkit-cli/test-verb.test.js.
+ * suite-hold.test.js, prove.test.js, git-vars.test.js and workkit-cli/test-verb.test.js.
  */
 
 const fs = require('fs');
@@ -138,19 +138,25 @@ const mkWorld = () => {
   };
 };
 
+// `npm` or `npx`, by its name in `program`, run as npm below says.
+const runOf = (program) => (world, cwd, args, shell = world.wrapper, extra = {}) => {
+  const res = spawnBash([...NO_RC, '-c', `exec ${program} "$@"`, program, `--script-shell=${shell}`, ...args], {
+    cwd, env: { ...world.env, ...extra }, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
+  });
+  assert.notStrictEqual(res.status, null, `${program} ${args.join(' ')} finished: ${res.error || ''}`);
+  return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
+};
+
 /**
  * npm run in <cwd> with <args>, through the world's script shell unless `shell`
  * names another, with <extra> merged over the world's env. The flag goes first:
  * after a `--` npm hands it to the script instead. Started through run.js, so a
  * Windows child keeps the ComSpec a workspace package's `npm test` starts through.
  */
-const npm = (world, cwd, args, shell = world.wrapper, extra = {}) => {
-  const res = spawnBash([...NO_RC, '-c', 'exec npm "$@"', 'npm', `--script-shell=${shell}`, ...args], {
-    cwd, env: { ...world.env, ...extra }, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
-  });
-  assert.notStrictEqual(res.status, null, `npm ${args.join(' ')} finished: ${res.error || ''}`);
-  return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
-};
+const npm = runOf('npm');
+
+/** npx run the same way: `<args>` its command, a program of the repo's own `node_modules/.bin` among them. */
+const npx = runOf('npx');
 
 /** The record a green root run left for <repo> in <world>, or undefined. */
 const recorded = (world, repo) => {
@@ -183,5 +189,5 @@ const wiredNpmEnv = (world) => ({
 
 module.exports = {
   WRAPPER, EXE_CLAUDE_HOME, wireShell, scratchNpmrc, wiredNpmEnv,
-  cleanup, git, wrapperMissing, skipWithoutWrapper, mkRepo, mkWorld, npm, recorded, assertRecord, packaged,
+  cleanup, git, wrapperMissing, skipWithoutWrapper, mkRepo, mkWorld, npm, npx, recorded, assertRecord, packaged,
 };

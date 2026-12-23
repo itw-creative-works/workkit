@@ -62,6 +62,15 @@ describe('workflow/publish: the published branch', () => {
     cleanup(world.root);
   });
 
+  test('with GIT_INDEX_FILE at the clone\'s own index: the branch is published, and main has nothing staged', () => {
+    const world = mkWorld();
+    const { code, out } = publish({ ...world, env: { ...world.env, GIT_INDEX_FILE: path.join(world.tower, '.git', 'index') } });
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
+    assert.ok(fs.existsSync(path.join(fromPages(world), 'index.html')), 'the build is at the branch root');
+    assert.strictEqual(git(world.tower, 'diff', '--cached', '--name-only').stdout, '', 'main\'s index is as the publish left it');
+    cleanup(world.root);
+  });
+
   test('a second publish updates the branch rather than starting a new one', () => {
     const world = mkWorld();
     publish(world);

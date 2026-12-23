@@ -19,7 +19,7 @@ const {
 const {
   CHECK_MINUTES, skipOnWindows, FROZEN_LINE, checkSettings, rootHolding, rootWith, pidOf, reap,
   writesPid, silent, busy, ended, read, lastLine, realOf, handLock, claimNaming, actsAfter, writesAfter, deadPid, holding,
-  attachArgv, underEndWait, ridesSignals, nodeBody, launchBody,
+  attachArgv, underEndWait, ridesSignals, nodeBody, launchBody, STAYS, SPINS,
 } = require('../lib/supervise');
 const { scratchWorkflowHome } = require('../lib/workflow-home');
 const { runJob, runUnder, startRun } = require('../lib/kit-under');
@@ -60,7 +60,7 @@ const shortBusyChildren = (pidFile) => [
   "const { spawnSync } = require('child_process');",
   writesPid(pidFile),
   "const child = 'const end = Date.now() + 400; while (Date.now() < end) {}';",
-  "for (;;) spawnSync(process.execPath, ['-e', child]);",
+  `${SPINS} spawnSync(process.execPath, ['-e', child]);`,
 ].join('\n');
 const ignoresTerm = (pidFile) => `process.on('SIGTERM', () => {});\n${silent(pidFile)}`;
 // A silent parent of a child running <childScript>, in its own session when <detached>.
@@ -147,7 +147,7 @@ describe('detach: a run through runs.js and its lock', () => {
     const dir = mkTmp('detach-owner-');
     const lock = path.join(dir, 'lock');
     const go = path.join(dir, 'go');
-    const script = `const fs=require('fs');setInterval(()=>{if(fs.existsSync(${jsPath(go)}))process.exit(7)},50)`;
+    const script = `const fs=require('fs');setInterval(()=>{if(fs.existsSync(${jsPath(go)}))process.exit(7)},50);${STAYS}`;
     const runner = startRun(runJob(dir, script), { env: RUN_ENV });
     try {
       const pidFile = path.join(lock, 'pid');
@@ -183,7 +183,7 @@ describe('detach: a run through runs.js and its lock', () => {
       const lock = path.join(dir, 'lock');
       const go = path.join(dir, 'go');
       const first = startRun(runJob(dir,
-        `const fs=require('fs');setInterval(()=>{if(fs.existsSync(${jsPath(go)}))process.exit(0)},20)`), { env: RUN_ENV });
+        `const fs=require('fs');setInterval(()=>{if(fs.existsSync(${jsPath(go)}))process.exit(0)},20);${STAYS}`), { env: RUN_ENV });
       // B marks the moment its spin starts: under load its node can come up
       // after A would otherwise have finished and dropped the lock. It spins
       // with runs.js already loaded, so no start lies between.
@@ -194,7 +194,7 @@ describe('detach: a run through runs.js and its lock', () => {
           "const fs = require('fs');",
           `fs.writeFileSync(${jsPath(spinning)}, '');`,
           'let seen = false;',
-          `for (;;) { if (fs.existsSync(${jsPath(path.join(lock, 'done'))})) break; if (fs.existsSync(${jsPath(lock)})) seen = true; else if (seen) break; }`,
+          `${SPINS} { if (fs.existsSync(${jsPath(path.join(lock, 'done'))})) break; if (fs.existsSync(${jsPath(lock)})) seen = true; else if (seen) break; }`,
         ].join('\n'),
       });
       try {
@@ -250,7 +250,7 @@ describe('detach: a run through runs.js and its lock', () => {
     const marker = path.join(dir, 'attached');
     const lockPid = path.join(dir, 'lock', 'pid');
     const env = { ...machineEnv(), ...RUN_ENV };
-    const script = `const fs=require('fs');setInterval(()=>{if(fs.existsSync(${jsPath(go)}))process.exit(5)},50)`;
+    const script = `const fs=require('fs');setInterval(()=>{if(fs.existsSync(${jsPath(go)}))process.exit(5)},50);${STAYS}`;
     const first = startRun(runJob(dir, script), { env });
     let second;
     try {
@@ -439,7 +439,7 @@ describe('run-lock.js: askEnd', () => {
   });
 
   test('a lock holding another pid than the one asked about, both alive: 0 at once, no end file written', async () => {
-    const other = start(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30);']);
+    const other = start(process.execPath, ['-e', STAYS]);
     try {
       assert.ok(alive(other.pid), `the other process ${other.pid} lives`);
       const lock = claimedLockOf({ pid: `${other.pid}\n` });
@@ -494,7 +494,7 @@ describe('run-lock.js: askEnd', () => {
   test('an ending file and a pid that goes with no done file written: 2', async () => {
     const lock = claimedLockOf({ ending: '' });
     const end = path.join(lock, 'end');
-    const plain = start(process.execPath, ['-e', `const fs = require('fs'); setInterval(() => { if (fs.existsSync(${jsPath(end)})) process.exit(0); }, 50);`]);
+    const plain = start(process.execPath, ['-e', `const fs = require('fs'); setInterval(() => { if (fs.existsSync(${jsPath(end)})) process.exit(0); }, 50); ${STAYS};`]);
     try {
       fs.writeFileSync(path.join(lock, 'pid'), `${plain.pid}\n`);
       assert.strictEqual(await ask(lock, plain.pid), 2, 'a supervisor gone with no answer is 2');

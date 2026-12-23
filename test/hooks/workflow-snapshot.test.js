@@ -27,7 +27,7 @@ const { scratchKit, shimArgv, journalFileText } = require('../lib/identity');
 const { mods, ghEntry } = require('../lib/mods-inputs');
 const { underEnv } = require('../lib/under-env');
 const { followingRemoval } = require('../lib/link-follow');
-const { reap } = require('../lib/supervise');
+const { reap, STAYS, SPINS } = require('../lib/supervise');
 
 const KIT = path.join(__dirname, '..', '..');
 const SNAPSHOT = path.join(KIT, 'workflow', 'lib', 'snapshot.js');
@@ -210,7 +210,7 @@ const heldCopies = () => {
     "if (process.argv.slice(1).some((arg) => require('path').basename(arg) === 'tree-copy.js')) {",
     "  const fs = require('fs');",
     `  fs.writeFileSync(require('path').join(${JSON.stringify(started)}, String(process.pid)), '');`,
-    `  while (!fs.existsSync(${JSON.stringify(go)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);`,
+    `  ${SPINS} { if (fs.existsSync(${JSON.stringify(go)})) break; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); }`,
     '}',
     '',
   ].join('\n'));
@@ -484,7 +484,7 @@ describe('workflow:snapshot: two users at one moment', () => {
     const w = mkWorld();
     take(w, 5);
     const snap = snapshotDir(homeOf(w), w.repo);
-    const reader = start(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30);']);
+    const reader = start(process.execPath, ['-e', STAYS]);
     t.after(() => reader.end('SIGKILL'));
     fs.writeFileSync(path.join(snap, `used.${reader.pid}`), '');
     w.write('src/x.js', 'module.exports = 9;\n');

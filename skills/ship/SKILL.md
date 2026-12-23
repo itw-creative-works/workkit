@@ -1,7 +1,7 @@
 ---
 name: ship
-description: Ship the flow, commit, push, release (the version, the GitHub release and the publish), deploy, every step through one `workkit ship` call that fires the repo's hooks where each step happens; the owner's "commit" and "push" are the same call at an earlier stage, and "release" is "ship". - Use when the OWNER commands a ship, a release, a commit, a push or a deploy, by /workkit:ship, the word in their own message ("ship it", "ship this", "release it", "commit", "commit and push", "push", "deploy it"), or a yes to your question that asks for one. A passing mention ("we can ship later") is not it; no agent starts a ship without the owner's word.
-allowed-tools: Bash(workkit ship), Bash(workkit ship --*), Bash(workkit ship commit), Bash(workkit ship commit *), Bash(workkit ship push), Bash(workkit ship push *), Bash(workkit ship merge), Bash(workkit ship merge *), Bash(workkit ship release), Bash(workkit ship release *), Bash(workkit ship publish), Bash(workkit ship publish *), Bash(workkit ship items), Bash(workkit ship items *), Bash(workkit ship plan), Bash(workkit ship plan *), Bash(workkit review *), Bash(workkit issue *)
+description: Ship the flow, commit, push, release (the version, the GitHub release and the publish), deploy, every step through one `workkit ship` call that fires the repo's hooks where each step happens; the owner's "commit" and "push" are the same call at an earlier stage, "release" is "ship", and "deploy" is every step still left, then the deploy. - Use when the OWNER commands a ship, a release, a commit, a push or a deploy, by /workkit:ship, the word in their own message ("ship it", "ship this", "release it", "commit", "commit and push", "push", "deploy it"), or a yes to your question that asks for one. A passing mention ("we can ship later") is not it; no agent starts a ship without the owner's word.
+allowed-tools: Bash(workkit ship), Bash(workkit ship --*), Bash(workkit ship commit), Bash(workkit ship commit *), Bash(workkit ship push), Bash(workkit ship push *), Bash(workkit ship merge), Bash(workkit ship merge *), Bash(workkit ship release), Bash(workkit ship release *), Bash(workkit ship publish), Bash(workkit ship publish *), Bash(workkit ship deploy), Bash(workkit ship deploy *), Bash(workkit ship items), Bash(workkit ship items *), Bash(workkit ship plan), Bash(workkit ship plan *), Bash(workkit review *), Bash(workkit issue *)
 user-invocable: true
 ---
 # Ship a Release
@@ -14,7 +14,7 @@ user-invocable: true
   - At each prompt and stop in an opted-in repo, the `workflow:next` hook names the first stage still pending from the repo's real state, `Next: <stage> (<count>), then <later steps>, then <work>`.
     - The ship's steps come first, then the work: build the batch in hand, else plan a batch from the open issues no batch holds.
     - Put that line to the owner as one decision at the end of the reply, in the question shape (`skills/interview/SKILL.md` § How questions are asked), its choices only the line's steps and waiting, never a step of your own (`docs/hooks.md` § `workflow:next`).
-  - "ship" (or "release") runs every step the repo has, the deploy included (Step 5), with no question first.
+  - "ship" (or "release") and "deploy" each run every step the repo has, the deploy included (Step 5), with no question first (`docs/project-state.md` § Labels, the nod).
   - Each step runs only where the repo has it: no npm publish for a package npm does not take, no deploy without a deploy script. A step that already stands is skipped: the program commits only what is uncommitted, pushes only what origin lacks, and a rerun resumes past what it already did.
 - The stages, in order: `commit`, `push`, `merge`, `release`, `publish`, `deploy`. Each runs every stage before it, and bare `workkit ship` goes through the repo's last: `deploy` where it has a deploy script, else `publish`.
 
@@ -25,14 +25,19 @@ user-invocable: true
 | "push" | `workkit ship push` with no message: it skips the commit and pushes what is already committed |
 | "ship", "release", `/workkit:ship` | `workkit ship` |
 | "ship it, but don't deploy", "ship, no deploy", or his yes to "Ship it without the deploy?" | `workkit ship publish`: his ship covers no deploy, so a bare call is refused before any write, naming this one |
-| "deploy" | `workkit ship deploy` |
+| "deploy", "commit and deploy", "push and deploy it" | `workkit ship deploy`: every step still left, then the deploy |
+| a part of a deploy ("deploy just the website") | `workkit ship publish`, then the repo's own deploy script with its flag, `npm run deploy -- --target=web`: `workkit ship deploy` takes no flag for the script, and a part never becomes a deploy of everything |
+| "deploy, but don't publish" | `workkit ship release`, then `npm run deploy` |
+| "deploy, but don't push", or a no to a commit or a ship beside it | `npm run deploy` alone: his word covers no step before the deploy, so nothing goes out but what the deploy itself pushes |
 | no word of his, only `agent:ok` on every item (§ The commit gates) | `workkit ship publish`: `agent:ok` never opens a deploy |
 
-- His yes, in any words, to a question of yours that asks for one of these is that word: "5.1 yes" to "Commit the 12 files?" is his "commit", and opens no push (`docs/hooks.md` § `safety:owner-pass`).
+- `npm run deploy` in this table is `npm run release` where the root `package.json` has no `deploy` script.
+- His yes, in any words, to a question of yours that asks for one of these is that word: "5.1 yes" to "Commit the 12 files?" is his "commit", and opens no push (`docs/hooks.md` § `safety:owner-pass`). One to "Deploy to production?" is his "deploy", every step before it included.
 - The manager's work shrinks with the stage:
   - `commit` and `commit and push`: Steps 0 to 3 but the bump; Step 0c names the `Fixes` lines, a pass is never asked for, and an item still at `status:building` holds the root run.
   - `push`: the repo (Step 0) alone, and the call with no message. Uncommitted changes stay in the tree as they are.
-  - `ship`: every step.
+  - `ship` and `deploy`: every step. On his "deploy", work not yet committed gets the same review, CHANGELOG entry and message as on his "ship".
+  - The deploy script alone (the table's last "deploy" row): Step 0, and that one call.
 - The program checks the owner's word before any write and refuses a stage it does not cover (§ The commit gates).
 
 ## Invocation args
@@ -44,8 +49,10 @@ user-invocable: true
 - Opt out:
   - `no deploy` / `skip deploy`: the call stops at `publish`, `workkit ship publish`, the only way to skip the deploy.
   - `no publish` / `skip publish`: the call stops at `release`, the only way to skip publish, the deploy after it included.
+    - Beside a "deploy" the deploy still runs: `workkit ship release`, then the repo's own deploy script (the table above).
   - `no prepare` skips prepare even if `scripts.prepare` exists.
   - `no release`: `--no-release`, so the release commit carries the `Release: none` trailer, CI's release job makes none, and the ship waits for none.
+    - Beside a "deploy" the call stops at the step before the release, `workkit ship merge`, then the repo's own deploy script runs.
   - `no changelog` skips the CHANGELOG update.
 - Opt in: `pr` ships a local session through a pull request: `--branch issue/<N>-slug` (no issue: `ship/<slug>`). `publish` and `deploy` change nothing: ship means both.
 
@@ -81,11 +88,11 @@ user-invocable: true
   - On a ship of a repo other than the session's own, the flip is `workkit issue edit <owner/name> <N> <M> ... --remove-label status:qa --add-label status:complete` and each comment `workkit issue comment <owner/name> <N>`, its body on stdin, each run as `docs/project-state.md` § Labels gives a ship's writes.
   - Never a question, never an item the sentence did not name.
 - The `status:complete` items are the call's `--close N,M` and the message's `Fixes` lines. Every other open item whose code rides the tree is `--keep N,M`, its `[Unreleased]` entry kept through the release move.
-- At a `ship`, nothing at `status:complete` after that, in a participating repo: nothing commits.
+- At a `ship` or a `deploy`, nothing at `status:complete` after that, in a participating repo: nothing commits.
   - Say so, each waiting qa item in the cold-reader line.
   - Skip Steps 1 to 3 and make the call with no message and `--version <the tree's version>`: it waits on CI's answer for the newest work commit, finds the release (or waits for it), reruns its `afterRelease` hooks, publishes where npm lacks the version, and runs the deploy where the repo has one (Step 5).
   - With no message the program makes no commit, so uncommitted changes stay in the tree: say so, and the owner's "commit" commits them as code only.
-- At a `commit` or `commit and push` the run goes on to the commit whatever the qa or complete stage of its items.
+- At a `commit` or `commit and push`, and at a "commit and deploy", whose commit he ordered by name, the run goes on to the commit whatever the qa or complete stage of its items.
   - Each `status:complete` item takes its `Fixes` line; every qa, unproved or still-open item rides as code only, listed in the reply in the cold-reader line.
   - With nothing complete the message carries no `Fixes` line and describes the work itself, and no close runs.
   - An item still at `status:building` holds the root run until it parks or, waiting on the owner, moves to `status:blocked`: the full-suite hold refuses it (§ The commit gates).
@@ -128,8 +135,8 @@ user-invocable: true
      - Search open titles; add to one found; `safety:findings-guard` bounces the create while `findings.file` is off, unless a `file` grant from the owner's order, or his yes to a question that asks to file, covers it, one create per grant (`docs/hooks.md` § `safety:owner-pass`).
      - It is a checklist line each with score and file:line, at `status:backlog` + `priority:low` + `type:enhancement`, never `status:inbox`.
      - No repo or session file holds the notes.
-   - `covered` means the diff is not empty and no path in it (modified, staged, untracked, deleted) changed after the last full-panel review the review marker records.
-     - The full-panel time is written by a full panel or its fix round's retouch: that makes the batch panel's review the ship's.
+   - `covered` means the diff is not empty, and every path in it (modified, staged, untracked, deleted) and every path the last full-panel review saw changed is on disk exactly as that review saw it.
+     - What it saw is recorded in the review marker by a full panel or its fix round's retouch: that makes the batch panel's review the ship's.
      - The ship diff is the widest view of the wave, so it catches drift no single brief could name.
      - The marker's file time, a review of either tier, stays the gate's check for ordinary code commits.
 
@@ -175,11 +182,12 @@ user-invocable: true
 
 ## Step 5: Deploy (where the repo has one)
 
-- The deploy is the root `package.json`'s `scripts.deploy`, else its `scripts.release`. With neither the repo has no deploy stage, and the call ends at publish.
-- With one, the call runs it last, with no question first: the owner's "ship", his own "deploy", or his yes to a question that asks for either is the permission, and nothing asks him again at the call.
+- The deploy is the root `package.json`'s `scripts.deploy`, else its `scripts.release`. With neither the repo has no deploy stage: the call ends at publish, and a "deploy" he gave is used up there.
+- With one, the call runs it last, with no question first: the owner's "ship", his own "deploy", or his yes to a question that asks for either is the permission, for every step before it too, and nothing asks him again at the call.
   - The deploy run's own commits and pushes go through on that word. A failed deploy reruns on the same word: "ship" stays held until the ship ends, and a "deploy" the run took is given back.
-  - A "deploy" after the ship ended runs `workkit ship deploy` alone, as long as nothing is left to commit, push, release or publish.
-  - The kit checks the repo's own `npm run <deploy script>` the same way, so a deploy run by hand needs the same word.
+  - A "deploy" after the ship ended is a new ship: the same `workkit ship deploy`, which skips each step that already stands.
+  - The call is always `workkit ship deploy` (or the bare one on his "ship"), never a pick between the repo's own commands, but where the table names the deploy script (§ The owner's word is the stage).
+  - The kit checks the repo's own `npm run <deploy script>`, and an `npx` call of the command it runs, the same way: each needs the same word before its first step, and runs to its end on it.
 - `agent:ok` never opens a deploy, since only the owner's own word does: a ship on `agent:ok` alone is `workkit ship publish`, and a bare call is refused before any write, naming that one.
 - A deploy he said no to is left alone: run `workkit ship publish`, as the refusal says, and never ask him for it again in that ship.
 - With no word of his about it the preflight refuses the deploy before any write, naming `deploy`: ask him in chat, in the question shape ("Deploy to production?"), never work around it.
@@ -215,8 +223,8 @@ user-invocable: true
 
 ## The owner's word is the invocation, and it authorizes that ship alone
 
-- Nothing ships without the owner's word, and the word IS the permission (spec § Labels). "ship" said as a command runs this skill exactly like `/workkit:ship`, with no follow-up prompt and no re-asking. It authorizes THIS run; the next ship needs the next word. The owner's "commit", "push" or "deploy" runs it the same way, at that stage.
-- His yes to a question that asks for a ship, a commit, a push or a deploy is that word, whatever words it comes in, for what the question asked and nothing more. A yes to "Ship it?" is the whole ship, release, publish and deploy included, with no second prompt.
+- Nothing ships without the owner's word, and the word IS the permission (spec § Labels). "ship" said as a command runs this skill exactly like `/workkit:ship`, with no follow-up prompt and no re-asking. It authorizes THIS run; the next ship needs the next word. The owner's "deploy" runs it whole the same way, and his "commit" or "push" at that stage.
+- His yes to a question that asks for a ship, a commit, a push or a deploy is that word, whatever words it comes in, for what the question asked and nothing more. A yes to "Ship it?" or "Deploy to production?" is the whole process, release, publish and deploy included, with no second prompt.
 - It never runs unattended, and no agent starts a ship without the owner's word. The agent asks for it in the next-step decision (`docs/hooks.md` § `workflow:next`), or when a stage was refused for lack of it (§ A stop).
 - A built, verified item parks at `status:qa` with its check comment (`workkit:feature`) until the owner's check passes it to `status:complete`. The one exception: an `agent:ok` issue, the owner's word given in advance, per issue, which covers its ship through the publish.
 
@@ -237,8 +245,9 @@ user-invocable: true
 - `safety:commit-language` bounces kill/destroy/dead wording (use terminate/remove/stale). It bounces a subject that is not Conventional Commits (`<type>(<scope>)?: <subject>`, type feat/fix/docs/chore/refactor/test, lowercase first word, ≤72 characters), and a semver version in any subject but `chore(release): <x.y.z>`.
 - `safety:commit-attribution` bounces a Claude author or committer identity, then a Claude co-author line or the Claude Code footer in the message, in a repo whose `commit.attribution` is false. Set git's `user.name` and `user.email` to the person (an amend: `git commit --amend --reset-author`), or remove the line, and commit again.
 - The program's preflight runs the message checks of all three before the root test, so a refused message stops the ship before any write.
-- `safety:ship-guard` refuses every `git commit`, `git push` and deploy run that no grant in the session's ship pass covers. The owner's "ship" (or `/workkit:ship`), or his yes to a question that asks for it, opens the grant; what each grant covers and what uses it up is `docs/hooks.md` § `safety:owner-pass`.
+- `safety:ship-guard` refuses every `git commit`, `git push` and deploy run that no grant in the session's ship pass covers. The owner's "ship" (or `/workkit:ship`) or "deploy", or his yes to a question that asks for either, opens every step; what each grant covers and what uses it up is `docs/hooks.md` § `safety:owner-pass`.
   - The program checks each stage first, by the same rule the guard reads: `commit` needs the owner's `commit` or `ship`, `push` needs `push` or `ship`, `deploy` needs `deploy` or `ship`, every other stage `ship`.
+    - His "deploy" gives what `ship` gives over the stages before it, unless he said no to a commit, a push or a ship beside it.
   - A commit or push that did not land reruns on the same word until his next message, `workkit ship commit` as `git commit`.
   - An `agent:ok` ship is covered when every issue the message's `Fixes` lines name carries `agent:ok`: its work commit opens an `agent:ok` grant for that repo, and every later stage but the deploy runs under it, a rerun included. The call is `workkit ship publish`.
   - The grant ends once a ship run reaching `release` or later ends with exit 0, its `afterShip` hooks passed: a later commit or push there needs the owner's word again. A run that stops anywhere keeps it, so its rerun goes on under the same word.

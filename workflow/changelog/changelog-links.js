@@ -24,6 +24,7 @@ const {
 // same reason.
 const { slugFromRemote } = require('../slug');
 const { repoRoot } = require('../lib/git');
+const { nativePath } = require('../lib/platform');
 
 // Which issues a commit closes is the commit gate's read, so a trailer the gate
 // accepts is one this backfill links.
@@ -347,7 +348,7 @@ const main = (argv) => {
 
   const file = path.resolve(root, fileArg);
   if (!fs.existsSync(file)) {
-    console.error(`changelog-links: no CHANGELOG at ${file}.`);
+    console.error(`changelog-links: no CHANGELOG at ${nativePath(file)}.`);
     return 1;
   }
 

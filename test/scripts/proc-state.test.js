@@ -10,6 +10,7 @@ const {
 } = require('../lib/harness');
 const { IS_WINDOWS, spawnSync } = require('../lib/platform');
 const { startNeverCollects, childOf } = require('../lib/never-collects');
+const { STAYS } = require('../lib/supervise');
 
 const LIB = path.join(__dirname, '..', '..', 'workflow', 'lib');
 const { ended, pidAlive } = require(path.join(LIB, 'proc-state.js'));
@@ -26,7 +27,7 @@ const answers = (pid) => {
 
 describe('proc-state.js: ended', { skip: IS_WINDOWS && 'Windows has no ended process left for its parent to collect' }, () => {
   test('a running child: false', (t) => {
-    const child = start(process.execPath, ['-e', 'setInterval(() => {}, 1000);']);
+    const child = start(process.execPath, ['-e', STAYS]);
     t.after(() => child.end('SIGKILL'));
     assert.strictEqual(ended(child.pid, spawnSync), false, `ended(${child.pid}) of a running child`);
   });

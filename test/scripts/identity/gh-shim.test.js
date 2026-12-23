@@ -35,6 +35,7 @@ const { plantPkgRecord } = require('../../lib/suite-record');
 const { BLOCK: PROOF_BLOCK, SKIPPED: PROOF_SKIPPED, QA_BLOCK } = require('../../hooks/proof-guard/helpers');
 const { NOT_FOUND } = require('../../lib/issues-read-answers');
 const { said } = require('../../lib/mods-inputs');
+const { STAYS } = require('../../lib/supervise');
 const { writePasses } = require('../../../workflow/identity/pass-write.js');
 
 // The client's cache, one token per repo, so a token names the repo it was read for.
@@ -1701,7 +1702,7 @@ describe('identity/gh: the hand-over to the real gh', () => {
       "const fs = require('fs');",
       `process.on('SIGTERM', () => { fs.writeFileSync(${jsPath(termed)}, 'TERM'); process.exit(143); });`,
       `fs.writeFileSync(${jsPath(ready)}, String(process.pid));`,
-      'setInterval(() => {}, 1000);',
+      `${STAYS};`,
     ].join('\n'));
     const env = shimEnv(world, { binDir: dir }, { claude: false });
     const shim = start(world.shim, ['issue', 'list'], { cwd: world.rostered, env });
@@ -1727,6 +1728,7 @@ describe('identity/gh: the hand-over to the real gh', () => {
       'const held = [];',
       `const server = http.createServer((req, res) => { held.push(res); fs.appendFileSync(${jsPath(asked)}, req.method + ' ' + req.url + '\\n'); });`,
       "server.listen(0, '127.0.0.1', () => process.stdout.write(server.address().port + '\\n'));",
+      `${STAYS};`,
     ].join('\n')]);
     t.after(() => hold.end('SIGKILL'));
     await t.waitFor(() => assert.ok(hold.stdout().endsWith('\n') || hold.child.exitCode !== null, `the stand-in printed its port or ended, stderr: ${hold.stderr()}`), { timeout: SPAWN_TIMEOUT });

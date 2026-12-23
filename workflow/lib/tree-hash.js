@@ -2,7 +2,8 @@
 /* eslint-disable no-console */
 // workflow/lib/tree-hash.js: the one home of the tree ids the suite and package
 // records hold: the working tree's, a package's own (less the workspace packages
-// it cannot see, lib/workspaces.js), and the real index's, each less `.workkit`.
+// it cannot see, lib/workspaces.js), and the real index's, each less `.workkit`;
+// and of what the disk holds unlike HEAD, which the review marker records (review/).
 // Run by the hooks (treeHash in hooks/mods/suite.js); npm's script shell
 // (script-shell.js) and workflow/prove.js require it.
 // Usage: node tree-hash.js <root> [<pkg>] | <root> -i
@@ -13,20 +14,30 @@ const path = require('path');
 const { spawnSync } = require('./run');
 const { withScratch } = require('./scratch');
 
-/** git in the root, under `index` when given; the trimmed stdout, or null when it fails. */
-const git = (root, args, index) => {
+/** git in the root, under `index` when given; its stdout as printed, or null when it fails. */
+const gitText = (root, args, index) => {
   const env = index ? { ...process.env, GIT_INDEX_FILE: index } : process.env;
   const res = spawnSync('git', ['-C', root, ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  return res.status === 0 ? String(res.stdout).trim() : null;
+  return res.status === 0 ? String(res.stdout) : null;
 };
+
+/** gitText trimmed, null when git fails. */
+const git = (root, args, index) => gitText(root, args, index)?.trim() ?? null;
+
+// The start of a scratch index's folder name.
+const SCRATCH = 'suite-index.';
 
 /**
  * `fn(dir)` in a scratch folder (lib/scratch.js). Its answer travels boxed, so
  * a null id stays an answer and a folder that cannot be made is thrown.
  */
 const inScratch = (fn) => {
-  const boxed = withScratch((dir) => [fn(dir)], 'suite-index.');
-  if (boxed === null) throw new Error(`tree-hash: no scratch folder could be made in ${os.tmpdir()}`);
+  const boxed = withScratch((dir) => [fn(dir)], SCRATCH);
+  if (boxed === null) {
+    // Loaded for this line alone: a tree id reaches nothing past lib/.
+    const { nativePath } = require('./platform');
+    throw new Error(`tree-hash: no scratch folder could be made in ${nativePath(os.tmpdir())}`);
+  }
   return boxed[0];
 };
 
@@ -82,29 +93,62 @@ const copyIndex = (root, dir) => {
 };
 
 /**
- * The WORKING tree's id, from a scratch index seeded from `<git dir>/index`,
- * never GIT_INDEX_FILE (the disk is hashed): untracked files in, ignored ones and
- * `.workkit` out. A package's id also leaves out the workspace packages it cannot see.
+ * The disk as an index at `<dir>/index`, seeded from `<git dir>/index`, never
+ * GIT_INDEX_FILE: untracked files in, ignored ones out, the real index never written.
+ * @param {string} root the repo root
+ * @param {string} dir the folder the index goes in
+ * @returns {string|null} the index's path, null when git cannot take the disk in
+ */
+const diskIndex = (root, dir) => {
+  const gitDir = git(root, ['rev-parse', '--absolute-git-dir']);
+  if (!gitDir) return null;
+  const index = path.join(dir, 'index');
+  const real = path.join(gitDir, 'index');
+  // A failed seed only costs speed: `git add -A` hashes every file instead.
+  if (fs.existsSync(real)) {
+    try { copyKept(real, index); } catch { fs.rmSync(index, { force: true }); }
+  }
+  return git(root, ['add', '-A'], index) === null ? null : index;
+};
+
+/**
+ * The WORKING tree's id, the disk's (diskIndex) less `.workkit`. A package's id
+ * also leaves out the workspace packages it cannot see.
  * @param {string} root the repo root
  * @param {string} [pkg] a package folder relative to the root; none or `.` the whole tree
  * @returns {string|null} the id, null when it cannot be taken
  */
-const treeId = (root, pkg) => {
-  const gitDir = git(root, ['rev-parse', '--absolute-git-dir']);
-  if (!gitDir) return null;
+const treeId = (root, pkg) => inScratch((dir) => {
+  const index = diskIndex(root, dir);
+  if (index === null) return null;
   // Loaded only for a package: the whole tree's id reaches nothing past lib/.
   const drop = pkg && pkg !== '.' ? require('./workspaces').excludedFor(root, pkg) : [];
-  return inScratch((dir) => {
-    const index = path.join(dir, 'index');
-    const real = path.join(gitDir, 'index');
-    // A failed seed only costs speed: `git add -A` hashes every file instead.
-    if (fs.existsSync(real)) {
-      try { copyKept(real, index); } catch { fs.rmSync(index, { force: true }); }
-    }
-    if (git(root, ['add', '-A'], index) === null) return null;
-    return writeTree(root, index, drop);
-  });
-};
+  return writeTree(root, index, drop);
+});
+
+/**
+ * What the disk (diskIndex) holds unlike HEAD: each path changed, a rename as both
+ * halves, every file with no commit yet; and what git would commit at each of those
+ * and of `also`, as `<mode> <blob>`, or '' where git has no file there.
+ * @param {string} root the repo root
+ * @param {string[]} [also] more paths from the root
+ * @returns {{changed: string[], entries: Object<string, string>}|null} null when it cannot be told, no scratch folder made included
+ */
+const diskChange = (root, also = []) => withScratch((dir) => {
+  const index = diskIndex(root, dir);
+  if (index === null) return null;
+  // A moved submodule is a change even where the repo's settings tell `git diff` to pass over it.
+  const diff = gitText(root, ['diff', '--cached', '--name-only', '--no-renames', '--ignore-submodules=none', '-z'], index);
+  const listed = gitText(root, ['ls-files', '--stage', '-z'], index);
+  if (diff === null || listed === null) return null;
+  const changed = diff.split('\0').filter(Boolean);
+  // Each line is `<mode> <blob> <stage>\t<path>`, its stage 0: `git add -A` leaves no path unmerged.
+  const held = new Map(listed.split('\0').filter(Boolean).map((line) => {
+    const tab = line.indexOf('\t');
+    return [line.slice(tab + 1), line.slice(0, tab).replace(/ 0$/, '')];
+  }));
+  return { changed, entries: Object.fromEntries([...changed, ...also].map((rel) => [rel, held.get(rel) ?? ''])) };
+}, SCRATCH);
 
 /**
  * The real index's tree less `.workkit`, taken from its scratch copy (copyIndex).
@@ -145,5 +189,5 @@ if (require.main === module) {
 }
 
 module.exports = {
-  treeId, indexTreeId, copyIndex, writeTree,
+  treeId, indexTreeId, diskChange, copyIndex, writeTree,
 };

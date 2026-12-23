@@ -1,21 +1,21 @@
 /**
  * What the suites of the detached supervisor's checks share: the check length a
  * case sets, the settings that set it and a root holding them, the frozen line, the reason a process
- * read is skipped and the skip value of a case that needs one, the fake commands and the reads
- * of what they leave, whether a started call has ended, the end of whatever
- * a red case left running, a run lock folder made by hand and read back, a
+ * read is skipped and the skip value of a case that needs one, the fake commands, how long one lives,
+ * the reads of what they leave, whether a started call has ended, the end of whatever a red case left running, a run lock folder made by hand and read back, a
  * process that acts on a lock once a file appears, a pid that has ended, a node
  * attached to a run through attachRun, the end wait a case sets in process, and a
  * detached body in Node with a command that rides out signals.
  * Consumers: test/scripts/detach.test.js, runs.test.js, lock.test.js, script-shell-detached.test.js, prove.test.js, supervise.test.js,
- * watch.test.js, saved-runs.test.js, in-use.test.js, proof-dir.test.js, leftovers.test.js, tree.test.js, logs-dir.test.js, attach-floor.test.js, workflow-standards/loud-failures.test.js, workkit-cli/setup.test.js and test/lib/supervise-world.js.
+ * watch.test.js, saved-runs.test.js, in-use.test.js, proof-dir.test.js, leftovers.test.js, tree.test.js, logs-dir.test.js, attach-floor.test.js, workflow-standards/loud-failures.test.js, workkit-cli/setup.test.js and test/lib/supervise-world.js,
+ * and STAYS and SPINS: every suite and helper whose own fake command would never end by itself.
  */
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  endTree, pidIn, alive, start, mkTmp, SPAWN_TIMEOUT,
+  endTree, pidIn, alive, start, mkTmp, SPAWN_TIMEOUT, CASE_TIMEOUT,
 } = require('./harness');
 const {
   IS_WINDOWS, jsPath, spawnSync, RUN_JS,
@@ -65,11 +65,22 @@ const reap = (...pids) => {
   for (const pid of pids.filter(Boolean)) endTree(pid, 'SIGKILL');
 };
 
+// How long a fake command lives that would never end by itself, five times a case's own limit: a test run
+// ended from outside runs no cleanup, so the command it left behind ends itself.
+const FAKE_LIFE_MS = 5 * CASE_TIMEOUT;
+
+/**
+ * The JS that gives a fake command that life. STAYS, a call, keeps a node up until then and ends it, beside a poll or
+ * a server too (`.unref()` on it where the command may end by itself first). SPINS, a loop's head, spins until then.
+ */
+const STAYS = `setTimeout(() => process.exit(1), ${FAKE_LIFE_MS})`;
+const SPINS = `for (const lifeEnd = Date.now() + ${FAKE_LIFE_MS}; Date.now() < lifeEnd;)`;
+
 // The fake commands, each writing its own pid to <pidFile> once it is set up:
 // one that waits in silence, one that keeps a processor busy in silence.
 const writesPid = (pidFile) => `require('fs').writeFileSync(${jsPath(pidFile)}, String(process.pid));`;
-const silent = (pidFile) => `${writesPid(pidFile)}\nsetInterval(() => {}, 1 << 30);`;
-const busy = (pidFile) => `${writesPid(pidFile)}\nfor (;;) {}`;
+const silent = (pidFile) => `${writesPid(pidFile)}\n${STAYS};`;
+const busy = (pidFile) => `${writesPid(pidFile)}\n${SPINS} {}`;
 
 /** Whether a started <child> has exited or died of a signal. */
 const ended = (child) => child.exitCode !== null || child.signalCode !== null;
@@ -104,7 +115,7 @@ const actsAfter = (trigger, ms, action, stays = false) => start(process.execPath
   "const fs = require('fs');",
   `const seen = setInterval(() => { if (!fs.existsSync(${jsPath(trigger)})) return; clearInterval(seen);`,
   `setTimeout(() => { ${action} }, ${ms}); }, 50);`,
-  stays ? 'setInterval(() => {}, 1 << 30);' : '',
+  `${STAYS}${stays ? '' : '.unref()'};`,
 ].join('\n')]);
 
 /**
@@ -145,6 +156,7 @@ const ridesSignals = (go, ended, code = 0) => [
   "const fs = require('fs');",
   "for (const s of ['SIGHUP', 'SIGINT', 'SIGTERM']) process.on(s, () => {});",
   `setInterval(() => { if (fs.existsSync(${jsPath(go)})) { fs.writeFileSync(${jsPath(ended)}, ''); process.exit(${code}); } }, 50);`,
+  `${STAYS};`,
 ].join('\n');
 
 /**
@@ -172,6 +184,6 @@ const launchBody = (dir, argv, { root, env = process.env, cwd } = {}) => {
 
 module.exports = {
   CHECK_MINUTES, NO_PROCESS_READ, skipOnWindows, FROZEN_LINE, checkSettings, rootHolding, rootWith, pidOf, reap,
-  writesPid, silent, busy, ended, read, lastLine, realOf, handLock, claimNaming, tagOf, actsAfter, writesAfter, deadPid, holding,
+  FAKE_LIFE_MS, STAYS, SPINS, writesPid, silent, busy, ended, read, lastLine, realOf, handLock, claimNaming, tagOf, actsAfter, writesAfter, deadPid, holding,
   attachArgv, underEndWait, ridesSignals, nodeBody, launchBody,
 };

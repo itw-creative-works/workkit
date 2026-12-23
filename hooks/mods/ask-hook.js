@@ -237,15 +237,20 @@ export async function askStopGather(io, env, e, readAsks) {
 
 // --- the prompt ---
 
+// How the agent runs a deploy he gave: the whole ship where the steps before it are covered, else the deploy script alone.
+const DEPLOY_WHOLE = 'His deploy covers every step before it too, so ask for none of them: run the workkit:ship skill for it, as for "ship". Its one call is `workkit ship deploy`, the same in every repo with workkit: each step still left, then the deploy. A part of it he named (one target) is in that skill\'s table.';
+const DEPLOY_ALONE = 'His word covers the deploy alone: run the repo\'s own deploy script, `npm run deploy` (`npm run release` where the root has no `deploy`).';
+
 /**
  * The prompt's entry for the asks: what the owner's message said yes and no to, the yeses nothing used yet, which end at
- * his next message, and the asks that still wait, each with its words, told as unanswered where no model could read his
- * message; null with nothing open and nothing answered.
+ * his next message, how to run a deploy nothing used yet, and the asks that still wait, each with its words, told as
+ * unanswered where no model could read his message; null with nothing open and nothing answered.
  * @param {Array<object>} held the open lines after his message (openAsks)
  * @param {{approved: string[], refused: string[], outcome?: string}} said the message's read (wordsIn), whole lines
+ * @param {string|null} ship the ship pass's text after his message, null for no file
  * @returns {string|null}
  */
-export function asksContext(held, said) {
+export function asksContext(held, said, ship) {
   const answered = (lines) => lines.map(askOf).filter(Boolean);
   const yes = answered(said.approved);
   // A yes to one choice is a no to its question's others, which tells the agent nothing more.
@@ -263,6 +268,7 @@ export function asksContext(held, said) {
     brief.length > 0 && `It ends at his next message: ${brief.map(told).join(', ')}.`,
     no.length > 0 && `His message said no to: ${no.map(askWords).join(' | ')}.`,
     earlier.length > 0 && `He said yes earlier, and nothing used it yet: ${earlier.map(told).join(', ')}.`,
+    held.some(({ isGrant, act }) => isGrant && act === 'deploy') && (heldGrant(linesOf(ship), { act: 'ship' }) ? DEPLOY_WHOLE : DEPLOY_ALONE),
     waiting.length > 0 && `${still}: ${waiting.map(askWords).join(' | ')}. ${again}`,
   ].filter(Boolean);
   return parts.length === 0 ? null : `[What you asked the owner for: ${parts.join(' ')}]`;
@@ -308,7 +314,8 @@ export async function askPromptGather(io, env, e, { isOwners, grants }, read, si
   if (why !== null) io.log(`${HOOK}: the passes were not all written (${why})`);
   if (!isOwners) return null;
   const held = await passTexts(io.read, e.session_id, home);
-  if (why !== null) return asksContext(openOf(held), { ...said, approved: [], refused: [] });
+  const ship = held[ASK_PASSES.indexOf(ACTS.ship.pass)];
+  if (why !== null) return asksContext(openOf(held), { ...said, approved: [], refused: [] }, ship);
   // What the passes took of his yes, so neither he nor the agent is told of a grant no pass holds.
   const lines = held.flatMap(linesOf);
   const isHeld = (ask) => heldGrant(lines, ask) !== undefined;
@@ -317,5 +324,5 @@ export async function askPromptGather(io, env, e, { isOwners, grants }, read, si
   lastYeses = [...lastYeses, ...written.approved.map(askOf)].filter((ask) => ACTS[ask.act].ends === 'use' && isHeld(ask));
   const opened = openedLine(written);
   if (opened) io.log(opened);
-  return asksContext(openOf(held), written);
+  return asksContext(openOf(held), written, ship);
 }

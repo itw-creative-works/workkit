@@ -11,7 +11,7 @@ const {
 } = require('../../lib/harness');
 const { gitPath, jsPath, stubToolJs } = require('../../lib/platform');
 const { suiteLockPath } = require('../../lib/suite-record');
-const { handLock } = require('../../lib/supervise');
+const { handLock, STAYS } = require('../../lib/supervise');
 const { underEnv } = require('../../lib/under-env');
 const { OPT_IN_SHAPES } = require('../../lib/git-repo');
 const { WORKFLOW_DIR, rosterOf } = require('./helpers');
@@ -318,7 +318,7 @@ describe('standards.js: what a set-up waits for', () => {
     stubToolJs(hooks, 'pre-commit', [
       "const fs = require('fs');",
       `fs.writeFileSync(${jsPath(inHook)}, '');`,
-      `setInterval(() => { if (fs.existsSync(${jsPath(go)})) process.exit(0); }, 20);`,
+      `setInterval(() => { if (fs.existsSync(${jsPath(go)})) process.exit(0); }, 20); ${STAYS};`,
     ].join('\n'));
     fs.writeFileSync(path.join(repo, 'staged.txt'), 'x\n');
     w.git(repo, 'add', 'staged.txt');

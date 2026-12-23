@@ -15,6 +15,7 @@ const { isSemver } = require('./semver');
 const { endOf } = require('../lib/say');
 const { expandWorkspaces, PlanError } = require('../lib/expand-workspaces');
 const { depNamesOf } = require('../lib/dep-names');
+const { nativePath, relSlashed } = require('../lib/platform');
 
 /** How an npm call ended, for a line that names it (`endOf` in lib/say.js). */
 const npmEnd = (res) => `npm ${endOf(res)}`;
@@ -28,10 +29,10 @@ const readJson = (file) => {
   try {
     value = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch {
-    throw new PlanError(`publish-plan: ${file} does not parse as JSON, so no plan was made.`);
+    throw new PlanError(`publish-plan: ${nativePath(file)} does not parse as JSON, so no plan was made.`);
   }
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new PlanError(`publish-plan: ${file} does not hold a JSON object, so no plan was made.`);
+    throw new PlanError(`publish-plan: ${nativePath(file)} does not hold a JSON object, so no plan was made.`);
   }
   return value;
 };
@@ -99,7 +100,7 @@ const findCycle = (left, needs) => {
  */
 const plan = (root) => {
   const rootFile = path.join(root, 'package.json');
-  if (!fs.existsSync(rootFile)) throw new PlanError(`publish-plan: no package.json at ${root}, so there is nothing to plan.`);
+  if (!fs.existsSync(rootFile)) throw new PlanError(`publish-plan: no package.json at ${nativePath(root)}, so there is nothing to plan.`);
   const rootPkg = readJson(rootFile);
   const notes = [];
 
@@ -112,7 +113,7 @@ const plan = (root) => {
   const skip = [];
   for (const file of files) {
     const pkg = file === rootFile ? rootPkg : readJson(file);
-    const where = path.relative(root, path.dirname(file)) || '.';
+    const where = relSlashed(root, path.dirname(file)) || '.';
     const reason = skipReason(pkg);
     if (reason) {
       skip.push({ name: pkg.name || where, version: pkg.version || '-', reason });

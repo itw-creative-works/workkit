@@ -12,6 +12,7 @@ const {
 const { jsPath } = require('../lib/platform');
 const { bounded, msOf, ghTimeout } = require('../../workflow/lib/bounded');
 const { ACCEPTED, REFUSED } = require('../lib/ms-values');
+const { STAYS } = require('../lib/supervise');
 
 // The stand-in's module, named apart from the import shape so run-home's check never reads it as this file's own.
 const CP = 'child_process';
@@ -45,12 +46,12 @@ describe('bounded', () => {
     const childPid = path.join(dir, 'child.pid');
     const child = program(dir, 'child', [
       `require('fs').writeFileSync(${jsPath(childPid)}, String(process.pid));`,
-      'setInterval(() => {}, 1000);',
+      `${STAYS};`,
     ]);
     const parent = program(dir, 'parent', [
       `require('fs').writeFileSync(${jsPath(parentPid)}, String(process.pid));`,
       `require(${JSON.stringify(CP)}).spawn(process.execPath, [${jsPath(child)}], { stdio: 'ignore' });`,
-      'setInterval(() => {}, 1000);',
+      `${STAYS};`,
     ]);
     const res = await bounded(process.execPath, [parent], { bound: 3000 });
     assert.strictEqual(res.status, 124, `the bound's code, got: ${JSON.stringify(res)}`);

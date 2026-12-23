@@ -15,6 +15,7 @@ const {
 } = require('./platform');
 const { aloneEnv } = require('./alone-env');
 const { recordArgvJs, readArgv } = require('./argv-log');
+const { STAYS } = require('./supervise');
 
 const CORE_TEST = path.join(__dirname, '..', '..', 'packages', 'core', 'test');
 const RUNNER = path.join(CORE_TEST, 'run.js');
@@ -146,6 +147,7 @@ const claudeStub = ({ lines = [], code = 0, hang = false } = {}) => {
     ...(hang ? [
       `process.on('SIGINT', () => process.exit(130));`,
       `setInterval(() => { if (fs.existsSync(${JSON.stringify(stop)})) process.exit(${code}); }, 100);`,
+      `${STAYS};`,
     ] : [`process.exitCode = ${code};`]),
   ].join('\n'));
   const starts = () => readArgv(log);

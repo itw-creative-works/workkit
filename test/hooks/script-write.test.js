@@ -221,6 +221,16 @@ describe('script-write: a new entry at the top of .workkit/', () => {
     }
   });
 
+  test('the read of the change times failing under a new entry: one line says that repo was not checked, and the chain goes on', async () => {
+    const world = mkWorld();
+    const real = ioIn(world.env);
+    const failed = { exitCode: null, stdout: '', stderr: 'spawn node ENOENT', isStarted: false };
+    const io = { ...real, run: async (argv, init) => (argv[0] === 'node' ? failed : real.run(argv, init)) };
+    const r = await callThen(world, 'mkdir .workkit/scratch', { io });
+    assert.ok(!r.deny && !r.error, `neither a deny nor a crash, got: ${r.deny || r.error}`);
+    assert.ok(r.notice.startsWith('script-write: the files changed during this Bash call could not be listed (') && r.notice.includes('spawn node ENOENT'), `the line and its cause, got: ${r.notice}`);
+  });
+
   test('a work folder\'s session.md renamed over by a later call: no new-entry note, and the session-guard reminder', async () => {
     const world = mkWorld();
     const sessionFile = '.workkit/state/harness/session.md';

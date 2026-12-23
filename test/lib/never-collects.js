@@ -5,10 +5,11 @@
 const assert = require('node:assert/strict');
 const { start, SPAWN_TIMEOUT } = require('./harness');
 const { BASH, NO_RC } = require('./platform');
+const { FAKE_LIFE_MS } = require('./supervise');
 
-// Starts a short child, prints its pid and becomes `tail`, a parent that never
+// Starts a short child, prints its pid and becomes a long `sleep`, a parent that never
 // collects it; `set -m` as <prefix> makes the child lead its own group.
-const NEVER_COLLECTS = (prefix) => `${prefix}sleep 0.1 & echo $!; exec tail -f /dev/null`;
+const NEVER_COLLECTS = (prefix) => `${prefix}sleep 0.1 & echo $!; exec sleep ${FAKE_LIFE_MS / 1000}`;
 
 /**
  * Start the parent, its watchdog past the wait's bound, so only the child's own end turns it gone.

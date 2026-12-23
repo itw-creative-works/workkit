@@ -9,6 +9,7 @@ const { describe, test, mkTmp } = require('../../lib/harness');
 const { stubToolJs, joinPath, SYSTEM_PATH } = require('../../lib/platform');
 const { underEnv } = require('../../lib/under-env');
 const { APP_REFUSAL, SHIM_REFUSAL } = require('../../lib/identity');
+const { STAYS } = require('../../lib/supervise');
 
 const {
   ghWrite, runGh, PublicError,
@@ -28,7 +29,7 @@ describe('public/lib.js: a refused gh call names its cause', () => {
 
   test('a gh write through the runner that outlives its timeout names the bound, as a bounded read does', async () => {
     const bin = mkTmp('public-lib-');
-    stubToolJs(bin, 'gh', 'setInterval(() => {}, 2 ** 30);');
+    stubToolJs(bin, 'gh', `${STAYS};`);
     const cwd = fs.realpathSync(mkTmp('public-lib-cwd-'));
     await underEnv({ PATH: joinPath(bin, SYSTEM_PATH) }, () => assert.throws(() => ghWrite(runGh, ['issue', 'view', '44'], cwd, { timeoutMs: 200 }), (err) => {
       assert.ok(err instanceof PublicError, `a PublicError, got: ${err}`);

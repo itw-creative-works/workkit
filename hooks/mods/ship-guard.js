@@ -94,7 +94,7 @@ export function shipGuardVerdict({
 // own deploy command, or that its root package.json does not parse (UNPARSED), so no deploy can run.
 const deployLine = (kind, script, root) => (script === UNPARSED
   ? `He did ask for the deploy, but ${unparsedRoot(root)}, so no deploy can run until it does.`
-  : `He did ask for the deploy, whose commits and pushes go through inside a deploy run alone. If this ${kind} is the deploy's, do not ask him again: run the deploy as \`npm run ${script}\` or \`workkit ship deploy\`. Any other ${kind} needs its own word.`);
+  : `He did ask for the deploy, whose commits and pushes go through inside a deploy run alone. If this ${kind} is the deploy's, do not ask him again: run the deploy as \`npm run ${script}\`. Any other ${kind} needs its own word.`);
 
 /**
  * The guard's verdict on an event of a deploy run, before its script runs (npm's script shell, workflow/deploy-event.js):

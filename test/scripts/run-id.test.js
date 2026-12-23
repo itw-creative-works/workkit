@@ -7,7 +7,7 @@ const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test, start } = require('../lib/harness');
 const { IS_WINDOWS, spawnSync } = require('../lib/platform');
-const { deadPid } = require('../lib/supervise');
+const { deadPid, STAYS } = require('../lib/supervise');
 
 const { runId, procStart, runAlive } = require(path.join(__dirname, '..', '..', 'workflow', 'lib', 'run-id.js'));
 
@@ -33,7 +33,7 @@ describe('run-id: procStart and runAlive over real processes', { skip: NO_EXE },
   });
 
   test('case 23: the id of a running process reads alive while it runs, and gone once it ended', async (t) => {
-    const child = start(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+    const child = start(process.execPath, ['-e', STAYS]);
     t.after(() => child.end('SIGKILL'));
     const id = runId(child.pid, procStart(child.pid, spawnSync));
     assert.doesNotMatch(id, /\s/, `the id is one word: ${id}`);

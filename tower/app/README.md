@@ -41,6 +41,10 @@ cd targets/web && npx omega dev # serving https://localhost:4300
 
 - The maintainer with a sibling Omega checkout runs `omega i local` here to link the framework from it.
   - And `omega i live` to restore the pins before a commit.
+- `overrides` in `tower/app/package.json` pins `wonderful-fetch`, the fetch library `@omega.js/web` uses, to `2.0.6` for that package alone.
+  - From 2.0.7 the library's `browser` map alone keeps its Node-only code out of a page, and omega's bundler skips that map, so the build stops on errors.
+  - Omega's main branch holds the fix ([omega#1437](https://github.com/omegajs-dev/omega/issues/1437)). The pin goes with the move to the first published version that has it.
+  - A folder installed with 2.0.7 before the pin keeps it, since npm follows the lock file already there: delete its `package-lock.json` and `node_modules`, then install again.
 - `tower/README.md` § "Where a published copy comes from" has the longer explanation.
 
 ## The shape of it

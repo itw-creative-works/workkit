@@ -13,6 +13,7 @@ const {
   joinPath, spawnSync, stubToolJs, skipWithoutCaughtSignal, skipWithoutHomebrewPath,
 } = require('../../lib/platform');
 const { mkPluginCopy } = require('../../lib/plugin-copy');
+const { STAYS } = require('../../lib/supervise');
 const {
   SCRIPT, BRIEF_TITLE_PREFIX, cleanup, mkWorld, runJob, skipOnUsrLocalBin, withBarePath,
 } = require('./helpers');
@@ -141,7 +142,7 @@ describe('jobs/morning (local)', () => {
       const sendPid = path.join(world.root, 'send.pid');
       stubToolJs(world.localBin, 'claude', [
         `require('fs').writeFileSync(${JSON.stringify(sendPid)}, String(process.pid));`,
-        'setInterval(() => {}, 2 ** 30);',
+        `${STAYS};`,
       ].join('\n'));
       t.after(() => { const pid = pidIn(sendPid); if (pid > 0 && alive(pid)) process.kill(pid, 'SIGKILL'); });
 

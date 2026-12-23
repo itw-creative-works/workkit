@@ -12,7 +12,9 @@ const assert = require('node:assert/strict');
 const {
   describe, test, mkTmp, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
-const { IS_WINDOWS, NODE_DIR, shellPath } = require('../../lib/platform');
+const {
+  IS_WINDOWS, NODE_DIR, shellPath, gitPath,
+} = require('../../lib/platform');
 const { underEnv } = require('../../lib/under-env');
 const { linesOf } = require('../../lib/run-lists');
 const {
@@ -261,7 +263,7 @@ describe('identity/token: the refusals', () => {
     assert.strictEqual(token, 'ghs_aftersignin', 'the token comes back');
     assert.strictEqual(signIn.runs(), 1, 'the sign-in ran once');
     const before = signIn.said();
-    assert.ok(before.includes(`not signed in to workkit (no ${loginFile}); run \`workkit setup --login\``), `out carries the refusal's message before the sign-in, got: ${JSON.stringify(before)}`);
+    assert.ok(before.includes(`not signed in to workkit (no ${gitPath(loginFile)}); run \`workkit setup --login\``), `out carries the refusal's message before the sign-in, got: ${JSON.stringify(before)}`);
     assert.ok(before.includes('signing in now'), `and signing in now, got: ${JSON.stringify(before)}`);
     assert.ok(before.indexOf('not signed in to workkit') < before.indexOf('signing in now'), `the reason first, got: ${JSON.stringify(before)}`);
     assert.strictEqual(service.posts.length, 1, `one service call, other calls: ${service.others.join(', ')}`);

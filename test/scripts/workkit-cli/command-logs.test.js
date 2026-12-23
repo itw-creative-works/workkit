@@ -20,6 +20,7 @@ const { atTerminal, NO_TERMINAL } = require('../../lib/terminal');
 const { OPT_IN_SHAPES } = require('../../lib/git-repo');
 const { takeSnapshot } = require('../../lib/red-snapshot');
 const { deviceFlowRoutes, hostsOf, startServer } = require('../../lib/identity');
+const { SPINS } = require('../../lib/supervise');
 const {
   WORKFLOW_DIR, CLI, mkWorld, runCli, mkRepo, mkSetupKit, mkKit, seedSettings, signInEnv, SLUG, HOME,
 } = require('./helpers');
@@ -163,7 +164,7 @@ describe('workkit-cli: the repo commands log to the repo\'s log folder', () => {
       "if (path.basename(process.argv[1] || '') === 'plan.js') {",
       `  fs.writeFileSync(path.join(${jsPath(held)}, \`plan.\${process.pid}\`), '');`,
       `  const { pause } = require(${jsPath(path.join(WORKFLOW_DIR, 'lib', 'pause.js'))});`,
-      `  while (!fs.existsSync(path.join(${jsPath(held)}, 'go'))) pause(50);`,
+      `  ${SPINS} { if (fs.existsSync(path.join(${jsPath(held)}, 'go'))) break; pause(50); }`,
       '}',
     ].join('\n'));
     const env = { ...w.env, ...w.repoEnv, NODE_OPTIONS: `--require ${JSON.stringify(hold.replace(/\\/g, '/'))}` };

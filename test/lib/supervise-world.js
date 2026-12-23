@@ -13,7 +13,7 @@ const {
 const {
   NODE_DIR, SYSTEM_PATH, jsPath, joinPath, homeEnv,
 } = require('./platform');
-const { checkSettings, writesPid } = require('./supervise');
+const { checkSettings, writesPid, STAYS } = require('./supervise');
 
 const CLI = path.join(__dirname, '..', '..', 'workflow', 'workkit.js');
 
@@ -105,6 +105,7 @@ const waitsFor = (pidFile, go, { lines, after = '', code }) => [
   writesPid(pidFile),
   ...lines.map((line) => `console.log(${JSON.stringify(line)});`),
   `setInterval(() => { if (require('fs').existsSync(${jsPath(go)})) { console.log(${JSON.stringify(after)}); process.exit(${code}); } }, 50);`,
+  `${STAYS};`,
 ].join('\n');
 
 module.exports = {

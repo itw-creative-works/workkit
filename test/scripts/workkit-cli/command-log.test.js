@@ -14,6 +14,7 @@ const {
   SYSTEM_PATH, nodeHomeEnv, jsPath, samePath, skipWithoutCaughtSignal, RUN_JS,
 } = require('../../lib/platform');
 const { recordArgvJs, readArgv } = require('../../lib/argv-log');
+const { STAYS } = require('../../lib/supervise');
 const {
   WORKFLOW_DIR, SHIP_STAGES, mkWorld, mkRepo, runCli, inNode, startInNode,
 } = require('./helpers');
@@ -206,7 +207,7 @@ describe('command-log.js: a signal to the logger', { skip: skipWithoutCaughtSign
       `  process.on(sig, () => { fs.writeFileSync(${jsPath(got)}, sig); fs.writeSync(1, \`got \${sig}\\n\`); process.exit(7); });`,
       '}',
       "process.stdout.write('ready\\n');",
-      'setInterval(() => {}, 1000);',
+      `${STAYS};`,
     ].join('\n'));
     return { file, got: () => readOr(got) };
   };

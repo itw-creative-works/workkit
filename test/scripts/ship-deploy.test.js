@@ -16,6 +16,11 @@ const {
   passFile, plantPass, heldLines, recordLines, OPENS,
 } = require('../lib/ship-pass');
 const { mods } = require('../lib/mods-inputs');
+const { spawnSync } = require('../lib/platform');
+const {
+  npm, wiredNpmEnv, wireShell, skipWithoutWrapper,
+} = require('../lib/script-shell');
+const { answered, passesOf } = require('../lib/asks-world');
 
 const MARKS = ['deploy', 'release', 'beforeDeploy', 'afterDeploy', 'later', 'afterShip'];
 
@@ -172,6 +177,69 @@ describe('ship deploy: the owner\'s yes to a deploy alone', () => {
     const ran = ship(held, 'deploy', [], OFF);
     assert.strictEqual(ran.code, 0, `exit 0, got: ${ran.all}`);
     assert.deepStrictEqual([orderOf(held, 'deploy'), heldLines(held)], [['deploy'], []], 'the deploy ran on its grant and used it up');
+  });
+});
+
+describe('ship deploy: on what his "deploy" opened, the whole process', () => {
+  // A deploy script that notes `deploy <the words it was handed>`.
+  const NOTES_JS = "require('fs').appendFileSync(process.env.WORKKIT_CASE_SHIP_ORDER, `${['deploy', ...process.argv.slice(2)].join(' ')}\\n`);\n";
+  /** A world whose ship pass is the one his "deploy it" leaves, its package.json `scripts` naming that script unless given. */
+  const deployWorld = async (scripts = { deploy: 'node notes.js' }) => {
+    const w = mkShipWorld({ scripts, files: { 'notes.js': NOTES_JS }, pass: [] });
+    plantPass(w, (await answered(passesOf(), 'deploy it')).passes.ship);
+    return w;
+  };
+  /** A commit of `rel` made with no session, so no hook judges it. */
+  const commits = (w, rel) => {
+    dirty(w, rel);
+    w.git('add', '-A');
+    w.git('commit', '-q', '-m', 'docs: add a note');
+  };
+  const ended = (w) => ['ship:no-deploy', `shipped ${rootOf(w)}`];
+
+  test('case 9: a commit origin lacks is pushed, then the deploy runs; exit 0, and that repo\'s next push is refused', async () => {
+    const w = await deployWorld();
+    w.git('config', 'core.hooksPath', path.join(KIT, 'workflow', 'githooks'));
+    commits(w, 'sub/first.md');
+    const { code, all } = ship(w, 'deploy', [], { input: '' });
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    const pushed = headOf(w);
+    assert.deepStrictEqual([originHas(w, 'main'), orderOf(w, 'deploy')], [pushed, ['deploy']], 'the commit is on origin, the deploy ran');
+
+    commits(w, 'sub/second.md');
+    const next = spawnSync('git', ['push', '-q', 'origin', 'main'], { cwd: w.repo, env: w.env, encoding: 'utf8' });
+    assert.notStrictEqual(next.status, 0, `the next push is refused, got: ${next.stderr}`);
+    assert.ok(next.stderr.includes(OPENS('push')), `naming what opens a push, got: ${next.stderr}`);
+    assert.strictEqual(originHas(w, 'main'), pushed, 'origin holds the shipped commit alone');
+  });
+
+  test('case 10: work not committed is committed first with its message; in a repo with no deploy script every step before the deploy is done, and no deploy is left held', async () => {
+    for (const [scripts, deploys] of [[undefined, ['deploy']], [{}, []]]) {
+      const w = await deployWorld(scripts);
+      const before = headOf(w);
+      dirty(w);
+      const { code, all } = ship(w, 'deploy');
+      const label = scripts ? 'no deploy script' : 'a deploy script';
+      assert.strictEqual(code, 0, `${label}: exit 0, got: ${all}`);
+      assert.notStrictEqual(headOf(w), before, `${label}: the work was committed`);
+      assert.deepStrictEqual([originHas(w, 'main'), orderOf(w, 'deploy')], [headOf(w), deploys], `${label}: pushed, then what the repo has to deploy`);
+      assert.deepStrictEqual(heldLines(w), ended(w), `${label}: the ship ended, the deploy used up`);
+    }
+  });
+
+  test('case 11: after a ship publish that ended 0, npm run deploy with a flag runs on the same word, its script handed the flag, and a second one is refused', { skip: skipWithoutWrapper() }, async () => {
+    const w = await deployWorld();
+    dirty(w);
+    const published = ship(w, 'publish');
+    assert.strictEqual(published.code, 0, `the ship to publish exits 0, got: ${published.all}`);
+    assert.deepStrictEqual([originHas(w, 'main'), orderOf(w, 'deploy')], [headOf(w), []], 'pushed, and nothing deployed yet');
+
+    const byHand = () => npm({ env: wiredNpmEnv(w) }, w.repo, ['run', 'deploy', '--', '--target=web'], wireShell(w.workflowHome));
+    const deployed = byHand();
+    assert.strictEqual(deployed.code, 0, `the deploy by hand exits 0, got: ${deployed.out} ${deployed.err}`);
+    const again = byHand();
+    assert.strictEqual(again.code, 1, `a second one is refused, got: ${again.out} ${again.err}`);
+    assert.deepStrictEqual(orderOf(w, 'deploy'), ['deploy --target=web'], 'one deploy ran, handed the flag');
   });
 });
 

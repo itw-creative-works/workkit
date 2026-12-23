@@ -120,7 +120,7 @@ const seed = () => {
   const app = towerApp();
   const home = towerDir();
   if (!app || !isDir(app)) {
-    warn(`home: the tower app is missing at ${app || 'this kit'}; nothing to seed the project from`);
+    warn(`home: the tower app is missing at ${app ? nativePath(app) : 'this kit'}; nothing to seed the project from`);
     return false;
   }
   const seeded = withScratch((scratch) => {
@@ -249,7 +249,7 @@ const sync = () => {
     return { code: 1, manifests: false };
   }
   if (!app || !isDir(app)) {
-    skip(`sync: the tower app is not beside this engine (${app || 'no tower/app was found'}); ${nativePath(home)} is left exactly as it is`);
+    skip(`sync: the tower app is not beside this engine (${app ? nativePath(app) : 'no tower/app was found'}); ${nativePath(home)} is left exactly as it is`);
     return { code: 1, manifests: false };
   }
   // Never over a newer kit's work: nothing was written.

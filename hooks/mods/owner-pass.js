@@ -202,6 +202,36 @@ const isFiling = (ask) => ask.act === 'create'
 // Whether an owner message shuts the deploy, by wordsIn's own reading or by his no to it.
 const isShut = (said) => said.noDeploy === true || said.noes.includes('deploy');
 
+// The ship pass's words for what a ship runs before its deploy.
+const BEFORE_DEPLOY = PASSES.ship.triggers.filter((word) => word !== 'deploy');
+
+// Whether two asks are two choices of one question.
+const isOtherChoice = (a, b) => questionOf(a) === questionOf(b) && letterOf(a) !== letterOf(b);
+
+/**
+ * Whether a message that orders a deploy leaves a step before it out, so the deploy is all it opens: he says no to a
+ * commit, a push or a ship by its word, takes one he gave back, turns its ask down, or picks a choice that only deploys
+ * over one of the same question that deploys or ships with it. Any other choice he passed over is no such no.
+ * @param {{noes: string[], approved: string[], refused: string[]}} said wordsIn's (triggers.js)
+ * @returns {boolean}
+ */
+export function isDeployAlone({ noes, approved, refused }) {
+  const [yeses, turned] = [approved, refused].map((lines) => lines.map(askOf).filter(Boolean));
+  const isNo = (ask) => {
+    const picked = yeses.filter((yes) => isOtherChoice(yes, ask));
+    if (picked.length === 0) return true;
+    // A "Ship it" beside a choice that deploys is recorded as SHIP_NO_DEPLOY (besideDeploys in asks.js), so either ship counts.
+    const isWhole = turned.some((each) => ['deploy', 'ship'].includes(wordOf(each.act)) && questionOf(each) === questionOf(ask) && letterOf(each) === letterOf(ask));
+    return isWhole && picked.every(({ act }) => act === 'deploy');
+  };
+  // A grant he takes back stands in `refused` as its own line, the word it is.
+  return [...noes, ...refused.map(wordOf)].some((word) => BEFORE_DEPLOY.includes(word))
+    || turned.some((ask) => BEFORE_DEPLOY.includes(wordOf(ask.act)) && isNo(ask));
+}
+
+// Whether an owner message orders a deploy with every step before it, the whole process as his ship is.
+const deploysWhole = (said) => said.counts.deploy > 0 && !isDeployAlone(said);
+
 // A ship pass's line once a message shut the deploy: `deploy` goes, his ship and an ask to ship go on with the deploy left
 // out, and any other line stays, since the no is to the deploy alone.
 function shutLine(line) {
@@ -212,27 +242,30 @@ function shutLine(line) {
 }
 
 // The held lines an owner message leaves, in order. An ask stays unless he answered it, approved another choice of its
-// question, ordered the ship it asks for, or said no to its word (a no to `file` one to the filing's repo too); a grant,
-// unless he said no to a word of its pass, `deploy` taking the deploy alone (shutLine), or took it back; a line that ends at
-// his next message (endsNow), never. A going run's record stays, a no turning it kept, so a failure gives nothing back.
+// question, ordered the ship it asks for (or a deploysWhole), or said no to its word (a no to `file` one to the filing's repo
+// too); a grant, unless he said no to a word of its pass, `deploy` taking the deploy (shutLine), or took it back; a line that
+// ends at his next message (endsNow), never. A going run's record stays, a no turning it kept: a failure gives nothing back.
 function keptLines(pass, held, said, approved, alive) {
   const { triggers } = PASSES[pass];
   const chosen = [...approved, ...said.approved].map(askOf).filter(Boolean);
-  const isOther = (ask) => chosen.some((each) => questionOf(each) === questionOf(ask) && letterOf(each) !== letterOf(ask));
+  const isOther = (ask) => chosen.some((each) => isOtherChoice(each, ask));
   const isNo = triggers.some((word) => word !== 'deploy' && said.noes.includes(word));
   const isOff = pass === 'ship' && isShut(said);
+  const isShip = said.counts.ship > 0 || deploysWhole(said);
   const kept = linesOf(held).flatMap((line) => {
     if (endsNow(pass, line, alive)) return [];
     if (isRecord(line)) return [(isNo || isOff) && line.startsWith(USED_DEPLOY) ? `${KEPT_DEPLOY}${runOf(line)}` : line];
     if (!line.startsWith(ASK)) return isNo ? [] : [line];
     const ask = askOf(line);
-    const isShipped = said.counts.ship > 0 && wordOf(ask?.act) === 'ship';
+    const isShipped = isShip && wordOf(ask?.act) === 'ship';
     const stays = ask !== null && !approved.includes(line) && !isOther(ask) && !isShipped && !said.noes.includes(wordOf(ask.act))
       && !(said.noes.includes('file') && isFiling(ask));
     return stays ? [line] : [];
   });
   const left = said.refused.reduce((lines, line) => without(lines, line), kept);
-  return isOff ? left.flatMap(shutLine) : left;
+  if (!isOff) return left;
+  // The steps his deploy opened beside it go with it.
+  return left.filter((line) => line !== SHIP_NO_DEPLOY || !holds(held, 'deploy')).flatMap(shutLine);
 }
 
 // What a message adds to the repos pass: each approved ask's slug, once for each creation it is worth, MAX_ORDERS in all at
@@ -243,8 +276,8 @@ function reposGrants(approved, said) {
     if (!granted.some((line) => ghRepoIsHere(slug, line))) granted.push(slug);
   }
   const heard = (word) => said.counts[word] > 0 && !said.guessed.includes(word);
-  // A deploy makes no issue, so an order for one alone covers none.
-  const steps = { triage: heard('triage'), checkpoint: heard('compact'), ship: PASSES.ship.triggers.filter((word) => word !== 'deploy').some(heard) };
+  // A deploy alone makes no issue, so an order for one covers none; one with the steps before it is a ship.
+  const steps = { triage: heard('triage'), checkpoint: heard('compact'), ship: BEFORE_DEPLOY.some(heard) || deploysWhole(said) };
   return [...granted, ...STEPS.filter((step) => steps[step])];
 }
 
@@ -252,8 +285,8 @@ function reposGrants(approved, said) {
  * The text a pass file takes for what an owner prompt said: the lines he leaves (keptLines), first and in their order;
  * then each order of the pass's words once per count, a word of ONCE (triggers.js) once at most, a `ship` order dropping
  * every `shipped` line and SHIP_NO_DEPLOY, and written SHIP_NO_DEPLOY where he shuts the deploy (isShut) or says yes to a
- * ship without it; then the grants of the approved asks no word counts. A pass that keeps no empty file (`keepsEmpty`)
- * holding no line before or after gives null.
+ * ship without it; a `deploy` order not alone (isDeployAlone) drops both too, and a `ship` some repo used up, SHIP_NO_DEPLOY
+ * beside it unless `ship` is held; then the approved asks' grants no word counts. Null for no line ever, no `keepsEmpty`.
  * @param {'findings'|'ship'|'repos'|'marks'} pass the pass (PASSES)
  * @param {string|null} held the file's text now, null where there is no file
  * @param {{counts: object, noes: string[], repos: string[], approved: string[], refused: string[], guessed: string[], noDeploy?: boolean}} said wordsIn's (triggers.js), `repos` the granted slugs
@@ -270,7 +303,11 @@ export function passText(pass, held, said, alive = NONE_ALIVE) {
     const count = said.counts[word];
     // A session started before a word was added sends no count of it, which orders nothing.
     if (!(count > 0)) continue;
-    if (word === 'ship') lines = lines.filter((line) => !line.startsWith(SHIPPED) && line !== SHIP_NO_DEPLOY);
+    const isWhole = word === 'deploy' && deploysWhole(said);
+    // With its `shipped` lines gone, a `ship` one repo used up would cover every later deploy there.
+    const isOver = isWhole && lines.some((line) => line.startsWith(SHIPPED));
+    if (word === 'ship' || isWhole) lines = lines.filter((line) => !line.startsWith(SHIPPED) && line !== SHIP_NO_DEPLOY && !(isOver && line === 'ship'));
+    if (isWhole && !lines.includes('ship')) lines = [...lines, SHIP_NO_DEPLOY];
     const isLeftOut = word === 'ship' && (isShut(said) || approved.some(({ act }) => act === SHIP_NO_DEPLOY));
     const line = isLeftOut ? SHIP_NO_DEPLOY : word;
     lines = ONCE.includes(word) ? withLine(lines, line) : [...lines, ...Array(count).fill(line)];

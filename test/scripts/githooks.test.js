@@ -1035,14 +1035,14 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     }
   });
 
-  test('case 32: a push by hand while deploy is held is refused, its line naming the repo\'s own deploy script, npm run release in a release-only repo, and workkit ship deploy', () => {
+  test('case 32: a push by hand while deploy is held is refused, its line naming the repo\'s own deploy script, npm run release in a release-only repo, and never workkit ship deploy', () => {
     for (const [scripts, named] of [[{ release: 'echo released' }, 'npm run release'], [{ deploy: 'echo deployed', release: 'echo released' }, 'npm run deploy']]) {
       const w = mkWorld({ files: { 'package.json': `${JSON.stringify({ name: 'fixture', version: '1.2.2', scripts: { test: 'exit 0', ...scripts } }, null, 2)}\n` } });
       const bare = remoteOf(w);
       plantPass(w, 'deploy');
       const res = push(w, bare);
       assert.notStrictEqual(res.code, 0, `${named}: the push ends non-zero, stderr: ${res.err}`);
-      for (const command of [named, 'workkit ship deploy']) assert.ok(res.err.includes(command), `${named}: the line names ${command}, got: ${res.err}`);
+      assert.deepStrictEqual(res.err.match(/npm run (?:deploy|release)|workkit ship deploy/g), [named], `${named}: the one command the line names, got: ${res.err}`);
       assert.strictEqual(remoteMain(w, bare), null, `${named}: the remote holds no main`);
     }
   });

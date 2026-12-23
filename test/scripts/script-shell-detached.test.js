@@ -23,7 +23,7 @@ const {
 } = require('../lib/script-shell');
 const { runPathsUnder } = require('../lib/run-paths');
 const {
-  CHECK_MINUTES, skipOnWindows, FROZEN_LINE, checkSettings, reap, realOf, ended, silent, deadPid,
+  CHECK_MINUTES, skipOnWindows, FROZEN_LINE, checkSettings, reap, realOf, ended, silent, deadPid, STAYS, SPINS,
 } = require('../lib/supervise');
 const { COLOR_ON, linesToLast, prints } = require('../lib/supervise-world');
 const { RUNNER, SUITE } = require('../lib/runner-world');
@@ -370,7 +370,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
         "const fs = require('fs');",
         'const code = Number(process.argv[2]);',
         `fs.writeFileSync(${jsPath(out.dir)} + '/' + code + '.pid', String(process.pid));`,
-        `setInterval(() => { if (fs.existsSync(${jsPath(go)})) process.exit(code); }, 50);`,
+        `setInterval(() => { if (fs.existsSync(${jsPath(go)})) process.exit(code); }, 50); ${STAYS};`,
       ].join('\n');
       const repo = mkRepo({ scripts: { test: 'node waits.js' } }, { 'waits.js': waits });
       const runs = [4, 5].map((code) => ({ code, pid: path.join(out.dir, `${code}.pid`), call: npmStart(world, repo, ['test', '--', String(code)]) }));
@@ -434,7 +434,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const waits = [
         "const fs = require('fs');",
         `fs.writeFileSync(${jsPath(pidFile)}, String(process.pid));`,
-        `setInterval(() => { if (fs.existsSync(${jsPath(go)})) { fs.writeFileSync(${jsPath(done)}, ''); process.exit(0); } }, 50);`,
+        `setInterval(() => { if (fs.existsSync(${jsPath(go)})) { fs.writeFileSync(${jsPath(done)}, ''); process.exit(0); } }, 50); ${STAYS};`,
       ].join('\n');
       const repo = mkRepo({ scripts: { test: 'node waits.js' } }, { 'waits.js': waits });
       const { child, output, end } = npmStart(world, repo, ['test', '--', 'only/one.test.js'], { WORKKIT_SUPERVISED: '1' });
@@ -482,7 +482,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const out = mkOut(world);
       // Busy and silent until the case writes its go file, then green; exec
       // keeps the pid it wrote, so a red case ends the busy loop itself.
-      const busy = 'exec node -e \'const fs = require("fs"); while (!fs.existsSync(process.env.WORKKIT_CASE_OUT + "/go")) {}\'';
+      const busy = `exec node -e 'const fs = require("fs"); ${SPINS} if (fs.existsSync(process.env.WORKKIT_CASE_OUT + "/go")) break;'`;
       const repo = mkRepo({ scripts: { test: `echo $$ > "$WORKKIT_CASE_OUT/suite.pid"; ${busy}` } }, SHORT_CHECK);
       const tree = treeHash(repo);
       const pidFile = path.join(out.dir, 'suite.pid');

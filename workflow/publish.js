@@ -23,7 +23,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { lastLines } = require('./lib/attach');
-const { gitIn, commitIdentity } = require('./lib/git');
+const { gitIn, commitIdentity, dropRepoVars } = require('./lib/git');
 const { holdSignals, Interrupted } = require('./lib/interrupt');
 const { isDir, isFile } = require('./lib/lock');
 const { nativePath, unreadPathStop } = require('./lib/platform');
@@ -135,7 +135,7 @@ const logged = async (run, message, args) => {
     }
     return { code: res.status === 0 ? 0 : 1, tail: lastLines(fs.readFileSync(log), TAIL_LINES) };
   }, 'publish.');
-  if (answer === null) throw new Error(`publish: no scratch folder could be made in ${os.tmpdir()}`);
+  if (answer === null) throw new Error(`publish: no scratch folder could be made in ${nativePath(os.tmpdir())}`);
   return answer;
 };
 
@@ -427,7 +427,7 @@ const publishBranch = async (run) => {
  */
 const cleanupWorktree = (run) => {
   if (!run.worktree) return;
-  removeRun(run.home, { tmp: run.worktree, copy: run.worktree }, (text) => warn(`publish: ${text}`), nativePath);
+  removeRun(run.home, { tmp: run.worktree, copy: run.worktree }, (text) => warn(`publish: ${text}`));
 };
 
 // ── The mirror ────────────────────────────────────────────────────────────────
@@ -531,6 +531,8 @@ const STEPS = [
  * @returns {Promise<number>} 0, or 1 for a failed source push, install, mint or build
  */
 const main = async (args) => {
+  // First, so no git call in the clone or its worktree writes an index the caller names.
+  dropRepoVars();
   const run = newRun(args);
   // The voice reads both at every line, home's steps included: no indent,
   // and quiet when asked, for this process alone.

@@ -12,6 +12,7 @@ const {
 } = require('./detach');
 const { attachRun, runForeground } = require('./attach');
 const { retireLock } = require('./lock');
+const { nativePath } = require('./platform');
 const runLock = require('./run-lock');
 const { markStart, saveLeft } = require('./saved-runs');
 const { sayAs } = require('./say');
@@ -136,7 +137,7 @@ const run = async ({
     }
     if (started.code !== 0) {
       retireLock(lock, state.mark);
-      console.error(`detach: could not start ${argv[0]} (log ${log})`);
+      console.error(`detach: could not start ${nativePath(argv[0])} (log ${log})`);
       return answered(started.code);
     }
     writePid(lock, started.pid);

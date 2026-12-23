@@ -21,6 +21,7 @@ const { suiteLockPath } = require('../lib/suite-record');
 const { runPathsUnder } = require('../lib/run-paths');
 const {
   CHECK_MINUTES, skipOnWindows, pidOf, reap, silent, writesPid, ended, read, realOf, handLock, claimNaming, tagOf, deadPid,
+  STAYS, SPINS,
 } = require('../lib/supervise');
 const {
   LONG_CHECK, COLOR_ON, mkWorld, runLog, suiteLog, workkitStart, workkit, linesToLast, waitsFor,
@@ -35,7 +36,7 @@ const ESC = '\u001b';
 const superviseStart = (world, script, env = world.env) => workkitStart(['supervise', '--', 'node', '-e', script], { cwd: world.repo, env });
 
 // Busy and silent, so the run asks for a look, until <go> exists; then it exits <code>.
-const busyUntil = (pidFile, go, code) => `${writesPid(pidFile)}\nconst fs = require('fs');\nfor (;;) if (fs.existsSync(${jsPath(go)})) process.exit(${code});`;
+const busyUntil = (pidFile, go, code) => `${writesPid(pidFile)}\nconst fs = require('fs');\n${SPINS} if (fs.existsSync(${jsPath(go)})) process.exit(${code});`;
 
 // The supervised run's lock folder: the suite lock's per-repo recipe, under the run lock's name.
 const runLock = (w) => {
@@ -70,8 +71,8 @@ const narrowedWorld = ({ check = CHECK_MINUTES } = {}) => {
     "const name = process.argv[2] || 'suite';",
     `const at = (ext) => ${jsPath(w.out)} + '/' + name + ext;`,
     "fs.writeFileSync(at('.pid'), String(process.pid));",
-    "if (!process.argv[2]) setInterval(() => { console.log('suite-tick'); if (fs.existsSync(at('.go'))) process.exit(6); }, 300);",
-    "else { fs.writeSync(1, 'narrowed-marker\\n'); for (;;) if (fs.existsSync(at('.go'))) process.exit(3); }",
+    `if (!process.argv[2]) { setInterval(() => { console.log('suite-tick'); if (fs.existsSync(at('.go'))) process.exit(6); }, 300); ${STAYS}; }`,
+    `else { fs.writeSync(1, 'narrowed-marker\\n'); ${SPINS} if (fs.existsSync(at('.go'))) process.exit(3); }`,
   ].join('\n'));
   return {
     w, env: wiredNpmEnv(w), pidFile: (name) => path.join(w.out, `${name}.pid`), go: (name) => path.join(w.out, `${name}.go`),
@@ -614,7 +615,7 @@ describe('workkit watch --end', () => {
     const w = mkWorld();
     const lock = lockFolders(w).run;
     const end = path.join(lock, 'end');
-    const plain = start(process.execPath, ['-e', `const fs = require('fs'); setInterval(() => { if (fs.existsSync(${jsPath(end)})) process.exit(0); }, 50);`]);
+    const plain = start(process.execPath, ['-e', `const fs = require('fs'); setInterval(() => { if (fs.existsSync(${jsPath(end)})) process.exit(0); }, 50); ${STAYS};`]);
     try {
       handLock(lock, { claim: claimNaming('plain'), 'id.plain': '', pid: `${plain.pid}\n` });
       const res = await workkit(['watch', '--end', 'run'], { cwd: w.repo, env: w.env });
@@ -631,7 +632,7 @@ describe('workkit watch --end', () => {
   test('watch --end run under WORKKIT_RUN_END_TIMEOUT=abc: the refusal line, no stack, exit 1, no end request written and the run still going', async () => {
     const w = mkWorld();
     const lock = lockFolders(w).run;
-    const plain = start(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30);']);
+    const plain = start(process.execPath, ['-e', STAYS]);
     try {
       handLock(lock, { claim: claimNaming('plain'), 'id.plain': '', pid: `${plain.pid}\n` });
       const res = await workkit(['watch', '--end', 'run'], { cwd: w.repo, env: { ...w.env, WORKKIT_RUN_END_TIMEOUT: 'abc' } });

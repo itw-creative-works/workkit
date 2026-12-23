@@ -153,17 +153,15 @@ async function linesFor(facts, root, rel) {
   return lines;
 }
 
-// The entries outside the closed list at the top of each root's own `.workkit/`
+// The entries outside the closed list at the top of the root's own `.workkit/`
 // changed since `since`, the kit's own logs (strayEntry) and the repo's own log
 // folder (logEntryOf, read only when an entry is left) left out.
-async function straysOf(facts, roots, since) {
-  const found = await Promise.all(roots.filter((root) => !isMachineFolder(root, facts.env)).map(async (root) => {
-    const names = (await workkitTopSince(facts, root, since)).filter(strayEntry);
-    if (names.length === 0) return [];
-    const logEntry = await logEntryOf(root, facts.env, facts);
-    return names.filter((name) => name !== logEntry).map((name) => ({ root, name }));
-  }));
-  return found.flat();
+async function straysOf(facts, root, since) {
+  if (isMachineFolder(root, facts.env)) return [];
+  const names = (await workkitTopSince(facts, root, since)).filter(strayEntry);
+  if (names.length === 0) return [];
+  const logEntry = await logEntryOf(root, facts.env, facts);
+  return names.filter((name) => name !== logEntry).map((name) => ({ root, name }));
 }
 
 // A root's changed files less the ones the generated check names, asked once
@@ -193,17 +191,18 @@ export async function scriptWriteGuard(facts) {
   if (typeof since !== 'number' || roots.length === 0) return null;
   const lines = [];
   const changed = [];
+  const strays = [];
   for (const root of roots) {
     let rels;
     try {
       rels = await changedSince(facts, root, since);
+      strays.push(...await straysOf(facts, root, since));
     } catch (err) {
       lines.push(`script-write: the files changed during this Bash call could not be listed (${err.message}), so none in that repo was checked.`);
       continue;
     }
     changed.push(...(await handWritten(facts, root, rels)).map((rel) => ({ root, rel })));
   }
-  const strays = await straysOf(facts, roots, since);
   if (strays.length > 0) lines.push(strayNote(strays, (await workFolderAt(facts, facts.env, facts.session)).folder));
   for (const { root, rel } of changed.slice(0, CHECK_LIMIT)) lines.push(...(await linesFor(facts, root, rel)));
   if (changed.length > CHECK_LIMIT) {

@@ -23,7 +23,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('./lib/run');
 const { isFile } = require('./lib/lock');
-const { unreadPathStop } = require('./lib/platform');
+const { nativePath, unreadPathStop } = require('./lib/platform');
 const { machineHome } = require('../jobs/lib/machine');
 
 /** The morning of the kit this file is in: Node loads a file by its real path, so a linked folder still reaches the real kit. */
@@ -43,7 +43,7 @@ const morningTask = ({ job, log, node = process.execPath }) => {
   fs.mkdirSync(path.dirname(log), { recursive: true });
   const fd = fs.openSync(log, 'a');
   const failed = (reason) => {
-    fs.writeSync(fd, `morning-task: could not start ${job}: ${reason}\n`);
+    fs.writeSync(fd, `morning-task: could not start ${nativePath(job)}: ${reason}\n`);
     fs.closeSync(fd);
     return 1;
   };

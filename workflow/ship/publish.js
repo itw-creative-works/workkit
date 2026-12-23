@@ -8,7 +8,7 @@
 
 const { report, npmEnd } = require('./plan');
 const { spawnSync } = require('../lib/run');
-const { headSha, gitIn } = require('../lib/git');
+const { headSha, gitIn, dropRepoVars } = require('../lib/git');
 const { errLine } = require('../lib/say');
 const { proofBase, proofDir } = require('../lib/proof-dir');
 const {
@@ -137,6 +137,8 @@ const copyOf = (top, sha, say) => {
  * @returns {{code: number, published: number}} the exit code and the packages published
  */
 const publishTree = (top, hooks, say) => {
+  // An index the caller names would be the one the copy's own git calls write.
+  dropRepoVars();
   const changed = changedCount(top);
   if (changed === 0) return publishFrom(top, hooks, say);
   const sha = headSha(top);

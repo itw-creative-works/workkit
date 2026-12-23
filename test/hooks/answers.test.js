@@ -66,9 +66,10 @@ describe('answers: only a plain request takes a yes', () => {
   for (const [reply, asks] of REQUESTS) {
     test(`case 74: "yes" opens it with no model asked: ${reply.split('\n').slice(0, 2).join(' ')}`, async () => {
       const { passes, calls } = await answered(after(reply), 'yes', { reader: DOWN, agent: reply });
-      // A creation's grant is its repo's line, a go's its batch's.
+      // A creation's grant is its repo's line, a go's its batch's; a deploy opens every step before it too.
       const opened = grantsOf(passes).map((line) => (line === 'me/there' ? 'create' : line.split(' ')[0]));
-      assert.deepStrictEqual([opened.sort(), asksOf(passes), calls], [asks.map((ask) => ask.split(' ')[0]), [], 0]);
+      const wanted = asks.map((ask) => ask.split(' ')[0]).flatMap((act) => (act === 'deploy' ? ['deploy', 'ship:no-deploy'] : [act]));
+      assert.deepStrictEqual([opened.sort(), asksOf(passes), calls], [wanted, [], 0]);
     });
   }
 
@@ -104,7 +105,7 @@ describe('answers: a yes that names nothing', () => {
 
   test('case 26: a plain yes answers the newest reply\'s ask alone; the older one stays', async () => {
     const both = stopped(after(COMMIT), DEPLOY);
-    assert.deepStrictEqual(await settled(both, 'yes', DOWN, DEPLOY), [['deploy'], ['commit - old']]);
+    assert.deepStrictEqual(await settled(both, 'yes', DOWN, DEPLOY), [['deploy', 'ship:no-deploy'], ['commit - old']]);
   });
 
   test('case 27: "yes" and "all yes" never pass a qa item beside a question', async () => {
@@ -181,7 +182,7 @@ describe('answers: an answer that names something', () => {
   const SHORT = [
     [() => after(ITEM_102), ITEM_102, '102 yes', ['commit'], []],
     [() => after(ITEM_102), ITEM_102, '102.1 yes', ['commit'], []],
-    [() => after(TWO_IN_FIVE), TWO_IN_FIVE, '5 yes', ['commit', 'deploy'], ['push 6.1 new']],
+    [() => after(TWO_IN_FIVE), TWO_IN_FIVE, '5 yes', ['commit', 'deploy', 'ship:no-deploy'], ['push 6.1 new']],
     [() => after(REPLY), REPLY, '5.1 yes', ['commit'], BUT_5_1],
     [() => after(REPLY), REPLY, '5.1 a', ['commit'], BUT_5_1],
     [() => after(REPLY), REPLY, '5.1 b', ['commit', 'push'], BUT_5_1],
@@ -193,7 +194,7 @@ describe('answers: an answer that names something', () => {
     [() => after(REPLY), REPLY, 'all yes but 7.1', ['commit', 'file', 'me/there'], null],
     [() => after(REPLY), REPLY, '7.1 no, the rest yes', ['commit', 'file', 'me/there'], []],
     [() => after(REPLY), REPLY, '7.1 no, everything else yes', ['commit', 'file', 'me/there'], []],
-    [() => after(REPLY), REPLY, '5.1 b, the rest yes', ['commit', 'deploy', 'file', 'me/there', 'push'], []],
+    [() => after(REPLY), REPLY, '5.1 b, the rest yes', ['commit', 'deploy', 'file', 'me/there', 'push', 'ship:no-deploy'], []],
     [both, QA, '24 pass', ['pass me/app#33'], ['pass 25 new']],
     [both, QA, '24 looks great', ['pass me/app#33'], ['pass 25 new']],
     [both, QA, '24 yes', ['pass me/app#33'], ['pass 25 new']],
@@ -203,7 +204,7 @@ describe('answers: an answer that names something', () => {
     [() => after(COMMIT), 'The tests are green.', 'yes', ['commit'], []],
     [mixed, MIXED, '22 pass, 24.1 yes', ['commit', 'pass me/app#33'], []],
     [mixed, MIXED, '22 pass\n24.1 yes', ['commit', 'pass me/app#33'], []],
-    ...['both yes', 'yes both', 'yes to both', 'yes, both'].map((message) => [() => after(PAIR), PAIR, message, ['commit', 'deploy'], []]),
+    ...['both yes', 'yes both', 'yes to both', 'yes, both'].map((message) => [() => after(PAIR), PAIR, message, ['commit', 'deploy', 'ship:no-deploy'], []]),
     [() => after(HALF_PAIR), HALF_PAIR, 'both yes', ['commit'], []],
     [item4, ITEM_4, '10 yes', ['pass me/app#10'], []],
   ];
@@ -334,8 +335,9 @@ describe('answers: every yes and no is about one item', () => {
       const line = (i) => `\\[(?:question|item) ${at[i].replace('.', '\\.')}\\]`;
       // Right for each item, with the third's word among its noes.
       const reader = { approve: new RegExp(`${line(0)}|${line(1)}`), refuse: new RegExp(line(2)), no: ['pass', 'deploy'].includes(acts[2]) ? [] : [acts[2]] };
-      // One deploy is good for every ask of it.
-      const wanted = [0, 1].flatMap((i) => ACT[acts[i]].grants(i)).filter((grant, i, all) => grant !== 'deploy' || all.indexOf(grant) === i).sort();
+      // One deploy is good for every ask of it, and opens every step before it too unless he turns the commit down.
+      const opens = [0, 1].flatMap((i) => ACT[acts[i]].grants(i)).filter((grant, i, all) => grant !== 'deploy' || all.indexOf(grant) === i);
+      const wanted = [...opens, ...(opens.includes('deploy') && acts[2] !== 'commit' ? ['ship:no-deploy'] : [])].sort();
       for (const say of SAID) {
         const message = say(...at, acts[2]);
         assert.deepStrictEqual((await settled(held, message, reader, reply))[0], wanted, message);
@@ -363,7 +365,7 @@ describe('answers: every yes and no is about one item', () => {
     ['24 fix works\n26 no it loads twice', { approve: /item 24/, refuse: /item 26/ }, ['pass me/app#33'], QA_THREE, qaThree],
     ['24-26 pass, nice', { approve: /item 2[456]/ }, ['pass me/app#33', 'pass me/app#34', 'pass me/app#35'], QA_THREE, qaThree],
     ...['lgtm', 'yse', 'yes thats fine', 'yes and stop asking me', 'yes, the docs can wait'].map((message) => [message, APPROVES_ALL, ['commit'], COMMIT]),
-    ['63.1 yes\ndont break the deploy this time lol', { approve: /question 63\.1/ }, ['deploy']],
+    ['63.1 yes\ndont break the deploy this time lol', { approve: /question 63\.1/ }, ['deploy', 'ship:no-deploy']],
     ['all of them work now', { approve: /item 2[456]/ }, ['pass me/app#33', 'pass me/app#34', 'pass me/app#35'], QA_THREE, qaThree],
     ['8.1 no\n9.1 yes\n8.1 actually yes too', { approve: /question [89]\.1/ }, ['commit', 'push'], '- **8.1 Commit the 12 files?**\n- **9.1 Push it?**'],
     ['5.1 b sounds risky go with a', { approve: /5\.1, choice a/, refuse: /choice b/ }, ['commit'], LETTERED],

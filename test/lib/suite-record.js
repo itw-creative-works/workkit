@@ -4,7 +4,7 @@
 // by the temp-index recipe, and the suite and package records planted as a green
 // `npm test` would leave them. `kitIndexTree` is the one read through the kit, the
 // index's id as tree-hash.js -i takes it. Consumers: the script-shell wrapper's suites
-// (script-shell, suite-hold), prove, githooks, tree-hash, records, run-paths, and the commit-gate, proof-guard and _lib suites.
+// (script-shell, suite-hold), prove, git-vars, githooks, tree-hash, records, run-paths, and the commit-gate, proof-guard and _lib suites.
 
 const crypto = require('crypto');
 const fs = require('fs');

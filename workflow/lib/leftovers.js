@@ -52,13 +52,22 @@ const logFile = () => `${home()}/logs/${NAME}.log`;
 const toldFile = () => `${home()}/logs/${NAME}.told`;
 const lockDir = () => `${cacheDirOf(shellEnv())}/${NAME}.lock`;
 
+/**
+ * The log's line for a file or folder this file's steps removed.
+ * @param {string} at its path, printed as nativePath spells it
+ * @param {string} why what made it a leftover
+ * @param {string} [platform] the platform the spelling is for, nativePath's seam
+ * @returns {string}
+ */
+const removedLine = (at, why, platform) => `removed ${nativePath(at, { platform })} (${why})`;
+
 /** `at` removed whole, every link in it unlinked first (removeCopy), and said; one that will not go waits for another day. */
 const clear = (at, why, say) => {
   try {
     removeCopy(at);
-    say(`removed ${at} (${why})`);
+    say(removedLine(at, why));
   } catch (err) {
-    say(`could not remove ${at}: ${err.message}`);
+    say(`could not remove ${nativePath(at)}: ${err.message}`);
   }
 };
 
@@ -95,7 +104,7 @@ const sweepRepos = async (say) => {
   if (roots === null) throw new Error(ROSTER_UNPARSED);
   for (const root of roots) {
     try {
-      for (const log of await clearLeftSlots(root, say)) say(`removed ${log} (its test run is gone)`);
+      for (const log of await clearLeftSlots(root, say)) say(removedLine(log, 'its test run is gone'));
       const state = `${root}/${STATE_DIR}`;
       const works = entriesIn(state).filter((entry) => entry.isDirectory()).map((entry) => `${state}/${entry.name}`);
       for (const dir of [path.dirname((await runPaths(root, 'suite')).log), state, ...works]) sweepWrites(dir, say);
@@ -109,14 +118,14 @@ const OLD = `not written for ${MARKER_KEEP_DAYS} days`;
 
 /** The old marker files, and the lock folders nobody holds. */
 const sweepMarks = async (say) => {
-  for (const file of sweepMarkers(home())) say(`removed ${file} (${OLD})`);
-  for (const lock of await sweepLocks(home())) say(`removed ${lock} (its run is gone)`);
+  for (const file of sweepMarkers(home())) say(removedLine(file, OLD));
+  for (const lock of await sweepLocks(home())) say(removedLine(lock, 'its run is gone'));
 };
 
 /** The session start's two folders of one small file per repo: the heal's days and the inbox counts. */
 const sweepDays = (say) => {
   for (const dir of [healDayDir(shellEnv()), inboxCacheDir(shellEnv())]) {
-    for (const file of removeOld(dir, MARKER_KEEP_DAYS)) say(`removed ${file} (${OLD})`);
+    for (const file of removeOld(dir, MARKER_KEEP_DAYS)) say(removedLine(file, OLD));
   }
 };
 
@@ -231,4 +240,4 @@ if (require.main === module) {
   main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => { process.exitCode = errorStop(err); });
 }
 
-module.exports = { start, run };
+module.exports = { start, run, removedLine };

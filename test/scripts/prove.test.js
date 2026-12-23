@@ -31,7 +31,7 @@ const {
   homeOf, cacheBase, proofBase, runFolders, unlockRuns, plantRun, homeBlocked,
 } = require('../lib/workflow-home');
 const {
-  CHECK_MINUTES, skipOnWindows, checkSettings, reap, realOf,
+  CHECK_MINUTES, skipOnWindows, checkSettings, reap, realOf, STAYS,
 } = require('../lib/supervise');
 const { workkitStart } = require('../lib/supervise-world');
 
@@ -147,6 +147,7 @@ const WAITS = [
   "const fs = require('fs');",
   "fs.writeFileSync(process.env.WORKKIT_CASE_PROVE_STARTED, '');",
   'const t = setInterval(() => { if (fs.existsSync(process.env.WORKKIT_CASE_PROVE_GO)) clearInterval(t); }, 50);',
+  `${STAYS}.unref();`,
   '',
 ].join('\n');
 
@@ -630,7 +631,7 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
     test('a body ended by TERM: exit 143, prove: exit 143 last, the worktree and the run folder gone, no record', {
       skip: skipWithoutCaughtSignal(),
     }, async (t) => {
-      const hang = "require('fs').writeFileSync(process.env.WORKKIT_CASE_PROVE_PID, String(process.pid));\nsetInterval(() => {}, 1 << 30);\n";
+      const hang = `require('fs').writeFileSync(process.env.WORKKIT_CASE_PROVE_PID, String(process.pid));\n${STAYS};\n`;
       const w = mkWorld({ 'test/hang.test.js': hang });
       const pidFile = path.join(w.dir, 'hang.pid');
       const call = workkitStart(['prove'], { cwd: w.repo, env: { ...wiredNpmEnv(w), WORKKIT_CASE_PROVE_PID: pidFile } });
@@ -708,7 +709,7 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
   describe('workkit prove: the supervisor\'s checks', () => {
     test('a suite that freezes: exit 124, no record, the run folder gone', { skip: skipOnWindows() }, () => {
       // A test that writes its pid to the file WORKKIT_CASE_PROVE_PID names and then waits in silence.
-      const hang = "require('fs').writeFileSync(process.env.WORKKIT_CASE_PROVE_PID, String(process.pid));\nsetInterval(() => {}, 1 << 30);\n";
+      const hang = `require('fs').writeFileSync(process.env.WORKKIT_CASE_PROVE_PID, String(process.pid));\n${STAYS};\n`;
       const w = mkWorld({ '.workkit/settings.json': checkSettings(CHECK_MINUTES, true), 'test/hang.test.js': hang });
       const pidFile = path.join(w.dir, 'hang.pid');
       try {

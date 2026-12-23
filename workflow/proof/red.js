@@ -12,7 +12,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, onPath } = require('../lib/run');
-const { repoRoot, gitIn } = require('../lib/git');
+const { repoRoot, gitIn, dropRepoVars } = require('../lib/git');
 const { isCoreFile } = require('../lib/repo');
 const {
   signalCode, exitOf, startFailed, notRunnable, END_SIGNALS,
@@ -27,7 +27,7 @@ const { isDir } = require('../lib/lock');
 const { relSlashed } = require('../lib/platform');
 const { sayAs, drained } = require('../lib/say');
 const {
-  copyPlace, headPlace, livePlace, pathsAtTake, changedAtTake, isNamed,
+  copyPlace, headPlace, livePlace, pathsAtTake, pathsSinceTake, givenIn, isNamed,
 } = require('./place');
 const { summaryOf, loadFailures } = require('./reading');
 const { snapshotPath } = require('../../hooks/mods/snapshot.js');
@@ -36,6 +36,7 @@ const { shellDirOf, shellEnvOf } = require('../../hooks/mods/markers.js');
 const USAGE = 'usage: workkit proof red [--live] [--head] <path>... -- <command>...';
 const NO_SNAPSHOT = 'not runnable: no snapshot for this repo (the claim to status:building takes it)';
 const HELD_AT_TAKE = 'the snapshot was taken on a tree that already held changes to <paths>, so it may hold the build; --head proves red against the last commit';
+const COMMITTED_SINCE = 'the snapshot was taken before a commit changed <paths>, so it may lack work already committed; --head proves red against the last commit';
 
 // The flags that may come before the first path, each once, in any order.
 const FLAGS = ['--live', '--head'];
@@ -271,6 +272,11 @@ const verdict = (text) => {
   if (open.stdout) console.log(`red-proof: ${text}`);
 };
 
+/** The line before a verdict that says the snapshot's version of `paths` puts it in doubt; none with no path. */
+const doubt = (text, paths) => {
+  if (paths.length > 0) verdict(text.replace('<paths>', () => paths.join(' ')));
+};
+
 /**
  * The proof in its place: the command run, then the verdict read from its
  * summary and its load failures. An end asked for meanwhile (job.end) reads nothing.
@@ -307,7 +313,8 @@ const judge = async (job, place, { cmd, paths }) => {
   }
   if (summary?.tests === 0) fail('not runnable: no test ran');
   if (ran.rc === 0) {
-    if (job.heldAtTake.length > 0) verdict(HELD_AT_TAKE.replace('<paths>', () => job.heldAtTake.join(' ')));
+    doubt(HELD_AT_TAKE, job.heldAtTake);
+    doubt(COMMITTED_SINCE, job.committedSince);
     verdict(`green: the tests pass without ${paths.join(' ')}`);
     return 1;
   }
@@ -323,6 +330,7 @@ const judge = async (job, place, { cmd, paths }) => {
     || loadStops(marker, job.tmp, top, job.named, failure));
   if (stopped) fail(`not runnable: a module failed to load: ${stopped.spec}`);
   if (summary?.failed === 0) fail('not runnable: no test failed; the command stopped another way');
+  doubt(COMMITTED_SINCE, job.committedSince);
   verdict('red');
   return 0;
 };
@@ -400,6 +408,8 @@ const main = async (argv) => {
   };
   endsFor(job);
   const call = parsed(argv);
+  // An index the caller names would be the one the copy's own git calls write.
+  dropRepoVars();
   const root = repoRoot(process.cwd());
   if (root === null) usage('not inside a git repository, so there is no HEAD to copy');
   const prefix = gitIn(process.cwd(), ['rev-parse', '--show-prefix'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).stdout.trim();
@@ -421,7 +431,9 @@ const main = async (argv) => {
     if (job.paths === null) fail('could not list the working diff');
     job.named = namedOf(job, call.paths);
     job.pathsAtTake = call.head ? null : pathsAtTake(job);
-    job.heldAtTake = call.head ? [] : changedAtTake(job, call.paths);
+    job.pathsSinceTake = call.head ? null : pathsSinceTake(job);
+    job.heldAtTake = call.head ? [] : givenIn(job, job.pathsAtTake, call.paths);
+    job.committedSince = call.head ? [] : givenIn(job, job.pathsSinceTake, call.paths);
     const place = placeOf(job);
     endUse();
     // One turn of the loop, so an end that came while the place was built is seen.

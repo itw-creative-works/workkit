@@ -26,6 +26,9 @@ const rostered = (name: string) => ({
 const heads = (w: any, pass: string, n: number) => held(w, pass).map((l) => l.split(' ').slice(0, n).join(' ')).sort()
 
 const COMMIT = '- **5.1 Commit the 12 files?**\n  - **a. Yes, commit them** (Recommended)\n  - b. No, wait'
+const DEPLOY = '- **7.1 Deploy to production?**'
+/** What his "deploy" opens in the ship pass, sorted: one deploy and every step before it. */
+const DEPLOYING = ['deploy', 'ship:no-deploy']
 const UNLOCKED = [
   '- **1.1 Create the private repo me/list?**',
   '- **2.1 Enable workkit here?**',
@@ -161,7 +164,7 @@ describe('classic.UserPromptSubmit: his yes to what the reply asked', () => {
     const w = mkChat(on)
     await managerStop($, w, REPLY)
     await prompt($, 'yes')
-    expect([held(w, 'ship').sort(), held(w, 'findings'), held(w, 'repos').filter((l) => l.includes('/'))]).toEqual([['commit', 'deploy'], ['file'], ['me/there']])
+    expect([held(w, 'ship').sort(), held(w, 'findings'), held(w, 'repos').filter((l) => l.includes('/'))]).toEqual([['commit', ...DEPLOYING], ['file'], ['me/there']])
     expect(w.modelCalls).toHaveLength(0)
     expect(openedLines(w)).toHaveLength(1)
     for (const opened of ['commit (5.1a)', 'file (6.1)', 'create (6.1)', 'deploy (7.1)']) expect(openedLines(w)[0]).toContain(opened)
@@ -327,7 +330,7 @@ describe('classic.UserPromptSubmit: his yes to what the reply asked', () => {
     const w = mkTyping($, on)
     await w.typed('hello there')
     await w.typed('yes', async () => {
-      await managerStop($, w, '- **7.1 Deploy to production?**')
+      await managerStop($, w, DEPLOY)
       await w.typed('look at the docs too')
       await managerStop($, w, 'The docs say the same.')
     })
@@ -410,10 +413,10 @@ describe('classic.UserPromptSubmit: his yes to what the reply asked', () => {
 })
 
 describe('classic.UserPromptSubmit: his own word for an act, with no ask before it', () => {
-  test('case 8: "deploy" alone on its line opens the deploy grant in the ship pass, with no model asked', async ($, on) => {
+  test('case 8: "deploy" alone on its line opens the deploy and every step before it in the ship pass, with no model asked', async ($, on) => {
     const w = mkChat(on)
     await prompt($, 'deploy')
-    expect([held(w, 'ship'), w.modelCalls.length]).toEqual([['deploy'], 0])
+    expect([held(w, 'ship').sort(), w.modelCalls.length]).toEqual([DEPLOYING, 0])
   })
 
   test('his no to a deploy reaches the ship pass: a yes to a ship without it, "ship" beside a no no model read, and a later no to it, each leave ship:no-deploy', async ($, on) => {
@@ -436,17 +439,17 @@ describe('WORKKIT_HOOKS_OFF=1: his words still recorded, for the deploy check no
   test('case 33: "deploy" alone opens the deploy grant in the ship pass, with no model asked and no hooks-log line', async ($, on) => {
     const w = mkChat(on, OFF)
     await prompt($, 'deploy')
-    expect([held(w, 'ship'), w.modelCalls.length, hooksLog(w)]).toEqual([['deploy'], 0, []])
+    expect([held(w, 'ship').sort(), w.modelCalls.length, hooksLog(w)]).toEqual([DEPLOYING, 0, []])
   })
 
   test('case 33: a first owner message leaves the empty ship pass, a reply asking to deploy records its ask, and his "yes" opens it', async ($, on) => {
     const w = mkWorld(on, { ...OFF, messages: [row.user()] })
     await prompt($, 'hello there')
     expect(w.files.get(PASS_FILES.ship)).toBe('')
-    await managerStop($, w, '- **7.1 Deploy to production?**')
+    await managerStop($, w, DEPLOY)
     expect(heads(w, 'ship', 4)).toEqual(['ask new 7.1 deploy'])
     await prompt($, 'yes')
-    expect(held(w, 'ship')).toEqual(['deploy'])
+    expect(held(w, 'ship').sort()).toEqual(DEPLOYING)
   })
 })
 
@@ -481,7 +484,7 @@ describe('a stop that still reads, with what he does meanwhile', () => {
   }
 
   for (const [message, grants, left] of [
-    ['7.1 yes', ['commit'], ['ask new 8.1 deploy']], ['8.1 yes', ['deploy'], ['ask new 7.1 commit']], ['yes', ['commit', 'deploy'], []],
+    ['7.1 yes', ['commit'], ['ask new 8.1 deploy']], ['8.1 yes', DEPLOYING, ['ask new 7.1 commit']], ['yes', ['commit', ...DEPLOYING], []],
   ] as const) {
     test(`case 10: "${message}" sent while the stop still reads 8.1 opens what it opens after it`, async ($, on) => {
       const { w } = await sentMeanwhile($, on, message)
@@ -647,4 +650,43 @@ describe('classic.UserPromptSubmit: what the agent is told of its asks', () => {
     mkChat(on, { model: MODELS.haiku, files: heldFolder(REPO) })
     expect(contextOf(await prompt($, 'hello there'))).toBe('')
   })
+
+  // How the prompt's context says to run the deploy, each command it names once: the ship skill's one call, or the script.
+  const SKILL = ['`workkit ship deploy`']
+  const SCRIPT = ['`npm run deploy`', '`npm run release`']
+  const named = (r: any) => [...new Set(contextOf(r).match(/`(?:npm run|npx|workkit ship)\b[^`]*`/g) ?? [])].sort()
+  /** A chat whose prompt carries no entry but the asks', its model answering nothing but what `says` gives. */
+  const mkQuiet = (on: any, { files = {}, says = {} }: any = {}) => mkChat(on, { model: MODELS.haiku, files: { ...heldFolder(REPO), ...files }, reader: (e: any) => readerReply(e, says) })
+
+  for (const [what, asked, message] of [['his own "deploy"', '', 'deploy'], ['his yes to a question that asks for one', DEPLOY, 'yes']]) {
+    test(`case 28: ${what}: its entry and each later message's send the agent to the ship skill with workkit ship deploy, until a deploy used the word`, async ($, on) => {
+      const w = mkQuiet(on)
+      if (asked) await managerStop($, w, asked)
+      const told = await prompt($, message)
+      expect(contextOf(told)).toContain('workkit:ship skill')
+      expect([named(told), named(await prompt($, 'the header looks good now'))]).toEqual([SKILL, SKILL])
+      w.files.set(PASS_FILES.ship, 'ship:no-deploy\nused deploy 4242-Sun Dec 20 09:14:03 2026')
+      expect(named(await prompt($, 'the footer too'))).toEqual([])
+    })
+  }
+
+  test('case 29: "deploy, but don\'t push", which holds the deploy alone: the entry names the repo\'s own deploy script instead', async ($, on) => {
+    const w = mkQuiet(on, { says: { deploy: 'go', no: ['push'] } })
+    const told = await prompt($, "deploy, but don't push")
+    expect([held(w, 'ship'), named(told)]).toEqual([['deploy'], SCRIPT])
+  })
+
+  test('case 29: a ship that ended with its deploy still open: the entry names the repo\'s own deploy script instead', async ($, on) => {
+    mkQuiet(on, { files: { [PASS_FILES.ship]: `ship:no-deploy\nshipped ${REPO}\ndeploy` } })
+    expect(named(await prompt($, 'the header looks good now'))).toEqual(SCRIPT)
+  })
+
+  for (const [what, asked, message] of [['his "ship" alone', '', 'ship'], ['his "commit" alone', '', 'commit'], ['a deploy question he has not answered', DEPLOY, 'what does the build say']]) {
+    test(`case 30: ${what}: the entry names no command`, async ($, on) => {
+      const w = mkQuiet(on)
+      if (asked) await managerStop($, w, asked)
+      const told = await prompt($, message)
+      expect([contextOf(told).includes('Deploy to production?'), named(told)]).toEqual([asked !== '', []])
+    })
+  }
 })

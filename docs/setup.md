@@ -74,7 +74,9 @@ claude plugin install workkit@workkit
   5. **npm's script shell.** Points npm's `script-shell` setting at the kit's wrapper.
      - From then on a root `npm test` records the tree it proved ([`project-state.md`](project-state.md) § The proof); a `test` event runs on the Node npm runs on; below 22.22 the script still runs and is not recorded, one line saying so ([`workflow/README.md`](../workflow/README.md), the `script-shell.js` entry).
      - It lints any new CHANGELOG entry before the suite starts.
-     - In a Claude session of an opted-in repo it checks each event of a deploy run for the owner's word before the script runs ([`hooks.md`](hooks.md) § `safety:ship-guard`); below 22.22 it refuses such an event, since it cannot judge it, and every other event runs plain.
+     - In a Claude session of an opted-in repo it checks a deploy for the owner's word before its first step, whether npm starts it by its script's name or as an `npx` call of the command that script runs ([`hooks.md`](hooks.md) § `safety:ship-guard`).
+       - Which calls are the deploy: [`project-state.md`](project-state.md) § Labels, the nod's deploy bullet. Nothing is listed or set: your repo's own `package.json` says it.
+       - Below 22.22 it refuses a deploy, since it cannot judge it, and every other event runs plain.
      - It keeps running if the call that started it is cut, and logs to `.workkit/logs/suite.log` (another folder when the repo's `logs.dir` names one; [`project-state.md`](project-state.md) § The model).
      - The kit's own wrapper reached through a linked folder reads as current.
      - A value someone else set is warned about and left alone.
@@ -92,8 +94,8 @@ claude plugin install workkit@workkit
        - The rule lets the call run; the owner's word decides each new issue: `safety:reach-guard` refuses a new issue or pull request on a repo other than the session's own that no unused word of his opens, and the agent then asks him in chat ("File it on `<owner/name>`?"; [`hooks.md`](hooks.md) § `safety:reach-guard`).
          - It refuses a new one on the home repo without his yes to an ask, even when he named it or it is the session's own.
      - An `ask` command's rule would be the same shape at `permissions.ask`, which Claude Code weighs before an allow rule, in auto mode too; no command asks.
-       - The deploy has no ask rule: your yes in chat or your own "ship" or "deploy" is the one permission, checked by the kit's ship guard at `workkit ship` and `npm run <the deploy script>` alike, so nothing asks again at the call.
-       - Where that check holds: [`hooks.md`](hooks.md) § Where every hook stands down, the deploy check. `workkit ship` runs in no repo that has not opted in, and refuses there before any write; `npm run <the deploy script>` there, and a run at your own terminal, meet no kit check.
+       - The deploy has no ask rule: your yes in chat or your own "ship" or "deploy" is the one permission, for every step before the deploy too, checked by the kit's ship guard at `workkit ship`, `npm run <the deploy script>` and an `npx` call of its command alike, so nothing asks again at the call.
+       - Where that check holds: [`hooks.md`](hooks.md) § Where every hook stands down, the deploy check. `workkit ship` runs in no repo that has not opted in, and refuses there before any write; a deploy npm starts there, and a run at your own terminal, meet no kit check.
        - The deploy's old ask rule, `Bash(workkit ship deploy:*)`, is taken out of `permissions.ask` by every setup and update that finds it, your other ask rules left as they are.
      - A `none` command gets no rule, so Claude Code checks it as it checks any command: `test`, `proof red`, `tower`, `prove` and `supervise` each run other code.
      - `workkit` refuses a command whose first word the list does not name, so a new command cannot ship without its permission.

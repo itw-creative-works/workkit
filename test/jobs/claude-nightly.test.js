@@ -17,6 +17,7 @@ const {
 } = require('../lib/platform');
 const { skipOnUsrLocalBin } = require('../lib/job-path');
 const { OFFLINE, FORBIDDEN } = require('../lib/gh-stub-answers');
+const { STAYS } = require('../lib/supervise');
 
 const SCRIPT = path.join(__dirname, '..', '..', 'jobs', 'claude-nightly.js');
 
@@ -348,7 +349,7 @@ describe('jobs/claude-nightly', () => {
       const sendFile = path.join(world.root, 'send.json');
       stubToolJs(path.join(world.home, '.local', 'bin'), 'claude', [
         `require('fs').writeFileSync(${JSON.stringify(sendFile)}, JSON.stringify({ pid: process.pid, cwd: process.cwd() }));`,
-        'setInterval(() => {}, 2 ** 30);',
+        `${STAYS};`,
       ].join('\n'));
       const send = () => (fs.existsSync(sendFile) ? JSON.parse(fs.readFileSync(sendFile, 'utf8')) : null);
       t.after(() => { const s = send(); if (s && alive(s.pid)) process.kill(s.pid, 'SIGKILL'); });

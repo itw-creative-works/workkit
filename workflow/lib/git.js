@@ -1,7 +1,7 @@
 // workflow/lib/git.js: the git reads the kit's Node scripts share, the default
 // branch GitHub names among them, so a lookup has one spelling and every
 // caller keeps its own reaction to a miss.
-// Usage: const { repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, hasCommit, hasOrigin, ignored, textAt, localConfig, commitIdentity, githubRepo, statusEntries } = require('../lib/git');
+// Usage: const { repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, dropRepoVars, hasCommit, hasOrigin, ignored, textAt, localConfig, commitIdentity, githubRepo, statusEntries } = require('../lib/git');
 
 const { spawnSync } = require('./run');
 
@@ -44,6 +44,17 @@ const repoRoot = (cwd, globals = []) => {
 const gitLine = (root, args) => {
   const res = gitIn(root, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   return res.status === 0 ? res.stdout.trim() : null;
+};
+
+/**
+ * The variables git counts as one repo's own (its folder, its index) deleted from
+ * `env`, so git answers for the repo of the folder it runs in; with no git to ask,
+ * none. The GIT_CONFIG_ names stay: they carry a machine's settings and name no repo.
+ * @param {object} [env] the environment changed, this process's own by default
+ */
+const dropRepoVars = (env = process.env) => {
+  const names = gitLine('.', ['rev-parse', '--local-env-vars'])?.split(/\s+/) ?? [];
+  for (const name of names) if (!name.startsWith('GIT_CONFIG_')) delete env[name];
 };
 
 /**
@@ -180,5 +191,5 @@ const statusEntries = (fields) => {
 };
 
 module.exports = {
-  repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, hasCommit, hasOrigin, ignored, textAt, localConfig, commitIdentity, githubRepo, statusEntries,
+  repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, dropRepoVars, hasCommit, hasOrigin, ignored, textAt, localConfig, commitIdentity, githubRepo, statusEntries,
 };

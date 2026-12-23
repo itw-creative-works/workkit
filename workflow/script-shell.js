@@ -2,11 +2,12 @@
 /* eslint-disable no-console */
 // workflow/script-shell.js: npm's script shell, the part in Node, started by
 // script-shell.sh: a `test` event with npm's `-c <script>`, `--git-hooks`
-// after an install-time script, and `--deploy -c <script>`, a session's deploy or release event, which
+// after an install-time script, `--is-deploy -c <script>`, whether an `npx` event is the repo's deploy, and
+// `--deploy -c <script>`, a session's deploy or release event or such an npx event, which
 // workflow/deploy-event.js judges, loaded for it alone. Its detached bodies
 // are this file again, `--suite-body <root> -c <script>` and `--test-body <root> <pkg> -c <script>`.
 
-// The floor first, ahead of every other require, in syntax an older Node reads.
+// The floor before every event but `--is-deploy`, ahead of every other require, in syntax an older Node reads.
 // npm's shell serves every repo, so below it a test still runs plain and unrecorded and the hooks are left; a deploy
 // event the judge rules on (deployJudges, isDeployEvent) does not run there, and any other runs plain. The line shows
 // only where the kit is.
@@ -15,20 +16,21 @@
  * Whether a Node below the floor refuses this deploy event: the deploy check rules for its repo (judgedAt over
  * deployJudges) and the judge rules on the event (isDeployEvent). A Node that cannot load those rules cannot tell, so it refuses.
  * @param {string} root the repo root
+ * @param {string} [script] the text npm handed the shell
  * @returns {Promise<boolean>}
  */
-async function refusedBelow(root) {
+async function refusedBelow(root, script) {
   const { readOrNull } = require('./lib/read');
   let rules;
   try {
     // import(), never require(): a require() of an ES module throws ERR_REQUIRE_ESM on a Node below 20.19 or 22.12.
-    rules = await Promise.all([import('../hooks/mods/gate.js'), import('../hooks/mods/stages.js')]);
+    rules = await Promise.all([import('../hooks/mods/gate.js'), import('../hooks/mods/deploy-command.js')]);
   } catch {
     return true;
   }
-  const [gate, stages] = rules;
+  const [gate, command] = rules;
   return gate.judgedAt(gate.deployJudges, process.env, root, readOrNull)
-    && stages.isDeployEvent(stages.deployName(readOrNull(`${root}/package.json`)), process.env.npm_lifecycle_event);
+    && command.isDeployEvent(readOrNull(`${root}/package.json`), process.env.npm_lifecycle_event, script);
 }
 
 /**
@@ -39,12 +41,14 @@ async function refusedBelow(root) {
  */
 async function belowFloor(below) {
   const fs = require('fs');
-  const { repoRoot } = require('./lib/git');
+  const { repoRoot, dropRepoVars } = require('./lib/git');
   const argv = process.argv.slice(2);
   const hooks = argv[0] === '--git-hooks';
   const deploys = argv[0] === '--deploy';
+  // A test event's, as main drops them.
+  if (!hooks && !deploys) dropRepoVars();
   const root = repoRoot(process.cwd());
-  if (deploys && root !== null && await refusedBelow(root)) {
+  if (deploys && root !== null && await refusedBelow(root, argv[2])) {
     fs.writeSync(2, `${below}, so this deploy cannot be judged and does not run\n`);
     return 1;
   }
@@ -59,16 +63,51 @@ async function belowFloor(below) {
   return code;
 }
 
+/**
+ * Whether an `npx` event is the repo's deploy (isDeployEvent), which script-shell.sh asks before it hands one to `--deploy`.
+ * A Node that cannot load the rule cannot compare the call, so it is none and runs plain.
+ * @param {string} [script] the text npm handed the shell
+ * @returns {Promise<boolean>}
+ */
+async function isDeployCall(script) {
+  const { repoRoot } = require('./lib/git');
+  const { readOrNull } = require('./lib/read');
+  const root = repoRoot(process.cwd());
+  if (root === null) return false;
+  let command;
+  try {
+    command = await import('../hooks/mods/deploy-command.js');
+  } catch {
+    return false;
+  }
+  return command.isDeployEvent(readOrNull(`${root}/package.json`), process.env.npm_lifecycle_event, script);
+}
+
+/**
+ * Ends the process with <answer>'s code, or 1 with one line where it throws: a Node below the floor may be one whose
+ * unhandled rejection only warns and exits 0.
+ * @param {Promise<number>} answer
+ */
+function endWith(answer) {
+  answer.then((code) => process.exit(code), (err) => {
+    require('fs').writeSync(2, `script-shell: ${err?.stack ?? err}\n`);
+    process.exit(1);
+  });
+}
+
+// Every npx call of a session in an opted-in repo asks this, so it is answered ahead of the floor check and of everything
+// the rest of this file loads: 0 for the repo's deploy, else 1, nothing printed.
+if (require.main === module && process.argv[2] === '--is-deploy') {
+  endWith(isDeployCall(process.argv[4]).then((is) => (is ? 0 : 1)));
+  return;
+}
+
 if (require.main === module) {
   const floor = require('./lib/floor');
   const below = floor.floorLine(process.version, floor.floorOf());
   if (below) {
     // The rest of this file loads ES modules this Node cannot require(), so the module stops here while the run goes on.
-    // A throw ends it 1 with one line: below the floor may be a Node whose unhandled rejection only warns and exits 0.
-    belowFloor(below).then((code) => process.exit(code), (err) => {
-      require('fs').writeSync(2, `script-shell: ${err?.stack ?? err}\n`);
-      process.exit(1);
-    });
+    endWith(belowFloor(below));
     return;
   }
 }
@@ -116,7 +155,9 @@ if (require.main === module && process.argv[2] === GIT_HOOKS) {
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('./lib/run');
-const { repoRoot, gitIn, statusEntries } = require('./lib/git');
+const {
+  repoRoot, gitIn, statusEntries, dropRepoVars,
+} = require('./lib/git');
 const { unreadPathStop } = require('./lib/platform');
 const { run } = require('./lib/runs');
 const { bodyEnd, endTraps } = require('./lib/body');
@@ -399,6 +440,8 @@ const main = async (argv) => {
   // Read once and dropped, so no run this one starts reads it as its own.
   const inRoot = process.env[ROOT_PACKAGE] === '1';
   delete process.env[ROOT_PACKAGE];
+  // A git hook hands on its commit's repo and index; the tests' own git calls are for the folder they run in.
+  dropRepoVars();
   const at = packageOf(process.env, process.cwd());
   if (at === null) return plain(argv);
   if (at.rel !== '.' || (argv[1] ?? '') !== (process.env.npm_lifecycle_script || '')) {

@@ -14,6 +14,7 @@ const {
   HOME, mkHomeWorld, NO_OAUTH, setRefusal,
 } = require('./helpers');
 const { OFFLINE, RETURNED_NOTHING } = require('../../lib/gh-stub-answers');
+const { STAYS } = require('../../lib/supervise');
 
 // Fictional values with no vendor's prefix: a committed credential-shaped
 // literal trips push protection for everyone who clones the repo. What is
@@ -87,7 +88,7 @@ describe('workkit setup: the cloud secrets', () => {
 
   test('WORKKIT_GH_TIMEOUT=5000 and a gh secret list that never answers: the listing is cut off, the skip ending on no answer within 5000 ms', () => {
     const world = mkHomeWorld();
-    stubToolJs(world.bin, 'gh', "if (process.argv[2] === 'secret' && process.argv[3] === 'list') setInterval(() => {}, 1000);");
+    stubToolJs(world.bin, 'gh', `if (process.argv[2] === 'secret' && process.argv[3] === 'list') ${STAYS};`);
     const { said } = inNode(world, {
       file: 'workkit/secrets.js', fn: 'secretsReport', args: ['doctor'], env: { WORKKIT_GH_TIMEOUT: '5000' },
     });

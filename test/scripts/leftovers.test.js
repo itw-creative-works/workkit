@@ -19,7 +19,9 @@ const { heldGh } = require('../lib/held-gh');
 const { snapshotBase, treeOf } = require('../lib/red-snapshot');
 const { homeOf, cacheBase, proofBase, daysAgo, agedFile, plantRun } = require('../lib/workflow-home');
 const { runPathsUnder } = require('../lib/run-paths');
-const { deadPid, handLock, claimNaming, tagOf } = require('../lib/supervise');
+const {
+  deadPid, handLock, claimNaming, tagOf, STAYS, SPINS,
+} = require('../lib/supervise');
 const { followingRemoval } = require('../lib/link-follow');
 const { ownedTemp } = require('../../workflow/lib/owned-temp');
 
@@ -80,7 +82,7 @@ const snapshotOf = (w, root, { issues = '5\n', repo = `${root}\n\n` } = {}) => {
 
 /** A process that lives until the case ends it. */
 const living = (t) => {
-  const child = start(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30);']);
+  const child = start(process.execPath, ['-e', STAYS]);
   t.after(() => child.end('SIGKILL'));
   return child;
 };
@@ -212,7 +214,8 @@ describe('leftovers: snapshots', () => {
     fs.writeFileSync(preload, [
       "const fs = require('fs'); const { rmSync } = fs;",
       'fs.rmSync = (at, ...rest) => {',
-      `  if (require('path').basename(String(at)) === 'tree') for (fs.writeFileSync(${jsPath(held)}, ''); !fs.existsSync(${jsPath(go)});) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);`,
+      `  if (require('path').basename(String(at)) === 'tree') { fs.writeFileSync(${jsPath(held)}, '');`,
+      `    ${SPINS} { if (fs.existsSync(${jsPath(go)})) break; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); } }`,
       '  return rmSync(at, ...rest);',
       '};',
       '',
@@ -390,6 +393,24 @@ describe('leftovers: the rest of the machine', () => {
     const newer = kinds.map((dir) => agedFile(path.join(dir, 'newer'), 6));
     cleaned(w);
     assert.deepStrictEqual(left(...old, ...newer), newer, 'the week-old ones went');
+  });
+});
+
+describe('leftovers: the removed lines', () => {
+  test('case 18: removedLine names a Windows path with forward slashes', () => {
+    const { removedLine } = require(LEFTOVERS);
+    assert.strictEqual(removedLine('C:\\Users\\x\\Temp\\left', 'its process is gone', 'win32'), 'removed C:/Users/x/Temp/left (its process is gone)');
+  });
+
+  test('case 19: the log names a removed temp folder, marker and day file each in the spelling git prints', () => {
+    const w = mkWorld();
+    const gone = [
+      folder(path.join(w.tmp, `x-${ended()}`), 2),
+      agedFile(path.join(w.workflowHome, 'markers', 'claude-review-marker', 'old'), 8),
+      agedFile(path.join(w.home, '.claude', 'logs', 'state-check', 'old'), 8),
+    ];
+    const said = cleaned(w);
+    for (const at of gone) assert.ok(said.some((line) => line.startsWith(`leftovers: removed ${gitPath(at)} (`)), `a line names ${gitPath(at)}: ${said.join(' | ')}`);
   });
 });
 

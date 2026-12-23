@@ -329,6 +329,15 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
     expect(w.files.get(SHIP)).toBe('')
   })
 
+  test('case 27: in a repo whose deploy script runs omega deploy, a grant note for npx omega deploy adds one deploy line and no step before it, and one for npx omega dev none', async ($, on) => {
+    const w = mkWorld(on, { files: { [`${REPO}/package.json`]: JSON.stringify({ name: 'fixture', scripts: { deploy: 'omega deploy' } }) } })
+    await prompt($, grantNote('npx omega deploy --target=web'))
+    expect(w.files.get(SHIP)).toBe('deploy')
+    w.files.set(SHIP, '')
+    await prompt($, grantNote('npx omega dev'))
+    expect(w.files.get(SHIP)).toBe('')
+  })
+
   test('case 5: a repo with no root package.json, so no deploy: a grant note for npm run deploy, workkit ship deploy or a bare workkit ship opens nothing, and a prompt that is no grant note reads no package.json', async ($, on) => {
     const w = mkWorld(on, { reader: () => reply({}), files: { [SHIP]: 'push' } })
     await prompt($, 'ship')

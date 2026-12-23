@@ -13,6 +13,7 @@ const {
   linesOf, listsOf, marksOf, totalsOf,
 } = require('./lib/run-lists');
 const { HARNESS, SUITE, mkWorld } = require('./lib/runner-world');
+const { STAYS } = require('./lib/supervise');
 
 // alpha and beta under describe('outer'), gamma outside it.
 const OUTER = SUITE(`
@@ -230,7 +231,7 @@ const runSilent = async (t, options) => {
 const { start } = require(${JSON.stringify(HARNESS)});
 let silent;
 before(async () => {
-  silent = start(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+  silent = start(process.execPath, ['-e', '${STAYS}']);
   require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(silent.pid));
   await new Promise((resolve) => silent.child.stdout.once('data', resolve));
 }, ${options});

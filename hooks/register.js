@@ -21,6 +21,7 @@ import { CAPTURE_PATH } from './mods/changed.js';
 import { checkpointContext } from './mods/checkpoint.js';
 import { closeGuardGather } from './mods/close-guard.js';
 import { crewEndGather, crewGather } from './mods/crew.js';
+import { deployCommand } from './mods/deploy-command.js';
 import { featureContext } from './mods/feature.js';
 import { GRANT, isOwnerOrigin, isOwnerPrompt } from './mods/frame.js';
 import { grantPasses } from './mods/grant.js';
@@ -229,15 +230,17 @@ async function profileHook($, env, e) {
   return profileContext(await configOf($, env, e.cwd), await sessionModel($));
 }
 
-// The passes a grant note opens (grantPasses), its repo's deploy script read off the session folder's root package.json
-// (deployName): none there is no deploy script, and one that does not parse is one owner line, then none.
+// The passes a grant note opens (grantPasses), its repo's deploy script and the command it runs read off the session
+// folder's root package.json (deployName, deployCommand): none there is no deploy script, and one that does not parse is
+// one owner line, then none.
 async function grantsOf($, env, e) {
   if (!GRANT.test(e.prompt ?? '')) return [];
   const root = await ioOf($, env).top(e.cwd);
-  const deploy = root === null ? null : deployName(await readText($, `${root}/package.json`));
-  if (deploy !== UNPARSED) return grantPasses(e.prompt, deploy);
+  const text = root === null ? null : await readText($, `${root}/package.json`);
+  const deploy = deployName(text);
+  if (deploy !== UNPARSED) return grantPasses(e.prompt, deploy, deployCommand(text));
   $.ui.log(`${HOOK.ownerPass}: ${unparsedRoot(root)}, so no command in this grant note opens a deploy`);
-  return grantPasses(e.prompt, null);
+  return grantPasses(e.prompt);
 }
 
 // The clock the readers' tries and a waiting prompt pause by, with the event's `signal`, which his interrupt aborts.

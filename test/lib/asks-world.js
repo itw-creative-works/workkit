@@ -2,8 +2,8 @@
 // (asksIn alone, or the stop itself with the model for the questions it left, then askEdits) and a message of the
 // owner's at the prompt (ownerReader, wordsIn, then promptEdits), the edits the pass program makes. The model is a fake
 // the case states. The passes are `{ ship, findings, repos, marks }`, each its text, null for no file.
-// Consumers: test/hooks/asks.test.js, ask-reader.test.js, answers.test.js, test/scripts/githooks.test.js,
-// identity/gate.test.js, test/docs/permission-examples.test.js and test/live/owner-reader.live.test.js.
+// Consumers: test/hooks/asks.test.js, ask-reader.test.js, answers.test.js, owner-pass.test.js, test/scripts/githooks.test.js,
+// ship-deploy.test.js, identity/gate.test.js, test/docs/permission-examples.test.js and test/live/owner-reader.live.test.js.
 
 const fs = require('fs');
 const path = require('path');
@@ -29,8 +29,8 @@ const REPLY = [
   '  - **7.1 Deploy to production?**',
 ].join('\n');
 
-/** What choice a of each question of REPLY grants, and the asks of every question of it but 5.1. */
-const RECOMMENDED = ['commit', 'deploy', 'file', 'me/there'];
+/** What choice a of each question of REPLY grants, a deploy opening every step before it too, and the asks of every question of it but 5.1. */
+const RECOMMENDED = ['commit', 'deploy', 'file', 'me/there', 'ship:no-deploy'];
 const BUT_5_1 = ['create 6.1 new', 'deploy 7.1 new', 'file 6.1 new'];
 
 /** A question numbered `n` with its choices nested under it, as the interview skill shapes one, the first recommended. */

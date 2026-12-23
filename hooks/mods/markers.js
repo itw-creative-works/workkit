@@ -10,6 +10,7 @@
  */
 
 import { userDirOf } from './log.js';
+import { isPlain, parseJson } from './settings.js';
 
 /**
  * The SHA-1 of a text, as lowercase hex: the one digest every marker and cache
@@ -169,14 +170,15 @@ export const sessionMarkerPath = (dir, sessionId, home) => `${markersDir(home)}/
 export const reviewMarkerPath = (root, home) => markerPath('claude-review-marker', root, home);
 
 /**
- * The time in milliseconds of the last full-panel review a review marker's
- * text holds (`workkit review mark full`): its one line trimmed, a whole number.
+ * The last full-panel review a review marker's text holds (`workkit review mark
+ * full`): its time in milliseconds, and what it saw at each path the disk held
+ * unlike HEAD (`entries` of diskChange in workflow/lib/tree-hash.js).
  * @param {string|null} text the review marker's text, null where there is none
- * @returns {number|null} null for no text or any other text
+ * @returns {{ms: number, held: Object<string, string>}|null} null for no text or any other text
  */
-export function reviewFullMs(text) {
-  const line = (text ?? '').trim();
-  return /^[0-9]+$/.test(line) ? Number(line) : null;
+export function fullReviewOf(text) {
+  const read = parseJson(text);
+  return isPlain(read) && Number.isInteger(read.ms) && isPlain(read.held) ? { ms: read.ms, held: read.held } : null;
 }
 
 export const triageMarkerPath = (anchor, home) => markerPath('claude-triage-marker', anchor, home);

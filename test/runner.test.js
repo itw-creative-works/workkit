@@ -26,6 +26,7 @@ const { ACCEPTED, REFUSED } = require('./lib/ms-values');
 const {
   MEET, stamped, MOD_FILES, claudeStub,
 } = require('./lib/runner-world');
+const { STAYS, SPINS } = require('./lib/supervise');
 
 const KIT = path.join(__dirname, '..');
 const KIT_TEST = path.join(KIT, 'packages', 'core', 'test');
@@ -494,10 +495,10 @@ for (let n = 1; n <= 10; n++) {
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+const child = spawn(process.execPath, ['-e', '${STAYS}'], { stdio: 'ignore' });
 fs.writeFileSync(path.join(__dirname, '..', 'child.pid'), String(child.pid));
 fs.writeFileSync(path.join(__dirname, '..', 'worker.pid'), String(process.pid));
-for (;;) {}
+${SPINS} {}
 `),
     });
     const pidOf = (name) => pidIn(path.join(root, name));
@@ -531,7 +532,7 @@ process.on('SIGTERM', () => {});
 test('holds its worker', () => new Promise(() => {
   // Written from the running case, so the test's first signal lands past start-up.
   fs.writeFileSync(path.join(__dirname, '..', 'worker.pid'), String(process.pid));
-  setInterval(() => {}, 1000);
+  ${STAYS};
 }));
 `),
     });
@@ -567,11 +568,11 @@ const script = [
   \`process.on('SIGINT', () => require('fs').writeFileSync(\${JSON.stringify(out('interrupted'))}, ''));\`,
   "process.on('SIGTERM', () => {});",
   \`require('fs').writeFileSync(\${JSON.stringify(out('child.pid'))}, String(process.pid));\`,
-  'setInterval(() => {}, 1000);',
+  '${STAYS};',
 ].join('\\n');
 spawn(process.execPath, ['-e', script], { stdio: 'ignore' });
 fs.writeFileSync(out('worker.pid'), String(process.pid));
-test('holds its worker', () => new Promise(() => { setInterval(() => {}, 1000); }));
+test('holds its worker', () => new Promise(() => { ${STAYS}; }));
 `),
     });
     const pidOf = (name) => pidIn(path.join(root, name));
@@ -606,12 +607,12 @@ const out = (name) => path.join(__dirname, '..', name);
 const script = [
   "process.on('SIGINT', () => {});",
   \`require('fs').writeFileSync(\${JSON.stringify(out('child.pid'))}, String(process.pid));\`,
-  'setInterval(() => {}, 1000);',
+  '${STAYS};',
 ].join('\\n');
 spawn(process.execPath, ['-e', script], { stdio: 'ignore' });
 test('holds its worker', () => new Promise(() => {
   fs.writeFileSync(out('worker.pid'), String(process.pid));
-  setInterval(() => {}, 1000);
+  ${STAYS};
 }));
 `),
     });
@@ -670,7 +671,7 @@ describe('run.js: a per-file timeout', () => {
   // A suite that runs `inner`, prints, then holds its worker open for good.
   const HANGS = (inner = '') => SUITE(`${inner}
 console.error('still waiting');
-test('never ends', () => new Promise(() => { setInterval(() => {}, 1000); }));
+test('never ends', () => new Promise(() => { ${STAYS}; }));
 `);
 
   // A case that waits `ms` and passes.
@@ -776,7 +777,7 @@ ${WAITS(3000)}`),
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+const child = spawn(process.execPath, ['-e', '${STAYS}'], { stdio: 'ignore' });
 fs.writeFileSync(path.join(__dirname, '..', 'child.pid'), String(child.pid));
 `),
     }, { env: { WORKKIT_SUITE_TIMEOUT: '2000' }, read: ['child.pid'] });

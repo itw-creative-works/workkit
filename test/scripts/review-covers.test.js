@@ -1,6 +1,6 @@
-// Tests for workflow/review/covers.js (`workkit review covers`): whether the full-panel time the review marker
-// holds is newer than every path in the working diff, and workflow/review/mark.js (`workkit review mark [full]`),
-// which writes it. Every case is a real throwaway git repo, each program started under this suite's own node with
+// Tests for workflow/review/covers.js (`workkit review covers`): whether the disk still holds what the last full
+// review saw, as the review marker recorded it, and workflow/review/mark.js (`workkit review mark [full]`), which
+// writes it. Every case is a real throwaway git repo, each program started under this suite's own node with
 // the case's own workflow home, so the machine's real marker is never touched.
 
 const crypto = require('crypto');
@@ -19,18 +19,18 @@ const MARKER_SCRIPT = path.join(REVIEW, 'mark.js');
 
 const cleanup = (dir) => fs.rmSync(dir, { recursive: true, force: true });
 
-// An hour back and an hour ahead: far enough from the marker's own second that
-// no clock tick decides a case.
+// An hour before and an hour after the marker, since no time of a file or a folder may decide a case.
 const PAST = new Date(Date.now() - 3600 * 1000);
 const FUTURE = new Date(Date.now() + 3600 * 1000);
 
 /**
- * A scratch world: a repo holding `src/x.js`, `src/y.js`, `src/gone.js` and its
- * settings, committed, with every file dated an hour back; a home and a TMPDIR beside it.
+ * A scratch world: a repo holding `src/x.js`, `src/y.js`, `src/gone.js`, `app/config/only.js`
+ * alone in its folder, a `.gitignore` for logs and its settings, committed, with every file
+ * dated an hour back; a home and a TMPDIR beside it.
  * Its `write` dates a file an hour back unless told otherwise.
  */
 const mkWorld = () => {
-  const files = {};
+  const files = { '.gitignore': '*.log\n', 'app/config/only.js': "module.exports = 'only';\n" };
   for (const name of ['x', 'y', 'gone']) files[`src/${name}.js`] = `module.exports = '${name}';\n`;
   const w = mkRepo('review-covers-', files, PAST);
   return { ...w, write: (rel, body, when = PAST) => w.write(rel, body, when) };
@@ -64,6 +64,15 @@ const plantMarker = (w, text, at = new Date()) => {
   return file;
 };
 
+/** A marker's text for a full review at <at> that saw <held>: each path to its entry. */
+const markerText = (at, held) => `${JSON.stringify({ ms: at.getTime(), held })}\n`;
+
+/** The entry of the file <rel> as it stands on disk, its blob id git's own. */
+const entryOf = (w, rel) => `100644 ${w.git('hash-object', rel).trim()}`;
+
+/** The folder <rel> of the world's repo last changed <at>. */
+const dateFolder = (w, rel, at) => fs.utimesSync(path.join(w.repo, rel), at, at);
+
 /** `workkit review covers` in the world's repo answers <line> with <code>. */
 const coversSays = (w, line, code) => {
   const res = spawnIn(w, SCRIPT);
@@ -72,15 +81,13 @@ const coversSays = (w, line, code) => {
 };
 
 describe('review covers: the verdict', () => {
-  test('a marker newer than every edited, staged, deleted and untracked path: covered', () => {
+  test('a full mark over an edited, a staged, a deleted and an untracked path: covered', () => {
     const w = mkWorld();
     w.write('src/x.js', "module.exports = 'x2';\n");
     w.write('src/y.js', "module.exports = 'y2';\n");
     w.git('add', 'src/y.js');
     fs.rmSync(path.join(w.repo, 'src', 'gone.js'));
     w.write('src/new.js', "module.exports = 'new';\n");
-    // The deletion dated the folder now; a same-second marker would not cover it.
-    fs.utimesSync(path.join(w.repo, 'src'), PAST, PAST);
     writeMarker(w);
     const { code, out, err } = spawnIn(w, SCRIPT);
     assert.strictEqual(code, 0, `exit 0: ${err}`);
@@ -113,22 +120,78 @@ describe('review covers: the verdict', () => {
     const w = mkWorld();
     writeMarker(w);
     fs.rmSync(path.join(w.repo, 'src', 'gone.js'));
-    // The deletion's own second can be the marker's, so the folder is dated past it.
-    fs.utimesSync(path.join(w.repo, 'src'), FUTURE, FUTURE);
     const { code, out, err } = spawnIn(w, SCRIPT);
     assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
     assert.strictEqual(out, 'review-covers: stale: src/gone.js\n', `the stale line: ${out}${err}`);
     cleanup(w.dir);
   });
 
-  test('an edit stamped the marker\'s own second: stale, naming it', () => {
+  test('case 1: a deleted file whose folder went with it, then an ignored file written in the folder above, its time later than the mark: covered', () => {
+    const w = mkWorld();
+    fs.rmSync(path.join(w.repo, 'app', 'config'), { recursive: true });
+    writeMarker(w);
+    w.write('app/build.log', 'built\n');
+    dateFolder(w, 'app', FUTURE);
+    coversSays(w, 'covered', 0);
+    cleanup(w.dir);
+  });
+
+  test('case 2: a deleted file whose folder stands, that folder\'s time later than the mark: covered', () => {
+    const w = mkWorld();
+    fs.rmSync(path.join(w.repo, 'src', 'gone.js'));
+    writeMarker(w);
+    dateFolder(w, 'src', FUTURE);
+    coversSays(w, 'covered', 0);
+    cleanup(w.dir);
+  });
+
+  test('case 3: a tracked file deleted after the mark, its folder\'s time set back to before it: stale, naming the file', () => {
     const w = mkWorld();
     writeMarker(w);
-    const at = new Date(Number(fs.readFileSync(fullMarker(w), 'utf8')));
-    w.write('src/x.js', "module.exports = 'x2';\n", at);
-    const { code, out, err } = spawnIn(w, SCRIPT);
-    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
-    assert.strictEqual(out, 'review-covers: stale: src/x.js\n', `the stale line: ${out}${err}`);
+    fs.rmSync(path.join(w.repo, 'src', 'gone.js'));
+    dateFolder(w, 'src', PAST);
+    coversSays(w, 'stale: src/gone.js', 1);
+    cleanup(w.dir);
+  });
+
+  test('case 4: a new file the review saw, deleted after the mark: stale, naming it', () => {
+    const w = mkWorld();
+    w.write('src/x.js', "module.exports = 'x2';\n");
+    w.write('src/new.js', "module.exports = 'new';\n");
+    writeMarker(w);
+    fs.rmSync(path.join(w.repo, 'src', 'new.js'));
+    coversSays(w, 'stale: src/new.js', 1);
+    cleanup(w.dir);
+  });
+
+  test('case 5: a file older than the mark moved over a tracked one after it: stale, naming that one', () => {
+    const w = mkWorld();
+    writeMarker(w);
+    const older = path.join(w.dir, 'older.js');
+    fs.writeFileSync(older, "module.exports = 'older';\n");
+    fs.utimesSync(older, PAST, PAST);
+    fs.renameSync(older, path.join(w.repo, 'src', 'x.js'));
+    coversSays(w, 'stale: src/x.js', 1);
+    cleanup(w.dir);
+  });
+
+  test('case 6: a reviewed file written again with the same bytes at a later time: covered', () => {
+    const w = mkWorld();
+    w.write('src/x.js', "module.exports = 'x2';\n");
+    writeMarker(w);
+    w.write('src/x.js', "module.exports = 'x2';\n", FUTURE);
+    coversSays(w, 'covered', 0);
+    cleanup(w.dir);
+  });
+
+  test('case 7: a reviewed edit and a reviewed deletion, the edit alone committed, the folder above the deletion changed since: covered', () => {
+    const w = mkWorld();
+    w.write('src/x.js', "module.exports = 'x2';\n");
+    fs.rmSync(path.join(w.repo, 'app', 'config'), { recursive: true });
+    writeMarker(w);
+    w.git('commit', '-q', '-m', 'part', 'src/x.js');
+    dateFolder(w, 'app', FUTURE);
+    coversSays(w, 'covered', 0);
     cleanup(w.dir);
   });
 
@@ -150,14 +213,13 @@ describe('review covers: the verdict', () => {
     cleanup(w.dir);
   });
 
-  test('case 2.3: a marker whose text holds T, its file time now: every path older than T is covered, one changed after T is stale, the file time never read', () => {
+  test('case 9: a marker holding a bare time, no text or broken JSON: stale, no full-panel marker', () => {
     const w = mkWorld();
-    const T = Date.now() - 1800 * 1000;
     w.write('src/x.js', "module.exports = 'x2';\n");
-    plantMarker(w, String(T));
-    coversSays(w, 'covered', 0);
-    w.write('src/y.js', "module.exports = 'y2';\n", new Date(T + 600 * 1000));
-    coversSays(w, 'stale: src/y.js', 1);
+    for (const text of [String(Date.now()), '', '{"ms":1733150000000,"held":{"src/x.js":']) {
+      plantMarker(w, text);
+      coversSays(w, 'stale: no full-panel marker', 1);
+    }
     cleanup(w.dir);
   });
 
@@ -178,14 +240,15 @@ describe('review covers: the verdict', () => {
     cleanup(edited.dir);
   });
 
-  test('case 2.8: a marker of today whose full-panel time is 8 days old: stale, no full-panel marker; 6 days old: covered', () => {
+  test('case 10: a marker of today holding the present change, its full review 8 days old: stale, no full-panel marker; 6 days old: covered', () => {
+    const w = mkWorld();
+    w.write('src/x.js', "module.exports = 'x2';\n");
+    const held = { 'src/x.js': entryOf(w, 'src/x.js') };
     for (const [days, line, code] of [[8, 'stale: no full-panel marker', 1], [6, 'covered', 0]]) {
-      const w = mkWorld();
-      w.write('src/x.js', "module.exports = 'x2';\n", daysAgo(days + 1));
-      plantMarker(w, String(daysAgo(days).getTime()));
+      plantMarker(w, markerText(daysAgo(days), held));
       coversSays(w, line, code);
-      cleanup(w.dir);
     }
+    cleanup(w.dir);
   });
 
   test('an empty working diff: stale, no working diff', () => {
@@ -206,18 +269,43 @@ describe('review mark: the one review marker', () => {
     files.forEach((file, i) => assert.ok(samePath(printed[i], file, process.platform), `${what}: line ${i + 1} is ${file}, got: ${printed[i]}`));
   };
 
-  test('case 2.2: review mark full writes the one review marker, holding the time in milliseconds, and prints its one path', () => {
+  test('case 8: review mark full writes the one review marker and prints its one path: one line holding the time and each changed path alone, with its mode and blob, a deleted one with none; a plain mark after it keeps the text', () => {
     const w = mkWorld();
+    w.write('src/x.js', "module.exports = 'x2';\n");
+    w.write('src/new.js', "module.exports = 'new';\n");
+    fs.rmSync(path.join(w.repo, 'src', 'gone.js'));
     const before = Date.now();
     const { code, out, err } = spawnIn(w, MARKER_SCRIPT, w.repo, ['full']);
     const after = Date.now();
     assert.strictEqual(code, 0, `exit 0: ${err}`);
     const file = fullMarker(w);
     printsFiles(out, [file], 'review mark full');
-    const text = fs.readFileSync(file, 'utf8');
-    assert.match(text.trim(), /^\d+$/, `one whole number, got: ${JSON.stringify(text)}`);
-    assert.ok(Number(text) >= before && Number(text) <= after, `a time within the run, ${before} to ${after}, got: ${text}`);
     assert.deepStrictEqual(fs.readdirSync(path.join(w.workflowHome, 'markers')), ['claude-review-marker'], 'the review marker\'s folder alone');
+    const text = fs.readFileSync(file, 'utf8');
+    assert.strictEqual(text.trimEnd().split('\n').length, 1, `one line, got: ${text}`);
+    const { ms, held } = JSON.parse(text);
+    assert.ok(ms >= before && ms <= after, `a time within the run, ${before} to ${after}, got: ${text}`);
+    assert.deepStrictEqual(held, {
+      'src/x.js': entryOf(w, 'src/x.js'), 'src/new.js': entryOf(w, 'src/new.js'), 'src/gone.js': '',
+    }, 'the three changed paths, each as git would commit it');
+    lightMark(w);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), text, 'the plain mark kept the text byte for byte');
+    cleanup(w.dir);
+  });
+
+  test('case 11: a folder in the repo holding a git repo with no commit: mark full writes no marker and exits 1 with its line, a plain mark still writes one; covers over a full marker exits 2 with its line', () => {
+    const w = mkWorld();
+    w.write('src/x.js', "module.exports = 'x2';\n");
+    w.write('inner/a.js', 'a\n');
+    w.git('init', '-q', 'inner');
+    assert.deepStrictEqual(spawnIn(w, MARKER_SCRIPT, w.repo, ['full']), {
+      code: 1, out: '', err: 'review-marker: could not list the working diff, so no full review was recorded; workkit review mark records the review alone\n',
+    }, 'mark full');
+    assert.strictEqual(fs.existsSync(fullMarker(w)), false, 'and it wrote no marker');
+    lightMark(w);
+    assert.strictEqual(fs.readFileSync(fullMarker(w), 'utf8'), '', 'the plain mark wrote one');
+    plantMarker(w, markerText(new Date(), { 'src/x.js': entryOf(w, 'src/x.js') }));
+    assert.deepStrictEqual(spawnIn(w, SCRIPT), { code: 2, out: '', err: 'review-covers: could not list the working diff.\n' }, 'covers');
     cleanup(w.dir);
   });
 

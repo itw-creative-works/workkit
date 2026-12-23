@@ -1,7 +1,8 @@
 // Tests for workflow/lib/tree-hash.js run as a command, the one home of a tree
 // id: the working tree's, a package's own in a workspaces repo, and the
-// index's under -i. The expected ids come from the tests' own treeHash
-// (test/lib/suite-record.js) or from git itself, never from the kit.
+// index's under -i; and for its `diskChange`, what the disk holds unlike HEAD.
+// The expected ids come from the tests' own treeHash (test/lib/suite-record.js)
+// or from git itself, never from the kit.
 
 const fs = require('fs');
 const path = require('path');
@@ -13,6 +14,7 @@ const { mkRepo } = require('../lib/git-repo');
 const { treeHash } = require('../lib/suite-record');
 
 const TREE_HASH = path.join(__dirname, '..', '..', 'workflow', 'lib', 'tree-hash.js');
+const { diskChange } = require(TREE_HASH);
 const ID = /^[0-9a-f]{40,64}$/;
 
 // `node tree-hash.js <args>` in the world's env, from <cwd> (the repo by default).
@@ -123,6 +125,49 @@ describe('tree-hash.js: a package\'s own id', () => {
     assert.strictEqual(res.stdout.trim(), treeHash(w.repo), 'the whole tree\'s id');
     const said = res.stderr.split('\n').filter(Boolean);
     assert.ok(said.length === 1 && said[0].startsWith('workspaces: '), `one workspaces: line, got: ${res.stderr}`);
+  });
+});
+
+describe('tree-hash.js: diskChange, what the disk holds unlike HEAD', () => {
+  test('case 12: the edited, deleted and untracked paths, never an ignored one, each and an unchanged one asked for with its mode and blob, a deleted one with none; the real index is not written', () => {
+    const w = mkRepo('tree-hash-disk-', {
+      '.gitignore': 'ignored.txt\n', 'edited.js': 'one\n', 'gone.js': 'moved\n', 'same.js': 'same\n',
+    });
+    w.write('edited.js', 'two\n');
+    w.write('.workkit/settings.json', '{ "enabled": true, "x": 1 }\n');
+    // The deleted file's own bytes, so git could call the two a rename.
+    fs.rmSync(path.join(w.repo, 'gone.js'));
+    w.write('new.js', 'moved\n');
+    // First in name order, where a list read trimmed loses the space.
+    w.write(' led.js', 'led\n');
+    w.write('ignored.txt', 'x\n');
+    const index = path.join(w.repo, '.git', 'index');
+    const before = fs.readFileSync(index);
+    const { changed, entries } = diskChange(w.repo, ['same.js']);
+    assert.deepStrictEqual([...changed].sort(), [' led.js', '.workkit/settings.json', 'edited.js', 'gone.js', 'new.js'], 'every path unlike HEAD');
+    const entryOf = (rel) => `100644 ${w.git('hash-object', rel).trim()}`;
+    assert.deepStrictEqual({ ...entries }, {
+      ...Object.fromEntries([' led.js', '.workkit/settings.json', 'edited.js', 'new.js', 'same.js'].map((rel) => [rel, entryOf(rel)])),
+      'gone.js': '',
+    }, 'each of them and the unchanged one, as git would commit it');
+    assert.deepStrictEqual(fs.readFileSync(index), before, 'the real index, byte for byte');
+  });
+
+  test('case 12: a submodule moved to another commit is a change, where git is told to ignore submodules too', () => {
+    const w = mkRepo('tree-hash-sub-', { 'a.js': 'one\n' });
+    const inSub = (...args) => {
+      const res = run('git', args, { cwd: path.join(w.repo, 'sub'), env: w.env });
+      assert.strictEqual(res.status, 0, `git ${args.join(' ')}: ${res.output}`);
+    };
+    fs.mkdirSync(path.join(w.repo, 'sub'));
+    inSub('init', '-q');
+    inSub('commit', '-q', '--allow-empty', '-m', 'one');
+    w.git('add', 'sub');
+    w.git('commit', '-q', '-m', 'chore: add the submodule');
+    w.git('config', 'diff.ignoreSubmodules', 'all');
+    assert.deepStrictEqual(diskChange(w.repo).changed, [], 'nothing moved yet');
+    inSub('commit', '-q', '--allow-empty', '-m', 'two');
+    assert.deepStrictEqual(diskChange(w.repo).changed, ['sub'], 'the moved submodule');
   });
 });
 

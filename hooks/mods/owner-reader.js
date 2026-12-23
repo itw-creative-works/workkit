@@ -61,7 +61,7 @@ ${andList(COUNTED_ONCE.map((word) => `"${word}"`))} are 0 or 1: ${ONCE_COVERS}.
 A push is a git push, so a no to one is null for the deploy ("dont push", "dont push yet"). Only where the message names production is it the deploy it speaks of: "dont push to production" is "stay", with no "push" in "no".
 "no" holds only ${andList(ORDER_WORDS.filter((word) => word !== 'deploy'))}: each of them the person tells the agent not to do.
 "no" and "stay" hold only what the message says with no item beside it: "yes, but dont push", or "dont deploy" at the end of "ship it. 1 yes, 2 no, dont deploy". A no or a "later" beside a number is about that item alone, whatever words it uses and whether the list below has the number or not: "7.1 no dont commit that", "52 no dont deploy it". It is never in "no", and leaves "deploy" null. The one exception is a yes to an ask to ship that keeps the deploy out: "1.1 yes but dont deploy" is "stay", since a ship runs the deploy.
-"no release" or "skip release" is an option of a ship, never a no to ship.
+A no to a publish or a release ("no release", "skip release", "dont publish") is an option of a ship or a deploy, never a no to ship.
 A repo the person tells the agent not to write in is left out of "repos".
 A list after these rules may hold what is open, each line opening with its key: an ask, a permission the agent asked the person for, or a permission the person already gave that nothing used yet. Give in "asks" what the message says of each line, one verdict for every key, in the list's order: "yes" for an ask it says yes to, "no" for an ask it says no to and for a given permission it takes back, null for one it does not answer: a question back, a "later" or a message about something else answers none. When you are not sure which ask a yes is for, it is null.
 An ask says what it asks for, then, in brackets, the number the person saw it under (a question such as 5.1, or an item such as 24), the letter of the choice that asks for it, and "asked earlier" when the agent has asked something else since, then the agent's own words.
@@ -93,6 +93,7 @@ Examples:
 "commit and push" -> {"commit":1,"push":1,"no":[]}
 "deploy it" -> {"deploy":"go","no":[]}
 "commit and deploy" -> {"commit":1,"deploy":"go","no":[]}
+"deploy it, but dont publish" -> {"deploy":"go","no":[]}
 "ship and deploy" -> {"ship":1,"deploy":"go","no":[]}
 "commit, push, ship, deploy" -> {"commit":1,"push":1,"ship":1,"deploy":"go","no":[]}
 "ship it, no need to ask about the deploy" -> {"ship":1,"deploy":"go","no":[]}

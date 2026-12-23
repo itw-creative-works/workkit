@@ -1,6 +1,7 @@
-// Tests for workflow/proof/red.js's late-claim line and its --head flag: a green
-// over a snapshot taken on a tree that already held changes to a named path says
-// so before the verdict, and --head proves red against HEAD with no snapshot read.
+// Tests for workflow/proof/red.js's late-claim and old-snapshot lines and its --head
+// flag: a green over a snapshot taken on a tree that already held changes to a named
+// path says so before the verdict, a verdict over one older than a commit that changed
+// a named path says that, and --head proves red against HEAD with no snapshot read.
 // Every case is a real throwaway git repo, its snapshot made by hand in the
 // claim's layout where one is needed; nothing is stubbed.
 
@@ -16,6 +17,7 @@ const {
 } = require('../lib/red-proof-world');
 
 const HELD_AT_TAKE = (paths) => `red-proof: the snapshot was taken on a tree that already held changes to ${paths}, so it may hold the build; --head proves red against the last commit`;
+const COMMITTED_SINCE = (paths) => `red-proof: the snapshot was taken before a commit changed ${paths}, so it may lack work already committed; --head proves red against the last commit`;
 const GREEN = (paths) => `red-proof: green: the tests pass without ${paths}`;
 
 /** A world whose snapshot was taken while src/x.js already held the edit (exports 2) and the test needing it. */
@@ -75,6 +77,49 @@ describe('proof red: a green over a snapshot that already held the named paths',
     assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assert.strictEqual(lines(out).some((l) => l.includes('the snapshot was taken on a tree that already held changes')), false, `no late-claim line: ${out}`);
     assertNoWorktree(w);
+    cleanup(w.dir);
+  });
+});
+
+describe('proof red: a snapshot taken before a commit that changed a named path', () => {
+  /** A world whose snapshot holds src/x.js as 1, then a commit of `files`, then a build that leaves src/x.js at 3. */
+  const olderThanHead = (files) => {
+    const w = mkWorld();
+    takeSnapshot(w);
+    for (const [rel, text] of Object.entries(files)) w.write(rel, text);
+    w.git('commit', '-q', '-am', 'later work');
+    w.write('src/x.js', 'module.exports = 3;\n');
+    return w;
+  };
+
+  test('a red that the committed code alone explains: red, exit 0, the old-snapshot line right before the verdict', () => {
+    const w = olderThanHead({ 'src/x.js': 'module.exports = 2;\n' });
+    w.write('tests/x.test.js', "if (require('../src/x') < 2) throw new Error('the committed work is missing');\n");
+    const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
+    assert.ok(err.includes('the committed work is missing'), `the snapshot's src/x.js, older than HEAD's, ran in the copy: ${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.deepStrictEqual(lines(out).slice(-2), [COMMITTED_SINCE('src/x.js'), 'red-proof: red'], `the last two stdout lines: ${out}`);
+    assertNoWorktree(w);
+    cleanup(w.dir);
+  });
+
+  test('--live, a green over that snapshot, two files named: the line names the committed one alone, before the green verdict', () => {
+    const w = olderThanHead({ 'src/x.js': 'module.exports = 2;\n' });
+    w.write('src/y.js', 'module.exports = 20;\n');
+    const before = liveState(w, 'src/x.js');
+    const { code, out, err } = runScript(w, ['--live', 'src/x.js', 'src/y.js', '--', 'node', 'tests/x.test.js']);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.deepStrictEqual(lines(out).slice(-2), [COMMITTED_SINCE('src/x.js'), GREEN('src/x.js src/y.js')], `the last two stdout lines: ${out}`);
+    assertRestored(w, 'src/x.js', before);
+    cleanup(w.dir);
+  });
+
+  test('a commit since that changed no named path: red, exit 0, the verdict alone', () => {
+    const w = olderThanHead({ 'src/y.js': 'module.exports = 20;\n' });
+    w.write('tests/x.test.js', TEST_OF(3));
+    const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.deepStrictEqual(lines(out), ['red-proof: red'], `the verdict alone: ${out}`);
     cleanup(w.dir);
   });
 });

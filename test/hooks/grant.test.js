@@ -1,5 +1,6 @@
-// Tests for grantPasses(text, deployName) in hooks/mods/grant.js: the passes Claude Code's note opens after the owner
-// allows a command auto mode blocked, read from the quoted command(s) alone, `deployName` the repo's deploy script.
+// Tests for grantPasses(text, deployName, command) in hooks/mods/grant.js: the passes Claude Code's note opens after the
+// owner allows a command auto mode blocked, read from the quoted command(s) alone, `deployName` the repo's deploy script
+// and `command` what that script runs, null for none (deployCommand in hooks/mods/deploy-command.js).
 // The prompt step that writes them: test/mods/user-prompt-submit.test.ts.
 
 const assert = require('node:assert/strict');
@@ -11,7 +12,7 @@ const { mods } = require('../lib/mods-inputs');
 const note = (quoted) => `Permission granted for this exact command only, as one whole string: ${quoted}. This does not approve any other command, any part of this one, or running it with added options such as turning off the sandbox, extra network access, or running in the background. You may now retry this exact command if you would like. This covers one run.`;
 const granted = (command) => note(JSON.stringify(command));
 const grantedAll = (...commands) => `Permission granted for these exact commands:\n${commands.join('\n')}`;
-const passes = (text, deployName = 'deploy') => [...mods('grant').grantPasses(text, deployName)].sort();
+const passes = (text, deployName = 'deploy', command = null) => [...mods('grant').grantPasses(text, deployName, command)].sort();
 
 describe('grant: grantPasses', () => {
   test('case 38: a grant for the repo\'s deploy script, for workkit ship deploy or for a bare workkit ship, which runs through the deploy, opens deploy; one for another script, an earlier stage, or any ship call in a repo with no deploy script opens no deploy', () => {
@@ -48,6 +49,21 @@ describe('grant: grantPasses', () => {
       ['npm --prefix site run build', []],
     ];
     for (const [command, wanted] of table) assert.deepStrictEqual(passes(granted(command)), wanted, command);
+  });
+
+  test('case 27: a grant for the command the repo\'s deploy script runs opens deploy alone, however it is written; one for another word of that program, its help, or any of it in a repo with no deploy script opens nothing', () => {
+    const table = [
+      ['npx omega deploy --target=web', 'omega deploy', ['deploy']],
+      ['npm exec -- omega deploy', 'omega deploy', ['deploy']],
+      ['./node_modules/.bin/omega deploy', 'omega deploy', ['deploy']],
+      ['npx omega deploy > d.log 2>&1', 'omega deploy', ['deploy']],
+      ['npx omega dev', 'omega deploy', []],
+      ['npx omega deploy --help', 'omega deploy', []],
+      ['npx omega deploy', null, []],
+    ];
+    for (const [command, deploy, wanted] of table) {
+      assert.deepStrictEqual(passes(granted(command), deploy === null ? null : 'deploy', deploy), wanted, `${command} where the deploy runs ${deploy}`);
+    }
   });
 
   test('a grant for a ship stage call opens the act it makes (commandAct), as the git call for that act does: its commit, push or deploy, never ship', () => {

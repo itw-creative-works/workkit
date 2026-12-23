@@ -9,7 +9,7 @@ const {
   describe, test, mkTmp, SPAWN_TIMEOUT, waitTimedOut,
 } = require('../lib/harness');
 const {
-  nodeHomeEnv, jsPath, samePath, spawnSync, stubToolJs,
+  nodeHomeEnv, gitPath, jsPath, samePath, spawnSync, stubToolJs,
 } = require('../lib/platform');
 const { olderNode } = require('../lib/node-fakes');
 const { escapeRegex } = require('../../hooks/mods/text.js');
@@ -68,7 +68,7 @@ describe('workflow/morning-task: the starter', () => {
 
     const code = await starter().morningTask({ job, log, node: path.join(dir, 'no-such-node') });
     assert.strictEqual(code, 1, 'nothing started');
-    assert.match(fs.readFileSync(log, 'utf8'), new RegExp(`^morning-task: could not start ${escapeRegex(job)}: \\S[^\\n]*\\n$`), 'one line, naming the job and why');
+    assert.match(fs.readFileSync(log, 'utf8'), new RegExp(`^morning-task: could not start ${escapeRegex(gitPath(job))}: \\S[^\\n]*\\n$`), 'one line, naming the job and why');
   });
 
   test('a job that is not a file is one line in the log, and 1, with no child started', async () => {
@@ -81,7 +81,7 @@ describe('workflow/morning-task: the starter', () => {
     const code = await starter().morningTask({ job, log, node });
     assert.strictEqual(code, 1, 'nothing started');
     const last = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).pop();
-    assert.match(last, new RegExp(`^morning-task: could not start ${escapeRegex(job)}: \\S`), 'the last line names the job and why');
+    assert.match(last, new RegExp(`^morning-task: could not start ${escapeRegex(gitPath(job))}: \\S`), 'the last line names the job and why');
     assert.strictEqual(fs.existsSync(mark), false, 'and no node was started');
   });
 

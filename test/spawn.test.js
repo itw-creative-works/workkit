@@ -18,19 +18,21 @@ const {
 const { IS_WINDOWS, BASH, NO_RC, RUN_JS, recordingRun, withKill, signalsRefused, samePath } = require('./lib/platform');
 const { savedEnv } = require('./lib/under-env');
 const { startNeverCollects, childOf } = require('./lib/never-collects');
+const { STAYS, SPINS } = require('./lib/supervise');
 const { survivedText, groupMembers } = require(path.join(__dirname, '..', 'packages', 'core', 'test', 'lib', 'proc-state.js'));
 
 // Writes one line to each stream, stdout first, then exits 3.
 const BOTH = 'process.stdout.write("to stdout\\n", () => { process.stderr.write("to stderr\\n", () => process.exit(3)); });';
 
-// Never exits on its own.
-const FOREVER = 'setInterval(() => {}, 1000);';
+// Never exits on its own within a case.
+const FOREVER = `${STAYS};`;
 
 // Prints `first`, then `second` once the file `go` exists, then exits 0.
 const STEPPED = (go) => `
   const fs = require("fs");
   process.stdout.write("first\\n");
   const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(go)})) { clearInterval(t); process.stdout.write("second\\n"); } }, 20);
+  ${STAYS}.unref();
 `;
 
 // Writes the grandchild `g`'s pid to `pidFile` whole, through a rename.
@@ -43,9 +45,9 @@ const WRITES_PID = (pidFile) => `
 const PARENT = (pidFile) => `
   const fs = require("fs");
   const { spawn } = require("child_process");
-  const g = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000);"], { stdio: "ignore" });
+  const g = spawn(process.execPath, ["-e", "${STAYS};"], { stdio: "ignore" });
   ${WRITES_PID(pidFile)}
-  setInterval(() => {}, 1000);
+  ${STAYS};
 `;
 
 // Leaves a grandchild that never exits holding its stdout open, writes the
@@ -53,7 +55,7 @@ const PARENT = (pidFile) => `
 const LEAVES_STDOUT = (pidFile) => `
   const fs = require("fs");
   const { spawn } = require("child_process");
-  const g = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000);"], { detached: true, stdio: ["ignore", "inherit", "ignore"] });
+  const g = spawn(process.execPath, ["-e", "${STAYS};"], { detached: true, stdio: ["ignore", "inherit", "ignore"] });
   ${WRITES_PID(pidFile)}
   process.stdout.write("from the child\\n", () => process.exit(0));
 `;
@@ -63,14 +65,14 @@ const LEAVES_STDOUT = (pidFile) => `
 const TRAPS = (record) => `
   const fs = require("fs");
   for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => fs.appendFileSync(${JSON.stringify(record)}, \`\${sig}\\n\`));
-  setInterval(() => {}, 1000);
+  ${STAYS};
   process.stdout.write("ready\\n");
 `;
 
 // Spins until the pid in its first argument is a zombie: exited, its parent not yet told.
 const UNTIL_ZOMBIE = `
   const { spawnSync } = require(${JSON.stringify(RUN_JS)});
-  while (!spawnSync("ps", ["-o", "stat=", "-p", process.argv[1]], { encoding: "utf8" }).stdout.includes("Z"));
+  ${SPINS} if (spawnSync("ps", ["-o", "stat=", "-p", process.argv[1]], { encoding: "utf8" }).stdout.includes("Z")) break;
 `;
 
 // Exits 0 at once, on its own.

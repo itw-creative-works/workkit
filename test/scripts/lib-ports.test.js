@@ -9,6 +9,7 @@ const {
 } = require('../lib/harness');
 const { IS_WINDOWS, joinPath, stubToolJs } = require('../lib/platform');
 const { kitUnder } = require('../lib/kit-under');
+const { STAYS } = require('../lib/supervise');
 const { portPids, endPid } = require('../../workflow/lib/ports');
 
 // Off Windows the read asks lsof alone.
@@ -25,7 +26,7 @@ const listener = (ignoreTerm = false) => new Promise((resolve, reject) => {
     ignoreTerm ? "process.on('SIGTERM',()=>{});" : '',
     "const s=require('net').createServer();",
     "s.listen(0,'127.0.0.1',()=>process.stdout.write(`${s.address().port}\\n`));",
-    'setInterval(()=>{},1000);',
+    `${STAYS};`,
   ].join('')]);
   handle.done.catch(reject);
   handle.child.stdout.on('data', () => {

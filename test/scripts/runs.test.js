@@ -17,7 +17,7 @@ const {
 } = require('../lib/platform');
 const {
   checkSettings, rootHolding, pidOf, reap, writesPid, silent, ended, read, handLock, claimNaming, tagOf,
-  actsAfter, writesAfter, deadPid, holding, attachArgv, underEndWait, launchBody,
+  actsAfter, writesAfter, deadPid, holding, attachArgv, underEndWait, launchBody, STAYS,
 } = require('../lib/supervise');
 const { COLOR_ON, linesToLast } = require('../lib/supervise-world');
 const { runJob, runUnder, startRun } = require('../lib/kit-under');
@@ -45,7 +45,7 @@ const runOn = (lock, script, { env = envOf(), root } = {}) => runUnder(jobOn(loc
 /** A command that writes <ran> and exits 0: whether a run launched it. */
 const writesRan = (ran) => `require('fs').writeFileSync(${jsPath(ran)}, '')`;
 /** A command that exits <code> once <go> appears. */
-const waitsFor = (go, code = 0) => `const fs = require('fs'); setInterval(() => { if (fs.existsSync(${jsPath(go)})) process.exit(${code}); }, 50);`;
+const waitsFor = (go, code = 0) => `const fs = require('fs'); setInterval(() => { if (fs.existsSync(${jsPath(go)})) process.exit(${code}); }, 50); ${STAYS};`;
 
 /** A command that writes <lock>'s names and claim to <seen> as JSON, prints two lines and exits <code>. */
 const recordsLock = (lock, seen, code = 0) => [
@@ -277,7 +277,7 @@ describe('runs.js run: a launch that fails', () => {
 
 describe('runs.js run: a signal before the pid is written', () => {
   // A launch that never settles, holding a timer so the process lives on while it hangs.
-  const HOLDS_LAUNCH = '() => new Promise(() => { setInterval(() => {}, 1 << 30); })';
+  const HOLDS_LAUNCH = `() => new Promise(() => { ${STAYS}; })`;
 
   for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
     test(`a ${signal} after the lock is taken and before any pid: exit ${code}${signal === 'SIGINT' ? ', int in what run resolves' : ''}, the pidless lock retired, the next run takes it at once`, {
@@ -309,7 +309,7 @@ describe('runs.js run: a signal before the pid is written', () => {
 describe('runs.js endOnInt: an end of the run that fails', () => {
   test('a supervisor that does not answer, and an endRun that returns false: false, the lock kept with the supervisor\'s pid', async () => {
     const { endOnInt } = require(RUNS);
-    const holder = start(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30);']);
+    const holder = start(process.execPath, ['-e', STAYS]);
     const lock = handLock(lockIn('runs-endfails-'), { claim: claimNaming('held'), 'id.held': '', pid: `${holder.pid}\n` });
     // The holder never answers, so a one second wait runs out and the end is tried.
     let ends = 0;
@@ -380,7 +380,7 @@ describe('run-lock.js askEnd', () => {
     const { askEnd } = require(RUN_LOCK);
     const lock = handLock(lockIn('runs-ask-'), { claim: claimNaming('held'), 'id.held': '' });
     const asked = path.join(path.dirname(lock), 'asked');
-    const holder = start(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30);']);
+    const holder = start(process.execPath, ['-e', STAYS]);
     // Dropped as the attached call drops it once the run ended; the request copied out first, the proof it came.
     const dropper = actsAfter(path.join(lock, 'end'), 200,
       `fs.copyFileSync(${jsPath(path.join(lock, 'end'))}, ${jsPath(asked)}); fs.rmSync(${jsPath(lock)}, { recursive: true });`);
@@ -461,6 +461,7 @@ describe('runs.js run: a view whose reader goes away', () => {
   const linesUntil = (pidFile, stop, code) => [
     writesPid(pidFile),
     `setInterval(() => { if (require('fs').existsSync(${jsPath(stop)})) process.exit(${code}); console.log('a line'); }, 100);`,
+    `${STAYS};`,
   ].join('\n');
   /** A run of linesUntil in <dir> under <env>, waited on through <t>, its stdout's reader gone once a line showed: the call, the command's pid, the supervisor's. */
   const viewGone = async (t, dir, env) => {
@@ -563,7 +564,7 @@ describe('run-lock.js: the owner\'s drop and the end of a run', () => {
   }, async (t) => {
     const dir = mkTmp('runs-end-');
     const pidFile = path.join(dir, 'cmd.pid');
-    const script = `${writesPid(pidFile)}\nprocess.on('SIGINT', () => {}); process.on('SIGTERM', () => {});\nsetInterval(() => {}, 1000);`;
+    const script = `${writesPid(pidFile)}\nprocess.on('SIGINT', () => {}); process.on('SIGTERM', () => {});\n${STAYS};`;
     const supervisor = launchBody(dir, [process.execPath, '-e', script]);
     let command;
     try {

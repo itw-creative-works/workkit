@@ -15,7 +15,7 @@ const { gitIn } = require('./git');
 const { pause } = require('./pause');
 const { present } = require('./read');
 const { isDir } = require('./lock');
-const { relSlashed } = require('./platform');
+const { nativePath, relSlashed } = require('./platform');
 const { StuckLink, dropLinks, removeCopy } = require('./remove-copy');
 const { userDirOf } = require('../../hooks/mods/log.js');
 const { markersDir, shellEnvOf } = require('../../hooks/mods/markers.js');
@@ -336,9 +336,9 @@ const stillListed = (copy, root) => `git still lists the removed worktree ${copy
  * @param {string} root the live repo
  * @param {{tmp: string|null, copy: string|null}} run the run folder and the worktree in it
  * @param {function(string): void} say one line in the command's own voice and stream
- * @param {function(string): string} [spell] a path as the command's lines print it
+ * @param {function(string): string} [spell] a path as the command's lines print it, nativePath by default
  */
-const removeRun = (root, { tmp, copy }, say, spell = (p) => p) => {
+const removeRun = (root, { tmp, copy }, say, spell = nativePath) => {
   try {
     if (copy !== null && !worktreeRemove(root, copy)) {
       say(stillListed(spell(copy), spell(root)));

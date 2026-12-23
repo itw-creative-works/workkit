@@ -147,8 +147,7 @@ flowchart TB
   - A scope folder and `.bin` are filled one level down, so a bin that runs a workspace package runs the copy's.
 - The copy's command runs with a home of its own in the run folder, holding only a copy of git's user config, the browsers Puppeteer and Playwright downloaded and, on a Mac, an empty keychain; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry. `--live` keeps the real home.
 - A repo with no snapshot exits 2 with `red-proof: not runnable: no snapshot for this repo (the claim to status:building takes it)`; the `--head` form reads none (below).
-- A snapshot whose `head` or `paths` cannot be read exits 2 with `red-proof: the snapshot at <snap> records no head or no paths`.
-  - `--live` reads its `paths` alone, with the same stop.
+- A snapshot whose `head` or `paths` cannot be read exits 2 with `red-proof: the snapshot at <snap> records no head or no paths`, with `--live` too.
 - A run marks the snapshot it reads as used until its copy is filled or, with `--live`, its versions are swapped in, so no claim or cleanup takes the snapshot away meanwhile (`hooks.md` § `workflow:snapshot`, the use marks).
 - A claim over work already in the tree snapshots that work (`hooks.md` § `workflow:snapshot`), so a green from a run that reads the snapshot (the copy mode or `--live`) names each source path already changed against HEAD at the take.
   - Those are the paths the snapshot's `paths` list holds, itself or a path under it; naming the repo root counts when the list holds anything.
@@ -156,9 +155,13 @@ flowchart TB
     - `red-proof: the snapshot was taken on a tree that already held changes to <paths>, so it may hold the build; --head proves red against the last commit`
   - `<paths>` are those source paths as the caller gave them, space-separated, in the caller's order.
   - A red and a stop never carry the line, and a green with no such path prints the verdict alone.
+- A snapshot taken before a commit that changed a source path holds a version older than HEAD's, so a red can come from the committed work the copy lacks, and a green from code the repo no longer holds.
+  - The old-snapshot line names each source path the commits since the snapshot's `head` changed, itself or a path under it, on stdout right before the verdict, red or green (after the late-claim line when a green carries both):
+    - `red-proof: the snapshot was taken before a commit changed <paths>, so it may lack work already committed; --head proves red against the last commit`
+  - The exit code stays the verdict's. A stop never carries the line, nor does a run whose snapshot sits at HEAD or whose later commits changed no source path.
 - `workkit proof red --head <source paths> -- <command>` proves red against the last commit: each source path as HEAD has it, absent where HEAD lacks it.
-  - The verifier runs it after a green that carries the late-claim line (`../agents/verifier.md`).
-  - It needs no snapshot and reads none: no `no snapshot` stop, no late-claim line, and the check that each source path is in the repo asks HEAD and the working diff alone.
+  - The verifier runs it after a green that carries the late-claim line, or a verdict that carries the old-snapshot line, but not when that commit holds the build (`../agents/verifier.md`).
+  - It needs no snapshot and reads none: no `no snapshot` stop, neither of those two lines, and the check that each source path is in the repo asks HEAD and the working diff alone.
   - Its copy is the same worktree of HEAD in the run's own folder, filled in this order:
     - HEAD checked out as the floor;
     - each path among the working changes now that is not a source path gets its live version, or is removed when the live tree lacks it;

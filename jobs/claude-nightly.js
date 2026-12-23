@@ -18,7 +18,7 @@ const {
   CATEGORIES, ready, list, create, resolveCategory,
 } = require('../workflow/lib/discussions');
 const { holdSignals, Interrupted } = require('../workflow/lib/interrupt');
-const { unreadPathStop } = require('../workflow/lib/platform');
+const { nativePath, unreadPathStop } = require('../workflow/lib/platform');
 const { withScratch } = require('../workflow/lib/scratch');
 const { homeSlug } = require('../workflow/lib/settings');
 const { spin } = require('../workflow/lib/spin');
@@ -259,7 +259,7 @@ const main = async (args, opts = {}) => {
       }
       return true;
     }, 'claude-nightly.');
-    if (done === null) throw new Error(`summaries: no scratch folder could be made in ${os.tmpdir()}`);
+    if (done === null) throw new Error(`summaries: no scratch folder could be made in ${nativePath(os.tmpdir())}`);
   } catch (err) {
     if (!(err instanceof Interrupted)) throw err;
   } finally {

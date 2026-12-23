@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { githubRepo } = require('../lib/git');
+const { nativePath } = require('../lib/platform');
 const { isKitCheckout } = require('../lib/repo');
 const { sayAs } = require('../lib/say');
 const { ownCaller } = require('../ship/caller');
@@ -47,7 +48,7 @@ const usage = () => {
 
 const rewriteMode = (template) => {
   const res = checksRewrite(template || TEMPLATE, process.cwd(), () => githubRepo(process.cwd()).branch);
-  if (res.status === 1) say(`cannot read ${template || TEMPLATE}`);
+  if (res.status === 1) say(`cannot read ${nativePath(template || TEMPLATE)}`);
   if (res.status === 2) say('no default branch: GitHub did not answer and origin/HEAD is unset; run git remote set-head origin -a');
   if (res.status === 0) process.stdout.write(res.text);
   return res.status;

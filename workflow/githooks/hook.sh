@@ -27,7 +27,7 @@ wk_session_judges() {
 # wk_deploy_judges [git and its options]: 0 where the deploy check may rule, the shell
 # half of deployJudges in hooks/mods/gate.js: a Claude session (CLAUDECODE=1) and a repo
 # whose root holds the settings file (wk_settings_root), WORKKIT_HOOKS_OFF unread.
-# npm's script shell asks it at a deploy's or a release's events.
+# npm's script shell asks it at a deploy's or a release's events, and at an npx event.
 # shellcheck disable=SC2120
 wk_deploy_judges() {
   [ "${CLAUDECODE:-}" = 1 ] && wk_settings_root "$@"

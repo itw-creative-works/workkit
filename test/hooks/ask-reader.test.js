@@ -30,7 +30,7 @@ describe('ask-reader: his yes opens what the choice orders, and nothing else', (
     ['case 1: choice a. of a commit and a push', LEFT.icons, ICON_ORDERS, ['yes', '4.1 yes'], ['commit', 'push']],
     ['case 1: choice b. alone', LEFT.icons, ICON_ORDERS, ['4.1 b', 'b'], ['commit']],
     ['case 1: a commit that rules out the push, with no choices', LEFT.bare, orders(['yes', 'commit']), ['yes', '4.1 yes'], ['commit']],
-    ['case 2: the two acts of four steps', LEFT.steps, orders(['a', 'commit'], ['a', 'merge'], ['a', 'deploy'], ['a', 'refresh'], ['b', 'commit'], ['c']), ['yes', '4.1 yes'], ['commit', 'deploy']],
+    ['case 2: the two acts of four steps', LEFT.steps, orders(['a', 'commit'], ['a', 'merge'], ['a', 'deploy'], ['a', 'refresh'], ['b', 'commit'], ['c']), ['yes', '4.1 yes'], ['commit', 'deploy', 'ship:no-deploy']],
   ];
   for (const [name, reply, says, messages, grants] of ANSWERED) {
     for (const message of messages) {

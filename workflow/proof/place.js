@@ -4,7 +4,7 @@
  * named paths as HEAD has them (headPlace), or the live tree with the named
  * paths swapped for the snapshot's or HEAD's (livePlace). Each sets its
  * restore on the job before its first step, so a stop mid-build undoes it.
- * Usage: const { copyPlace, headPlace, livePlace, pathsAtTake, changedAtTake, isNamed } = require('./place');
+ * Usage: const { copyPlace, headPlace, livePlace, pathsAtTake, pathsSinceTake, givenIn, isNamed } = require('./place');
  */
 
 const fs = require('fs');
@@ -20,8 +20,8 @@ const { StuckLink, removeCopy } = require('../lib/remove-copy');
 const { chomp } = require('../../hooks/mods/text.js');
 
 // A job is red.js's: root, snap (null under --head), head, tmp, here, prefix, named,
-// paths and pathsAtTake (NUL-separated, the second none under --head), fail(line) and
-// spelled(path); the place sets its restore on it, and the restore its stuck.
+// paths, pathsAtTake and pathsSinceTake (NUL-separated, the last two none under --head), fail(line)
+// and spelled(path); the place sets its restore on it, and the restore its stuck.
 
 const say = sayAs('red-proof');
 
@@ -83,16 +83,35 @@ const pathsAtTake = (job) => {
 };
 
 /**
+ * The paths the commits since the snapshot's `head` changed, the run's one read
+ * of both: the snapshot holds an older version of each than HEAD does.
+ * @param {object} job red.js's job
+ * @returns {Buffer} NUL-separated; the stop when the head cannot be read or git cannot list them
+ */
+const pathsSinceTake = (job) => {
+  let head = '';
+  try {
+    head = chomp(fs.readFileSync(path.join(job.snap, 'head'), 'utf8'));
+  } catch {
+    // A missing head is the line below.
+  }
+  if (!head) noRecord(job);
+  const since = gitIn(job.root, ['diff', '--name-only', '--no-renames', '-z', head, 'HEAD'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  if (since.status !== 0) job.fail(`could not list the files changed since the snapshot's commit ${head}`);
+  return since.stdout;
+};
+
+/**
  * The named paths as given whose root-relative spelling (job.named, in the same
- * order) the snapshot's `paths` (job.pathsAtTake) holds, itself or a path under
- * it: each was already changed against HEAD when the snapshot was taken. The
- * root counts when `paths` holds anything.
- * @param {object} job red.js's job, its named paths and pathsAtTake read
+ * order) one of the snapshot's lists (job.pathsAtTake, job.pathsSinceTake)
+ * holds, itself or a path under it. The root counts when the list holds anything.
+ * @param {object} job red.js's job, its named paths read
+ * @param {Buffer} list NUL-separated
  * @param {string[]} given the named paths as the caller gave them
  * @returns {string[]} those of `given`, in order
  */
-const changedAtTake = (job, given) => {
-  const held = entriesOf(job.pathsAtTake);
+const givenIn = (job, list, given) => {
+  const held = entriesOf(list);
   return given.filter((_, i) => held.some((rel) => isNamed([job.named[i]], rel)));
 };
 
@@ -225,20 +244,11 @@ const copyPlace = (job) => {
   const copy = `${job.tmp}/copy`;
   // HEAD as the floor, so a tracked file the snapshot lacks is HEAD's.
   const restore = headFloor(job, copy);
-  const then = job.pathsAtTake;
-  let head = '';
-  try {
-    head = chomp(fs.readFileSync(path.join(job.snap, 'head'), 'utf8'));
-  } catch {
-    // A missing head is the line below.
-  }
-  if (!head) noRecord(job);
-  const since = gitIn(job.root, ['diff', '--name-only', '--no-renames', '-z', head, 'HEAD'], { stdio: ['ignore', 'pipe', 'inherit'] });
-  if (since.status !== 0) job.fail(`could not list the files changed since the snapshot's commit ${head}`);
+  const { pathsAtTake: then, pathsSinceTake: since } = job;
   // The paths the claim's working diff and the commits since name are cleared
   // first, so the fill lays each down on a clean spot even where it changed
   // between file and folder.
-  for (const rel of entriesOf(Buffer.concat([then, since.stdout]))) {
+  for (const rel of entriesOf(Buffer.concat([then, since]))) {
     attempt(job, `could not clear ${rel} in the copy`, () => removeCopy(path.join(copy, rel)));
   }
   try {
@@ -249,7 +259,7 @@ const copyPlace = (job) => {
   matchNamed(job, copy, (rel) => present(path.join(job.snap, 'tree', rel)));
   // Every path changed since the snapshot, from three lists: the working diff
   // now, the one at the snapshot, and the commits since its HEAD.
-  layLive(job, copy, [...new Set(entriesOf(Buffer.concat([job.paths, then, since.stdout])))].sort());
+  layLive(job, copy, [...new Set(entriesOf(Buffer.concat([job.paths, then, since])))].sort());
   return { dir: entered(job, copy), restore };
 };
 
@@ -372,5 +382,5 @@ const livePlace = (job) => {
 };
 
 module.exports = {
-  copyPlace, headPlace, livePlace, pathsAtTake, changedAtTake, isNamed,
+  copyPlace, headPlace, livePlace, pathsAtTake, pathsSinceTake, givenIn, isNamed,
 };

@@ -76,7 +76,8 @@ user-invocable: true
 
 - After the report, record that review ran, from inside the repo under review.
 - The `safety:commit-gate` hook checks this marker before it allows a code commit. The script names the marker by the function the hook reads it with (`reviewMarkerPath` of `hooks/mods/markers.js`), so the two cannot drift.
-- The light tier runs it plain. The full tier passes `full`, and so does the retouch that closes a full panel's fix round (`workkit:feature` § 5); `full` also records the full panel's time in the one marker, which `workkit review covers` reads, and a plain run keeps that time.
+- The light tier runs it plain. The full tier passes `full`, and so does the retouch that closes a full panel's fix round (`workkit:feature` § 5).
+  - `full` also records in the one marker what the panel saw: each path the folder holds unlike the last commit, with the content git would commit there. `workkit review covers` compares the folder with it, and a plain run keeps it.
 
 ```sh
 workkit review mark        # light tier

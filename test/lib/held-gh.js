@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { mkTmp } = require('./harness');
 const { jsPath, stubToolJs } = require('./platform');
+const { SPINS } = require('./supervise');
 
 /**
  * A gh on its own bin folder that says it was asked, then answers an issues read once `release()` is called.
@@ -19,7 +20,7 @@ const heldGh = (issues) => {
     "const fs = require('fs');",
     `const { servedIssuesRead } = require(${jsPath(require.resolve('./issues-read-answers'))});`,
     `fs.writeFileSync(${jsPath(asked)}, '');`,
-    `while (!fs.existsSync(${jsPath(go)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);`,
+    `${SPINS} { if (fs.existsSync(${jsPath(go)})) break; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); }`,
     `process.exitCode = servedIssuesRead(process.argv.slice(2), (n) => (${JSON.stringify(issues)})[n]) ?? 1;`,
   ].join('\n'));
   return { binDir, asked: () => fs.existsSync(asked), release: () => fs.writeFileSync(go, '') };

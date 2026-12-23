@@ -266,7 +266,7 @@ describe('workkit: every machine run keeps the rules', () => {
     return kept;
   };
 
-  test('the ship skill grants the kit\'s commands alone, each but prove covered by a kept rule, every ship stage but the deploy, items and plan among them and the deploy not', () => {
+  test('the ship skill grants the kit\'s commands alone, each but prove covered by a kept rule, every ship stage, items and plan among them', () => {
     const { allow, said } = keptBySetup();
     const entries = shipSkillEntries();
     const commands = entries.map(commandOf);
@@ -274,10 +274,9 @@ describe('workkit: every machine run keeps the rules', () => {
     assert.deepStrictEqual(commands.filter((c) => !c.startsWith('workkit ')), [], 'each entry is a workkit command');
     const bare = commands.filter((c) => c !== 'workkit prove' && !allow.some((r) => covers(r, c)));
     assert.deepStrictEqual(bare, [], `each but workkit prove is covered by a kept allow rule, got: ${said}`);
-    for (const verb of ['commit', 'push', 'merge', 'release', 'publish', 'items', 'plan']) {
+    for (const verb of ['commit', 'push', 'merge', 'release', 'publish', 'deploy', 'items', 'plan']) {
       assert.strictEqual(commands.includes(`workkit ship ${verb}`), true, `the skill grants workkit ship ${verb}, got: ${json(entries)}`);
     }
-    assert.deepStrictEqual(entries.filter((e) => covers(e, 'workkit ship deploy')), [], 'no entry covers workkit ship deploy');
   });
 
   test('case 50: no rule asks at a deploy: setup writes no ask rule, and the one ship allow rule covers workkit ship deploy', () => {

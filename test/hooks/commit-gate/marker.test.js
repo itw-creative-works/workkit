@@ -112,9 +112,9 @@ describe('commit-gate: the review marker under the workflow home', () => {
     assert.strictEqual(wrote.status, 0, `workkit review mark full runs, got: ${wrote.stderr}`);
     const aged = filesUnder(path.join(world.workflowHome, 'markers'));
     assert.strictEqual(aged.length, 1, `the one review marker is under the workflow home, got: ${aged}`);
-    // Aged whole: the full-panel time it holds and its file time, both 5 days back.
+    // Aged whole: the full review's time it holds and its file time, both 5 days back.
     const fiveDays = daysAgo(5);
-    fs.writeFileSync(aged[0], String(fiveDays.getTime()));
+    fs.writeFileSync(aged[0], JSON.stringify({ ...JSON.parse(fs.readFileSync(aged[0], 'utf8')), ms: fiveDays.getTime() }));
     fs.utimesSync(aged[0], fiveDays, fiveDays);
     const later = runLine(world, skillLine('triage', 'workkit triage mark'), world.dir);
     assert.strictEqual(later.status, 0, `a later marker write runs its sweep, got: ${later.stderr}`);
@@ -136,7 +136,7 @@ describe('commit-gate: the review marker under the workflow home', () => {
     const home = mods('markers').shellDirOf(world.env.WORKKIT_USER_DIR, { TMP, TEMP, LOCALAPPDATA }, process.platform);
     const marker = await mods('markers').reviewMarkerPath(gitPath(world.repo), home);
     fs.mkdirSync(path.dirname(marker), { recursive: true });
-    fs.writeFileSync(marker, String(daysAgo(3).getTime()));
+    fs.writeFileSync(marker, JSON.stringify({ ms: daysAgo(3).getTime(), held: {} }));
     const gate = await gateOn(world.repo, world.env);
     assert.strictEqual(gate.deny, null, 'the gate reads the file time, never the full-panel time');
     fs.rmSync(world.dir, { recursive: true, force: true });

@@ -20,7 +20,7 @@ const { coreBin } = require('../lib/workkit-bin');
 const { suiteLogPath } = require('../lib/suite-record');
 const { runPathsUnder } = require('../lib/run-paths');
 const {
-  CHECK_MINUTES, skipOnWindows, read, lastLine, reap, ended, deadPid,
+  CHECK_MINUTES, skipOnWindows, read, lastLine, reap, ended, deadPid, STAYS, SPINS,
 } = require('../lib/supervise');
 const { agedFile } = require('../lib/workflow-home');
 const { LONG_CHECK, mkWorld, workkit } = require('../lib/supervise-world');
@@ -35,8 +35,8 @@ const PROBE = [
   'const { WORKKIT_CASE_PROBE_MODE: mode, WORKKIT_CASE_PROBE_GO: go, WORKKIT_CASE_PROBE_PID: pidFile } = process.env;',
   'if (pidFile) fs.writeFileSync(pidFile, String(process.pid));',
   "const end = () => { console.log('probe-end'); process.exit(0); };",
-  "if (mode === 'busy') { for (;;) if (fs.existsSync(go)) end(); }",
-  "if (mode === 'wait') setInterval(() => { if (fs.existsSync(go)) end(); }, 50);",
+  `if (mode === 'busy') { ${SPINS} if (fs.existsSync(go)) end(); }`,
+  `if (mode === 'wait') { setInterval(() => { if (fs.existsSync(go)) end(); }, 50); ${STAYS}; }`,
   '',
 ].join('\n');
 

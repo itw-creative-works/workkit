@@ -1,7 +1,7 @@
 // Tests for the pure helpers in hooks/mods/markers.js: the gh journal folder's sized listing (journalSizes),
 // journalsGrown, the pick of the journals a Bash call's Post hook reads, and journalLines, their lines read; the
 // call's record in the session's store over the real journal files (markCall, callSince and journalSize in
-// hooks/mods/guards.js); the marker paths and reviewFullMs, the full-panel time a review marker holds; the folders
+// hooks/mods/guards.js); the marker paths and fullReviewOf, the full review a review marker records; the folders
 // Git Bash means by a path, the home variables only Git Bash can read, and sessionPath, the session's PATH with the
 // git shim's folder first. editPass, promptEdits and giveBackPass: ./owner-pass.test.js. The record kept through the hooks
 // module: test/mods/post-tool-use-bash.test.ts; the session's PATH set through it: test/mods/session-path.test.ts.
@@ -184,11 +184,15 @@ describe('markers: the marker paths', () => {
     assert.strictEqual(await markers().reviewMarkerPath('/repos/thing', WH), `${WH}/markers/claude-review-marker/${SHA1_THING}`, 'the path');
   });
 
-  test('case 2.1: reviewFullMs is the whole number of milliseconds a review marker\'s one line holds; null for no text, an empty one or any other', () => {
-    const { reviewFullMs } = markers();
-    assert.strictEqual(reviewFullMs('1733150000000'), 1733150000000, 'the time');
-    assert.strictEqual(reviewFullMs('1733150000000\n'), 1733150000000, 'the time, a line end after it');
-    assert.deepStrictEqual([reviewFullMs(''), reviewFullMs(null), reviewFullMs('x')], [null, null, null], 'empty, no text, and other text');
+  test('case 9: fullReviewOf is the time and the held paths a full review\'s one line holds; null for a bare time, no text, broken JSON or any other text', () => {
+    const { fullReviewOf } = markers();
+    const held = { 'src/x.js': '100644 e69de29bb2d1d6434b8b29ae775ad8c2e48c5391', 'src/gone.js': '' };
+    const line = JSON.stringify({ ms: 1733150000000, held });
+    assert.deepStrictEqual(fullReviewOf(line), { ms: 1733150000000, held }, 'the line');
+    assert.deepStrictEqual(fullReviewOf(`${line}\n`), { ms: 1733150000000, held }, 'the line, a line end after it');
+    for (const text of ['1733150000000', '', null, line.slice(0, -1), 'x', 'null', '{"ms":1733150000000}', '{"held":{}}']) {
+      assert.strictEqual(fullReviewOf(text), null, `no full review in ${JSON.stringify(text)}`);
+    }
   });
 
   test('triageMarkerPath is the triage marker dir plus the sha of the anchor', async () => {

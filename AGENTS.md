@@ -74,7 +74,7 @@
   - They sit under one gate, `sessionJudges` in `hooks/mods/gate.js`, asked of the cwd's repo; `safety:reach-guard` also asks it of the session's own project root, so it judges from any folder (`docs/hooks.md` § Where every hook stands down).
   - The `git` shim (`workflow/gitshim/git`) is on a session's PATH alone, put first there at session start.
   - The `gh` shim's secrets scan runs on every `gh` call.
-- No guard reads a command's text. `safety:capture-guard` gets one yes or no: whether the command names `.workkit/capture.md`.
+- No guard reads a command's text, but npm's script shell compares an `npx` call with the repo's deploy. `safety:capture-guard` gets one yes or no: whether the command names `.workkit/capture.md`.
   - `safety:script-write` runs after a Bash call: the five write checks on each file the call changed on disk, as notices.
 - The index of all forty-two and what each one does: `docs/hooks.md` § The hooks module.
 

@@ -1,8 +1,9 @@
 // Tests for workflow/script-shell.sh, npm's script shell: a green root `npm test` records the tree it proved, every
 // other green test run records its package, a test event runs script-shell.js under npm's own node and, under a node
 // below the floor, runs unrecorded, an install-time script in an opted-in repo is followed by the git hooks' re-point,
-// a deploy event is judged before its script runs and takes the owner's yes at the run's first event, an event that
-// fails giving it back, and every other script passes straight through.
+// a deploy event, npm run of the repo's deploy script or an npx call of the command it runs, is judged before its script
+// runs and takes the owner's yes at the run's first event, an event that fails giving it back, and every other script
+// passes straight through.
 // The detached run and the checks before it are script-shell-detached.test.js;
 // the world both run npm in is test/lib/script-shell.js.
 
@@ -20,7 +21,7 @@ const { reviewMarkerPath, suiteLogPath, suiteMarkerPath, treeHash } = require('.
 const { olderNode, recordingNode } = require('../lib/node-fakes');
 const { readArgv } = require('../lib/argv-log');
 const {
-  scratchNpmrc, cleanup, git, skipWithoutWrapper, mkRepo, mkWorld, npm, recorded, packaged, assertRecord,
+  scratchNpmrc, cleanup, git, skipWithoutWrapper, mkRepo, mkWorld, npm, npx, recorded, packaged, assertRecord,
 } = require('../lib/script-shell');
 const { gateOn: gateIn } = require('../lib/real-gate');
 const { kitUnder } = require('../lib/kit-under');
@@ -257,6 +258,19 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
         cleanup(repo);
       }
       cleanup(world.root);
+    });
+
+    test('case 17: under a node below the floor, started with GIT_INDEX_FILE and GIT_DIR as a git hook hands them on: the script gets neither', () => {
+      const world = mkWorld();
+      const older = nodeAt(path.join(world.root, 'older-node'), path.join(world.root, 'older.log'), '20.15.1');
+      const repo = mkRepo({ scripts: { test: DUMPING } }, { 'dump.js': DUMP_JS });
+      const call = npmCall(world, repo, {});
+      const res = asNpm(repo, call, { npm_node_execpath: older, GIT_INDEX_FILE: path.join(repo, '.git', 'index'), GIT_DIR: path.join(repo, '.git') });
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.out} ${res.err}`);
+      const seen = JSON.parse(fs.readFileSync(call.WORKKIT_CASE_DUMP, 'utf8'));
+      assert.strictEqual(seen.npm_node_execpath, older, 'the dump is this run\'s');
+      assert.deepStrictEqual([seen.GIT_INDEX_FILE, seen.GIT_DIR], [undefined, undefined], 'what the script was handed');
+      cleanup(repo); cleanup(world.root);
     });
 
     test('an install-time script under a node below the floor, in an opted-in repo: it runs once, its code comes back, the floor line once, and the hooks are not put back', () => {
@@ -756,6 +770,8 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       'fs.appendFileSync(process.env.WORKKIT_CASE_PEEK, `${JSON.stringify({ event: process.env.npm_lifecycle_event, run: process.env.WORKKIT_DEPLOY ?? null, pass })}\\n`);',
     ].join('\n');
     const BLOCKED = 'ship-guard: BLOCKED this deploy: the owner has not asked for it.';
+    // The end of the line a deploy run is refused with under a node nodeAt makes v20.15.1.
+    const UNJUDGED = 'this Node is v20.15.1; the kit needs 22.22 or newer, so this deploy cannot be judged and does not run';
     // Whether a script printed `line` on its own line: npm's `> echo <line>` header before each event is no such line.
     const printed = (res, line) => linesOf(res.out).includes(line);
 
@@ -788,6 +804,33 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
         peeks: () => (fs.existsSync(peek) ? linesOf(fs.readFileSync(peek, 'utf8')).filter(Boolean).map((line) => JSON.parse(line)) : []),
         done: () => { cleanup(world.root); cleanup(repo); },
       };
+    };
+
+    // `sitetool`, a program of the repo's own: it peeks (PEEK_JS) and prints its words, then pushes HEAD to the branch its
+    // first word names. Under --dry-run, or with WORKKIT_CASE_DUMP naming a file for its env or WORKKIT_CASE_CODE an exit
+    // code, it does that and pushes nothing.
+    const toolJs = (remote) => [
+      PEEK_JS,
+      `const { spawnSync } = require(${jsPath(path.join(ROOT, 'workflow', 'lib', 'run.js'))});`,
+      'const { WORKKIT_CASE_DUMP: dump, WORKKIT_CASE_CODE: code } = process.env;',
+      'const words = process.argv.slice(2);',
+      "console.log(`sitetool ran ${words.join(' ')}`);",
+      'if (dump) fs.writeFileSync(dump, JSON.stringify(process.env));',
+      "if (dump || code || words.includes('--dry-run')) process.exitCode = Number(code || 0);",
+      `else process.exitCode = spawnSync('git', ['push', '-q', ${jsPath(remote)}, \`HEAD:refs/heads/\${words[0]}\`], { stdio: 'inherit' }).status;`,
+    ].join('\n');
+
+    /**
+     * deployWorld with `sitetool` in its node_modules/.bin and `deploy` its one script: `npx(args, over)` and
+     * `exec(args, over)` are that session's `npx <args>` and `npm exec -- <args>`, `over` laid over its env.
+     */
+    const toolWorld = (held, deploy = 'sitetool deploy') => {
+      const w = deployWorld({ deploy }, held);
+      const bin = path.join(w.repo, 'node_modules', '.bin');
+      fs.mkdirSync(bin, { recursive: true });
+      stubToolJs(bin, 'sitetool', toolJs(path.join(w.world.root, 'remote.git')));
+      const under = (program, args, over) => program(w.world, w.repo, args, w.world.wrapper, { ...w.env, ...over });
+      return { ...w, npx: (args, over) => under(npx, args, over), exec: (args, over) => under(npm, ['exec', '--', ...args], over) };
     };
 
     test('cases 9 and 11: the deploy\'s two pushes land and its end at 0 uses the grant up; the same push outside the deploy is refused', () => {
@@ -938,29 +981,35 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       nested.done();
     });
 
-    test('a green deploy starts a node of the wrapper\'s only in a session and an opted-in repo', () => {
-      const w = deployWorld({ deploy: DUMPING }, ['deploy'], { 'dump.js': DUMP_JS });
-      const call = npmCall(w.world, w.repo, w.env, ['run', 'deploy']);
-      const log = path.join(w.world.root, 'wrapper-node.log');
-      const npm_node_execpath = nodeAt(path.join(w.world.root, 'wrapper-node'), log);
-      const starts = (over = {}) => {
-        fs.rmSync(log, { force: true });
-        const res = asNpm(w.repo, call, { npm_node_execpath, ...over });
-        assert.strictEqual(res.code, 0, `the deploy exits 0, got: ${res.out} ${res.err}`);
-        assert.ok(res.out.includes('ran-2'), `the script ran, got: ${res.out}`);
-        return readArgv(log).length;
-      };
-      assert.strictEqual(starts({ CLAUDECODE: undefined, CLAUDE_CODE_SESSION_ID: undefined }), 0, 'outside a session');
-      const settings = path.join(w.repo, '.workkit', 'settings.json');
-      const optIn = fs.readFileSync(settings, 'utf8');
-      fs.rmSync(settings);
-      assert.strictEqual(starts(), 0, 'in a repo that did not opt in');
-      assert.deepStrictEqual(heldLines(w.world), ['deploy'], 'neither used the grant up');
-      fs.writeFileSync(settings, optIn);
-      assert.notStrictEqual(starts(), 0, 'in the opted-in repo the grant\'s end runs on npm\'s node');
-      assert.deepStrictEqual(heldLines(w.world), [], 'the deploy used up');
-      w.done();
-    });
+    // An npx call's words reach the script shell on its command line alone: npm_lifecycle_script holds the program.
+    for (const [what, world, args, words, ran] of [
+      ['npm run deploy', () => deployWorld({ deploy: DUMPING }, ['deploy'], { 'dump.js': DUMP_JS }), ['run', 'deploy'], '', 'ran-2'],
+      ['case 24: npx of the repo\'s deploy command', () => toolWorld(['deploy']), ['exec', '--', 'sitetool', 'deploy'], ' deploy', 'sitetool ran deploy'],
+    ]) {
+      test(`${what}: a green one starts a node of the wrapper's only in a session and an opted-in repo, and elsewhere leaves the pass as it was`, () => {
+        const w = world();
+        const call = npmCall(w.world, w.repo, w.env, args);
+        const log = path.join(w.world.root, 'wrapper-node.log');
+        const npm_node_execpath = nodeAt(path.join(w.world.root, 'wrapper-node'), log);
+        const starts = (over = {}) => {
+          fs.rmSync(log, { force: true });
+          const res = asNpm(w.repo, call, { npm_node_execpath, ...over }, words);
+          assert.strictEqual(res.code, 0, `the deploy exits 0, got: ${res.out} ${res.err}`);
+          assert.ok(printed(res, ran), `the script ran, got: ${res.out}`);
+          return readArgv(log).length;
+        };
+        assert.strictEqual(starts({ CLAUDECODE: undefined, CLAUDE_CODE_SESSION_ID: undefined }), 0, 'outside a session');
+        const settings = path.join(w.repo, '.workkit', 'settings.json');
+        const optIn = fs.readFileSync(settings, 'utf8');
+        fs.rmSync(settings);
+        assert.strictEqual(starts(), 0, 'in a repo that did not opt in');
+        assert.strictEqual(fs.readFileSync(passFile(w.world), 'utf8'), 'deploy', 'neither touched the pass');
+        fs.writeFileSync(settings, optIn);
+        assert.notStrictEqual(starts(), 0, 'in the opted-in repo the grant\'s end runs on npm\'s node');
+        assert.deepStrictEqual(heldLines(w.world), [], 'the deploy used up');
+        w.done();
+      });
+    }
 
     test('a deploy that Ctrl-C ends: the script is gone, npm ends non-zero, the grant is kept', {
       skip: IS_WINDOWS && 'Windows delivers no INT to one process group',
@@ -1086,8 +1135,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
         const res = asNpm(w.repo, call, { npm_node_execpath: older, ...over });
         const label = JSON.stringify(over);
         assert.strictEqual(res.code, 1, `${label}: exit 1, got: ${res.out} ${res.err}`);
-        const floor = 'this Node is v20.15.1; the kit needs 22.22 or newer, so this deploy cannot be judged and does not run';
-        assert.ok(linesOfBoth(res).some((line) => line.endsWith(floor)), `${label}: the floor line, got: ${res.out} ${res.err}`);
+        assert.ok(linesOfBoth(res).some((line) => line.endsWith(UNJUDGED)), `${label}: the floor line, got: ${res.out} ${res.err}`);
         assert.ok(!res.out.includes('ran-2'), `${label}: the script never ran, got: ${res.out}`);
         assert.strictEqual(fs.readFileSync(passFile(w.world), 'utf8'), 'deploy', `${label}: the pass as it was`);
         w.done();
@@ -1286,6 +1334,122 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       assert.deepStrictEqual([w.grants(), w.records()], [[], [`used deploy ${id}`]], 'the grant taken under that id');
       assert.ok(linesOfBoth(res).some((line) => /\bstart\b/.test(line) && /\bnot\b.*\bread\b/.test(line)), `a line says the start was not read, got: ${res.out} ${res.err}`);
       w.done();
+    });
+
+    describe('an npx call of the command the repo\'s deploy script runs', () => {
+      test('case 19: under deploy alone, npx with a flag and npm exec each end 0, their push landed and the word used up', () => {
+        for (const [what, run] of [['npx', (w) => w.npx(['sitetool', 'deploy', '--target=web'])], ['npm exec', (w) => w.exec(['sitetool', 'deploy'])]]) {
+          const w = toolWorld(['deploy']);
+          const res = run(w);
+          assert.strictEqual(res.code, 0, `${what}: exit 0, got: ${res.out} ${res.err}`);
+          assert.deepStrictEqual([w.branches(), w.grants()], [['deploy'], []], `${what}: the push landed, the deploy used up`);
+          w.done();
+        }
+      });
+
+      test('case 20: with nothing held, or no pass file, it exits 1 before the program starts, naming the script and its command, then what opens a deploy; no pass is made', () => {
+        const WHY = 'script-shell: this call is the repo\'s deploy, since its `deploy` script runs `sitetool deploy`';
+        for (const held of [[], null]) {
+          const w = toolWorld(held);
+          const res = w.npx(['sitetool', 'deploy']);
+          const label = held === null ? 'no pass file' : 'nothing held';
+          assert.deepStrictEqual([res.code, w.peeks(), w.branches()], [1, [], []], `${label}: exit 1, the program never started, got: ${res.out} ${res.err}`);
+          const lines = linesOf(res.err);
+          assert.ok(lines.includes(WHY) && lines.indexOf(WHY) < lines.indexOf(OPENS('deploy')), `${label}: why it is the deploy, then what opens one, got: ${res.err}`);
+          assert.strictEqual(fs.existsSync(passFile(w.world)), held !== null, `${label}: no pass made where there was none`);
+          w.done();
+        }
+      });
+
+      test('case 21: another word of the program is no deploy run: under deploy alone its push is refused and deploy stays held, and with nothing held it runs, its own exit code back', () => {
+        const held = toolWorld(['deploy']);
+        const refused = held.npx(['sitetool', 'dev']);
+        assert.notStrictEqual(refused.code, 0, `its push is refused, got: ${refused.out} ${refused.err}`);
+        assert.deepStrictEqual(held.peeks().map((p) => p.run), [null], 'it ran, in no deploy run');
+        assert.deepStrictEqual([held.branches(), held.grants(), held.records()], [[], ['deploy'], []], 'nothing pushed, nothing taken');
+        held.done();
+
+        const none = toolWorld([]);
+        const ran = none.npx(['sitetool', 'dev'], { WORKKIT_CASE_CODE: '7' });
+        assert.deepStrictEqual([ran.code, printed(ran, 'sitetool ran dev')], [7, true], `it ran, its own code back, got: ${ran.out} ${ran.err}`);
+        none.done();
+      });
+
+      test('case 22: npm run deploy whose script is that npx call is one run: the program sees its id, the word taken once before it starts, and one that exits 3 leaves one deploy held', () => {
+        const green = toolWorld(['deploy'], 'npx sitetool deploy');
+        const res = green.runs('deploy');
+        assert.strictEqual(res.code, 0, `the deploy exits 0, got: ${res.out} ${res.err}`);
+        const [seen, ...more] = green.peeks();
+        assert.ok(seen?.run && more.length === 0, `the program ran once, in the run, got: ${JSON.stringify(green.peeks())}`);
+        assert.deepStrictEqual(linesOf(seen.pass ?? '').filter(Boolean), [`used deploy ${seen.run}`], 'the pass as the program saw it');
+        assert.deepStrictEqual([green.branches(), green.grants(), green.records()], [['deploy'], [], [`used deploy ${seen.run}`]], 'its push landed, one use of the word');
+        green.done();
+
+        const failed = toolWorld(['deploy'], 'npx sitetool deploy');
+        const code = failed.runs('deploy', { env: { WORKKIT_CASE_CODE: '3' } }).code;
+        assert.deepStrictEqual([code, failed.grants()], [3, ['deploy']], 'the program\'s own code, one deploy held');
+        failed.done();
+      });
+
+      test('case 23: one that exits 3 brings its code back and deploy is held again; a --dry-run typed after the command leaves deploy held', () => {
+        for (const [args, env, wanted] of [[['sitetool', 'deploy'], { WORKKIT_CASE_CODE: '3' }, 3], [['sitetool', 'deploy', '--dry-run'], {}, 0]]) {
+          const w = toolWorld(['deploy']);
+          const res = w.npx(args, env);
+          const [seen] = w.peeks();
+          assert.strictEqual(res.code, wanted, `${args.join(' ')}: exit ${wanted}, got: ${res.out} ${res.err}`);
+          assert.ok(seen?.run, `${args.join(' ')}: it ran as a deploy run, got: ${JSON.stringify(w.peeks())}`);
+          assert.deepStrictEqual([w.grants(), w.records()], [['deploy'], [`kept deploy ${seen.run}`]], `${args.join(' ')}: deploy held, its run kept`);
+          w.done();
+        }
+      });
+
+      test('the run\'s own end decides for a call inside it: a failed one the script passes over uses the word up; npx\'s own --dry-run does too, since the program runs for real', () => {
+        const over = toolWorld(['deploy'], 'npx sitetool deploy || true');
+        const res = over.runs('deploy', { env: { WORKKIT_CASE_CODE: '3' } });
+        assert.deepStrictEqual([res.code, over.grants()], [0, []], `the deploy ended 0, got: ${res.out} ${res.err}`);
+        over.done();
+
+        const dry = toolWorld(['deploy']);
+        const ran = dry.npx(['--dry-run', 'sitetool', 'deploy']);
+        assert.deepStrictEqual([ran.code, dry.branches(), dry.grants()], [0, ['deploy'], []], `its push landed, got: ${ran.out} ${ran.err}`);
+        dry.done();
+      });
+
+      test('case 25: under a node below the floor, with deploy held, it exits 1 with the floor line, the program not run, while another word of the program runs, its code back', () => {
+        const w = toolWorld(['deploy']);
+        const call = npmCall(w.world, w.repo, w.env, ['exec', '--', 'sitetool', 'deploy']);
+        const older = { npm_node_execpath: nodeAt(path.join(w.world.root, 'older-node'), path.join(w.world.root, 'older.log'), '20.15.1') };
+        const res = asNpm(w.repo, call, older, ' deploy');
+        assert.deepStrictEqual([res.code, printed(res, 'sitetool ran deploy')], [1, false], `exit 1, the program not run, got: ${res.out} ${res.err}`);
+        assert.ok(linesOfBoth(res).some((line) => line.endsWith(UNJUDGED)), `the floor line, got: ${res.out} ${res.err}`);
+        const dev = asNpm(w.repo, call, { ...older, WORKKIT_CASE_CODE: '7' }, ' dev');
+        assert.deepStrictEqual([dev.code, printed(dev, 'sitetool ran dev')], [7, true], `the other word ran, got: ${dev.out} ${dev.err}`);
+        assert.strictEqual(fs.readFileSync(passFile(w.world), 'utf8'), 'deploy', 'the pass as it was');
+        w.done();
+      });
+
+      test('case 26: under a node that cannot load the rule every npx call runs plain, that one too, while npm run deploy is refused', () => {
+        const w = toolWorld(['deploy']);
+        const dir = path.join(w.world.root, 'blind-node');
+        const preload = path.join(w.world.root, 'blind.js');
+        // A Node too old to parse the rules' files, whichever way they are loaded.
+        fs.writeFileSync(preload, [
+          `require(${jsPath(olderNode('16.20.0', dir))});`,
+          "const load = (url, context, next) => { if (url.includes('/hooks/mods/')) throw new SyntaxError('Unexpected token'); return next(url, context); };",
+          "require('node:module').registerHooks({ load });",
+        ].join('\n'));
+        const blind = { npm_node_execpath: path.join(recordingNode(dir, { preload }), 'node') };
+        const npxCall = npmCall(w.world, w.repo, w.env, ['exec', '--', 'sitetool', 'deploy']);
+        for (const word of ['deploy', 'dev']) {
+          const res = asNpm(w.repo, npxCall, { ...blind, WORKKIT_CASE_CODE: '7' }, ` ${word}`);
+          assert.deepStrictEqual([res.code, printed(res, `sitetool ran ${word}`)], [7, true], `npx sitetool ${word} ran, its code back, got: ${res.out} ${res.err}`);
+          assert.strictEqual(w.peeks().at(-1).run, null, `npx sitetool ${word}: no deploy run`);
+        }
+        const refused = asNpm(w.repo, npmCall(w.world, w.repo, w.env, ['run', 'deploy']), blind);
+        assert.deepStrictEqual([refused.code, printed(refused, 'sitetool ran deploy')], [1, false], `npm run deploy is refused, got: ${refused.out} ${refused.err}`);
+        assert.strictEqual(fs.readFileSync(passFile(w.world), 'utf8'), 'deploy', 'the pass as it was');
+        w.done();
+      });
     });
   });
 

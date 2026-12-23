@@ -19,6 +19,7 @@ const { suiteMarkerPath } = require('./suite-record');
 const { makeGhStub, ghCalls, ghRequests } = require('./gh-stub');
 const { mkOriginRepo } = require('./git-repo');
 const { copyHooksReach } = require('./hooks-reach');
+const { STAYS } = require('./supervise');
 
 /** The identity line a cloud session prints, in doctor and in setup --cloud. */
 const IDENTITY_NA = 'identity: not applicable in a cloud session; the session\'s GitHub proxy signs every call as the account';
@@ -143,6 +144,7 @@ const server = http.createServer((req, res) => {
   });
 });
 server.listen(0, '127.0.0.1', () => process.stdout.write(server.address().port + '\\n'));
+${STAYS};
 `;
 
 /**

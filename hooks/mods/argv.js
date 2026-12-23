@@ -3,8 +3,9 @@
  * positional words past the flags that take a value, a flag word read whole and its values, and gh's own: the
  * subcommand's place and real name, the subcommands that post nothing and those that write, the short flags that take a
  * value as their long names, the repo flag and the help flag as gh reads them, an issue or pull request URL, a `gh api`
- * endpoint's repo route, and the calls a cloud session hands to rest.js. The gh shim's files (workflow/identity/)
- * `require()` it; it imports nothing, so a call the gate never sees loads no gate.
+ * endpoint's repo route, and the calls a cloud session hands to rest.js; and npm's: its verbs that run a script and its
+ * flags that take a value. The gh shim's files (workflow/identity/) `require()` it; it imports nothing, so a call the
+ * gate never sees loads no gate.
  */
 
 // The subcommands that post nothing, so they stay the owner's under every verb.
@@ -52,10 +53,16 @@ export const THREADS_ROUTE = '(?:issues|pulls)';
  */
 export const repoRoute = (route) => new RegExp(`^repos/([^/]+)/([^/]+)/${route}`);
 
+/** npm's verbs that run a package script by the name after them. */
+export const NPM_RUNS = ['run', 'run-script'];
+
+/** npm's flags that take the next word as their value: where a script runs, and npx's package and its script text. */
+export const NPM_VALUED = ['-C', '--prefix', '-w', '--workspace', '-p', '--package', '-c', '--call'];
+
 /**
  * The places of a call's positional words: each word that is neither a flag nor the value of one of `valued`, the flags
- * that take the next word as their value. The rule's one home: gh's subcommand (subAt) and npm's verb and script
- * (grantPasses in grant.js).
+ * that take the next word as their value. The rule's one home: gh's subcommand (subAt), npm's verb and script
+ * (grantPasses in grant.js) and the command npx runs (deploy-command.js).
  * @param {string[]} words the call's words
  * @param {string[]} valued the flags that take the next word as their value
  * @returns {number[]}

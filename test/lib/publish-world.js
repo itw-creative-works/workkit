@@ -1,8 +1,8 @@
 // The ship's publish fixtures: a package repo built from package.json objects,
 // loose or committed, and a fake `npm` that records every argv and the folder it
 // ran in. Consumers: test/scripts/publish-plan.test.js (plan.js and publish.js by
-// path) and test/scripts/workkit-cli/verbs.test.js (`workkit ship plan` and
-// `workkit ship publish`).
+// path), test/scripts/git-vars.test.js (publish.js) and
+// test/scripts/workkit-cli/verbs.test.js (`workkit ship plan` and `workkit ship publish`).
 
 const path = require('path');
 const fs = require('fs');

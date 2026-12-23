@@ -15,6 +15,7 @@ const {
   linesOf, messageOf, marksOf, totalsOf,
 } = require('./lib/run-lists');
 const { HARNESS, SUITE, mkWorld } = require('./lib/runner-world');
+const { STAYS } = require('./lib/supervise');
 
 // A host suite on the door whose last line is `call`.
 const hostSuite = (call) => SUITE(`const { toolCase, modCase, suiteTimeout } = require(${JSON.stringify(HARNESS)});\n${call}`);
@@ -74,10 +75,10 @@ describe('toolCase: the tool\'s end decides the case', () => {
       pids = path.join(root, 'pids');
       return {
         tool: [
-          `const child = require(${JSON.stringify(RUN_JS)}).spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000);'], { stdio: 'ignore' });`,
+          `const child = require(${JSON.stringify(RUN_JS)}).spawn(process.execPath, ['-e', '${STAYS};'], { stdio: 'ignore' });`,
           `require('fs').writeFileSync(${JSON.stringify(pids)}, \`\${process.pid} \${child.pid}\`);`,
           'process.stdout.write(`pids ${process.pid} ${child.pid}\\n`);',
-          'setInterval(() => {}, 1000);',
+          `${STAYS};`,
           '',
         ].join('\n'),
         call: `suiteTimeout(4000);\ntoolCase('hung tool', process.execPath, [${script}]);`,

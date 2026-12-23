@@ -17,6 +17,7 @@ const { skipOnUsrLocalBin } = require('../../lib/job-path');
 const { mkKitRepo } = require('../../scripts/home/helpers');
 const { pathWithout } = require('../../scripts/publish/helpers');
 const { OFFLINE } = require('../../lib/gh-stub-answers');
+const { STAYS } = require('../../lib/supervise');
 
 const SCRIPT = path.join(__dirname, '..', '..', '..', 'jobs', 'morning.js');
 const { INSTRUCTION } = require(path.join(__dirname, '..', '..', '..', 'jobs', 'morning', 'brief', 'brief-payload.js'));
@@ -297,7 +298,7 @@ const hangingGh = (world, hangOn) => {
     "const all = argv.join(' ');",
     `if (${hangOn}.test(all)) {`,
     `  require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
-    '  setInterval(() => {}, 2 ** 30);',
+    `  ${STAYS};`,
     "} else if (all.startsWith('secret list')) {",
     "  process.stdout.write('CLAUDE_CODE_OAUTH_TOKEN\\tUpdated 2026-07-01\\nWORKKIT_GITHUB_TOKEN\\tUpdated 2026-07-01\\n');",
     "} else if (!all.startsWith('workflow run')) {",

@@ -423,18 +423,18 @@ describe('triggers: deploy', () => {
   /** The ship pass's lines, sorted, after a message over `held`. */
   const heldAfter = (held, got) => mods('owner-pass').passText('ship', held, got).split('\n').filter(Boolean).sort();
 
-  test('case 8: "deploy" or "Deploy." alone on its line: one deploy with no read, and the pass holds one deploy line', async () => {
+  test('case 8: "deploy" or "Deploy." alone on its line: one deploy with no read, and the pass holds it and every step before it', async () => {
     for (const prompt of ['deploy', 'Deploy.']) {
       const { got, calls } = await wordsOf(prompt);
       assert.deepStrictEqual([got.counts.deploy, got.outcome, calls], [1, 'bare', []], `${JSON.stringify(prompt)}: deploy 1, bare, no read`);
-      assert.deepStrictEqual(heldAfter(null, got), ['deploy'], `${JSON.stringify(prompt)}: the ship pass`);
+      assert.deepStrictEqual(heldAfter(null, got), ['deploy', 'ship:no-deploy'], `${JSON.stringify(prompt)}: the ship pass`);
     }
   });
 
-  test('case 8: a mention of deploy asks the reader: "deploy the site" opens one deploy, "commit the docs and deploy" a commit and a deploy, "should we deploy" none, and "dont deploy" takes a held one back', async () => {
+  test('case 8: a mention of deploy asks the reader: "deploy the site" opens one deploy and every step before it, "commit the docs and deploy" a commit beside them, "should we deploy" none, and "dont deploy" takes a held one back', async () => {
     const table = [
-      ['deploy the site', null, answered({ deploy: 1 }), ['deploy'], ['deploy']],
-      ['commit the docs and deploy', null, answered({ commit: 1, deploy: 1 }), ['commit', 'deploy'], ['commit', 'deploy']],
+      ['deploy the site', null, answered({ deploy: 1 }), ['deploy'], ['deploy', 'ship:no-deploy']],
+      ['commit the docs and deploy', null, answered({ commit: 1, deploy: 1 }), ['commit', 'deploy'], ['commit', 'deploy', 'ship:no-deploy']],
       ['should we deploy', null, answered(), ['deploy'], []],
       ['dont deploy', 'deploy', answered({}, ['deploy']), ['deploy'], []],
     ];
@@ -665,11 +665,12 @@ describe('triggers: the owner\'s answer to what is open', () => {
     assert.deepStrictEqual(both.got.counts, counts({ commit: 1 }), 'a commit asked and ordered in one message');
   });
 
-  test('a yes to a commit asked for two repos holds two commits, and a yes to a deploy, the word beside it or not, one deploy', async () => {
+  test('a yes to a commit asked for two repos holds two commits, and a yes to a deploy, the word beside it or not, one deploy and every step before it', async () => {
     const [commits, deploy] = ['ask new 1.1 commit - 2 Commit me/app and me/web?', 'ask new 2.1 deploy - 1 Deploy to production?'];
-    for (const [ask, answer, wanted] of [[commits, {}, ['commit', 'commit']], [deploy, {}, ['deploy']], [deploy, { deploy: 1 }, ['deploy']]]) {
+    const whole = ['deploy', 'ship:no-deploy'];
+    for (const [ask, answer, wanted] of [[commits, {}, ['commit', 'commit']], [deploy, {}, whole], [deploy, { deploy: 1 }, whole]]) {
       const { got } = await answerTo('yes to that one', answered(answer, [], [], [ask]), openOf(ask));
-      assert.deepStrictEqual(mods('owner-pass').passText('ship', ask, got).split('\n'), wanted, `${ask}, the order ${JSON.stringify(answer)}`);
+      assert.deepStrictEqual(mods('owner-pass').passText('ship', ask, got).split('\n').sort(), wanted, `${ask}, the order ${JSON.stringify(answer)}`);
     }
   });
 

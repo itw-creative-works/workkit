@@ -83,7 +83,8 @@
     - Each rules only in a Claude session of a repo that is a yes ([`hooks.md`](hooks.md) § Where every hook stands down): the cwd's repo, and for `safety:reach-guard` the session's own project root too, whatever folder the call runs from.
     - The first three ask `sessionJudges`, which `WORKKIT_HOOKS_OFF=1` stands aside; the deploy's asks `deployJudges`, which no switch does.
   - Every Bash call's changed files are checked on disk after it runs.
-  - No guard reads a command's text. The hooks read it in two places: whether a Bash command names `.workkit/capture.md`, handed to `safety:capture-guard` as a yes or no, and the commands a grant note quotes, which open the owner's `commit`, `push` or `deploy` pass ([`hooks.md`](hooks.md) § `safety:owner-pass`).
+  - No guard reads the text of a command the agent types. The hooks read it in two places: whether a Bash command names `.workkit/capture.md`, handed to `safety:capture-guard` as a yes or no, and the commands a grant note quotes, which open the owner's `commit`, `push` or `deploy` pass ([`hooks.md`](hooks.md) § `safety:owner-pass`).
+    - npm's script shell compares the command npm itself hands it with the repo's deploy (§ Labels, the nod's deploy bullet), never what the chat typed.
   - How a hook in the hooks module finds the repo it acts on: [`hooks.md`](hooks.md) § Where every hook stands down.
 
 - **Every heal runs.** Nothing in a repo records which heals it has had.
@@ -454,15 +455,34 @@ flowchart TB
     - A plain "yes" never passes a QA item: the item has no question, and a pass says the owner checked the thing.
   - On an `agent:ok` issue the agent's own passing check IS that word: it flips the label itself, comments the same way, and ships in the same run.
   - The stage exists so "checked and good to go" is queryable at a glance, however long the gap between the check and the ship.
-- **The nod.** The owner's word ("ship", "release", or `/workkit:ship`) runs the normal ship over the `status:complete` items:
+- **The nod.** The owner's word ("ship", "release", "deploy", or `/workkit:ship`) runs the normal ship over the `status:complete` items:
   - the CHANGELOG move;
   - the commit;
   - the close of each issue against its entry, which releases the label.
-  - The flow is commit, push, release, deploy, and "ship" runs every step the repo has, the deploy included (§ Ship authorization): a step the repo lacks (no npm package, no deploy script) is never run, and one that already stands is skipped. After the ship comes more work: build the batch in hand, else plan a batch from the open issues no batch holds.
+  - The flow is commit, push, release, deploy, and "ship" and "deploy" each run every step the repo has, the deploy included (§ Ship authorization): a step the repo lacks (no npm package, no deploy script) is never run, and one that already stands is skipped.
+    - After the ship comes more work: build the batch in hand, else plan a batch from the open issues no batch holds.
     - When work ends, the next step is offered in that order, never guessed: the `workflow:next` hook names it from the repo's real state, and the agent puts it to the owner as one decision ([`hooks.md`](hooks.md) § `workflow:next`). It is a nudge: the owner's word decides each step.
-  - **The deploy** is the repo's root `package.json`'s `deploy` script, else its `release` script. No setting names it, and the script may run any command.
-    - A deploy run is that script's run, its `pre` and `post` events included, in any package of the repo, or the run `workkit ship deploy` starts. A run inside one belongs to it.
+  - **"deploy" is the whole process, as "ship" is**: every step the repo still has left, the commit, the push, the release and the npm publish, then the deploy, with nothing asked on the way.
+    - The agent's one call for it is `workkit ship deploy`, the same in every repo. A part of it he names has its own calls: `skills/ship/SKILL.md` § The owner's word is the stage.
+    - It opens two grants, every step before the deploy and one deploy, so one "deploy" deploys one repo, where a "ship" covers a ship of each. After a ship that ended it starts a new one, as a "ship" does.
+    - A no to a commit, a push or a ship beside it opens the deploy alone: nothing else goes out but what the deploy itself pushes.
+    - A no to a publish or a release beside it takes no grant away. The agent runs the ship to the step before that one, then the repo's own deploy script, on the same word.
+    - A no after it ("don't deploy") takes back all it opened; after a "ship" it leaves the ship without its deploy.
+    - In a repo with no deploy script it runs every step before the deploy, and the ship uses the word up.
+  - **The deploy** is the repo's root `package.json`'s `deploy` script, else its `release` script. No setting names it, no list holds its command, and the script may run any command.
+    - A deploy run is one of these, and a run inside one belongs to it:
+      - that script's run, its `pre` and `post` events included, in any package of the repo;
+      - an `npx` or `npm exec` call of the command that script runs, its last where it runs several (`npm run build && devvit upload` deploys with `devvit upload`), what only ends the script passed over: a shell's own word (`|| true`, `&& echo done`, `fi`) or a copy to a log (`| tee d.log`);
+      - the run `workkit ship deploy` starts.
+    - **Two commands are the same when their program and their words are, whatever their flags and redirections.**
+      - Quotes are taken off, and a program's folder: `./node_modules/.bin/omega` is `omega`.
+      - A redirection is no word: `npx omega deploy > d.log 2>&1` is `omega deploy`.
+      - `npx` or `npm exec` in front is passed over, on either side, with its own flags.
+      - The words are those in a row after the program: flags before them are passed over, and the first flag after them ends them, so the value of a flag after them is never read as a word.
+      - So where the script runs `omega deploy`, `npx omega deploy --target=web` is the deploy, and `npx omega dev` and `npx omega release` are not. A call with `--help` is no deploy.
+    - A script that ends on another npm script has no command to compare, and needs none: npm starts each script by its name.
     - An npm script of any other name is no deploy run: `deploy` in a repo whose root has none, and `release` where the root has a `deploy`.
+    - A deploy started in a form this does not match, or with no npm at all, is not judged at its start. Its commits and pushes are judged as any others are.
   - The owner's "commit", "commit and push" and "push" are the same ship stopped at an earlier stage, `workkit ship commit` or `workkit ship push` (`skills/ship/SKILL.md` § The owner's word is the stage).
     - A "commit" commits the whole tree whatever the qa or complete stage of its items, closing nothing: the `status:complete` items get their `Fixes` lines and every other item rides as code only.
       - An item still at `status:building` holds its root run until it parks (the full-suite hold, § The proof).
@@ -477,7 +497,7 @@ flowchart TB
     - The ship names none of the qa items, so their code can ride while their issues stay open at qa.
   - The owner's ship sentence can name qa items ("ship all items in qa", "ship 210 211").
     - That sentence is their pass, quoted on each issue with the flip to `complete`, and that ship carries them.
-  - A bare "ship" with nothing at `complete` commits nothing and says so; its call still runs the rest of the ship the repo has, the release, the publish and the deploy (`skills/ship/SKILL.md` § Step 0c).
+  - A bare "ship" or "deploy" with nothing at `complete` commits nothing and says so; its call still runs the rest of the ship the repo has, the release, the publish and the deploy (`skills/ship/SKILL.md` § Step 0c).
   - File-level hold mechanics (shipping around un-passed work) are deliberately out of scope.
 - **The tree holds unshipped work while a batch sits in qa**, and the next batch builds on top of it.
   - A parked batch is no reason to wait (`docs/agents.md` § Batches).
@@ -488,11 +508,12 @@ flowchart TB
   - Parking the work on a branch instead is a later upgrade under the same label.
     - The label and its meaning never change, only the parking mechanics, and nothing migrates when it lands.
 - **Ship authorization**: nothing ships without the owner's word, and THE WORD IS THE PERMISSION.
-  - "ship" (or "release") in chat or `/workkit:ship` authorizes that run, and "commit", "commit and push" or "push" the run at its earlier stage (§ The nod), with no follow-up permission prompt and no re-asking.
+  - "ship" (or "release"), "deploy" or `/workkit:ship` authorizes that whole run, and "commit", "commit and push" or "push" the run at its earlier stage (the nod, above), with no follow-up permission prompt and no re-asking.
     - Harness-level git prompts were considered and rejected.
   - His yes, in any words, to the agent's question that asks for a ship, a commit, a push or a deploy is that word, for what the question asked and nothing more (the next bullet).
-  - A deploy runs only on his own word: "ship" or "deploy" ("ship it", "deploy it", "commit and deploy"), his yes to a question that asks for either, or his Allow on a blocked deploy command. `agent:ok` never covers a deploy, and nor does his "ship" beside a no to the deploy ("ship it, but don't deploy").
-    - The kit checks every deploy run (the nod's deploy bullet, above), `npm run <the deploy script>` and `workkit ship deploy` alike, wherever its deploy check rules ([`hooks.md`](hooks.md) § Where every hook stands down). That check is the one permission: nothing asks him again at the call.
+  - A deploy runs only on his own word: "ship" or "deploy" ("ship it", "deploy it", "commit and deploy"), his yes to a question that asks for either, or his Allow on a blocked deploy command, which opens that deploy alone.
+    - `agent:ok` never covers a deploy, and nor does his "ship" beside a no to the deploy ("ship it, but don't deploy").
+    - The kit checks every deploy run (the nod's deploy bullet, above) before its first step, wherever its deploy check rules ([`hooks.md`](hooks.md) § Where every hook stands down). That check is the one permission: nothing asks him again at the call.
     - An opened deploy runs to its end on that one word: its own commits and pushes go through, and the agent never asks him again for them.
     - A deploy that fails keeps his word, so its rerun needs no new word.
   - A passing mention ("we'll ship this later") is not the word.
@@ -507,7 +528,7 @@ flowchart TB
   - A yes that names nothing answers the newest reply that asked something, each question its recommended choice. An ask it does not answer waits until he names it, the agent asks again, or the act is done.
     - Every question that asks for an act is recorded, however it is worded: a plain request at once, any other by a model reading it at the stop. A question that only talks about an act orders none.
     - One question can ask for several acts, and a commit or a push of several repos is one for each.
-  - A yes grants the acts its question orders and no other: one to "Commit the 12 files?" never opens a push.
+  - A yes grants the acts its question orders and no other: one to "Commit the 12 files?" never opens a push. One to a ship or a deploy is the whole process, every step before the deploy included (the nod, above).
   - A grant is gone only once its act landed: a commit or a push let through that did not land runs again on the same yes until his next message, and a deploy that failed gives its yes back.
   - His own order with no ask before it ("commit", "ship it") opens the same grant.
   - `agent:ok` is never an ask: the agent never asks for it, and no yes grants it.

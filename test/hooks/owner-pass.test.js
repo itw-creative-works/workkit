@@ -14,6 +14,9 @@ const {
   mods, said: saidOf, chainFacts, passFacts, PASS_HOME,
 } = require('../lib/mods-inputs');
 const { OPENS } = require('../lib/ship-pass');
+const {
+  answered, passesOf, question, stopped,
+} = require('../lib/asks-world');
 
 // What wordsIn answers for a read the reader answered: no word counted for an outage alone.
 const said = (...args) => ({ ...saidOf(...args), guessed: [] });
@@ -29,6 +32,8 @@ const runPush = (held) => mods('ship-guard').shipGuardVerdict({
 // Whether a run still goes: the run of RUN alone, or none.
 const going = (run) => run === RUN;
 const gone = () => false;
+// What his "deploy" opens: every step before the deploy, and one deploy.
+const OPENED = text('ship:no-deploy', 'deploy');
 
 describe('owner-pass: passText', () => {
   test('case 11: the findings pass: a line for each filing ordered, the held text again when nothing is said, \'\' after a no', () => {
@@ -78,18 +83,14 @@ describe('owner-pass: passText', () => {
     for (const [what, wanted] of table) assert.strictEqual(after('ship', held, what), wanted, `${JSON.stringify(what)} over ${JSON.stringify(held)}`);
   });
 
-  test('case 8: his order to deploy holds one deploy line at most, beside a commit ordered with it; a message that says nothing keeps it and a no to deploy takes it back', () => {
+  test('case 8: his order to deploy holds one deploy line at most; a message that says nothing keeps it and a no to deploy takes it back', () => {
     const table = [
-      [null, said({ deploy: 1 }), ['deploy']],
-      [null, said({ deploy: 3 }), ['deploy']],
-      ['deploy', said({ deploy: 1 }), ['deploy']],
-      [null, said({ commit: 1, deploy: 1 }), ['commit', 'deploy']],
+      [null, said({ deploy: 3 }), ['deploy', 'ship:no-deploy']],
+      [OPENED, said({ deploy: 1 }), ['deploy', 'ship:no-deploy']],
       ['deploy', said(), ['deploy']],
       ['deploy', said({}, ['deploy']), []],
     ];
-    for (const [held, what, wanted] of table) {
-      assert.deepStrictEqual(after('ship', held, what).split('\n').filter(Boolean).sort(), wanted, `${JSON.stringify(what)} over ${JSON.stringify(held)}`);
-    }
+    for (const [held, what, wanted] of table) assert.deepStrictEqual(sorted(after('ship', held, what)), wanted, `${JSON.stringify(what)} over ${JSON.stringify(held)}`);
   });
 
   test('"ship it but don\'t deploy" and "ship, no deploy": a ship with a no to its deploy, ship:no-deploy, covers every stage and opens no deploy; his plain ship after it takes its place', async () => {
@@ -99,7 +100,7 @@ describe('owner-pass: passText', () => {
     const read = async (prompt, words, names, open) => mods('owner-reader').readerAnswer('{"ship":1,"deploy":"stay","no":[]}', words, names, open);
     for (const prompt of ["ship it but don't deploy", 'ship, no deploy']) {
       const got = await mods('triggers').wordsIn(prompt, read);
-      for (const held of [null, '', 'deploy', text('ship', 'shipped /a')]) {
+      for (const held of [null, '', 'deploy', OPENED, text('ship', 'shipped /a')]) {
         const label = `${prompt} over ${JSON.stringify(held)}`;
         const pass = after('ship', held, got);
         assert.strictEqual(pass, 'ship:no-deploy', label);
@@ -207,6 +208,85 @@ describe('owner-pass: passText', () => {
     const read = async (prompt, words, names, open) => mods('owner-reader').readerAnswer('{"asks":{"k1":"yes","k2":"no"},"no":[]}', words, names, open);
     const got = await mods('triggers').wordsIn('yes to the guard bug, never mind web', read, [], [], mods('owner-pass').openLines(held));
     assert.strictEqual(after('repos', held, got), text(docs, 'me/workkit'), 'the pass after the answer');
+  });
+});
+
+describe('owner-pass: his "deploy" is the whole process', () => {
+  const DEPLOY = '- **7.1 Deploy to production?**';
+  /** The passes after his `message`, the agent having just asked `reply` over the ship pass `ship`; the model says `reader` where it is asked. */
+  const settled = async (message, { reply = '', ship = '', reader = {} } = {}) => {
+    const passes = passesOf({ ship });
+    return (await answered(reply === '' ? passes : stopped(passes, reply), message, { agent: reply, reader })).passes;
+  };
+
+  test('case 1: his "deploy", or his yes to "Deploy to production?", holds every step before the deploy and one deploy; a commit or push he says beside it is held too, and that act uses its line up', async () => {
+    assert.deepStrictEqual(sorted((await settled('deploy it')).ship), ['deploy', 'ship:no-deploy'], 'his own word');
+    assert.deepStrictEqual(sorted((await settled('yes', { reply: DEPLOY })).ship), ['deploy', 'ship:no-deploy'], 'his yes');
+    for (const act of ['commit', 'push']) {
+      const { ship } = await settled(`${act} and deploy`);
+      assert.deepStrictEqual(sorted(ship), [act, 'deploy', 'ship:no-deploy'].sort(), `${act} and deploy`);
+      const byHand = mods('ship-guard').shipGuardVerdict({
+        kind: act, held: ship, root: '/a', cloud: false, agentOk: false, deployRun: null, at: null,
+      });
+      assert.deepStrictEqual(byHand, { spend: true, ship: true }, `a ${act} by hand uses its own line up`);
+    }
+  });
+
+  test('case 2: in a repo whose ship has ended his "deploy" covers every step again, and one deploy; a held ship no repo used up stays beside it', async () => {
+    const { coveringWord, deployStart } = mods('owner-pass');
+    const opened = (await settled('deploy', { ship: text('ship:no-deploy', 'shipped /a') })).ship;
+    for (const stage of ['commit', 'push', 'merge', 'release', 'publish', 'deploy']) assert.notStrictEqual(coveringWord(opened, stage, '/a'), null, stage);
+    assert.deepStrictEqual(sorted((await settled('deploy', { ship: 'ship' })).ship), ['deploy', 'ship'], 'over a ship no repo used up');
+    const again = (await settled('deploy', { ship: text('ship', 'shipped /a') })).ship;
+    assert.deepStrictEqual(sorted(again), ['deploy', 'ship:no-deploy'], 'over a ship that ended at /a');
+    assert.strictEqual(coveringWord(deployStart(again, 'run-1', '/a'), 'deploy', '/a'), null, 'one deploy used it up');
+  });
+
+  test('case 3: "deploy, but don\'t push", a commit or a ship said no to the same way: the deploy alone is held, whatever was, and no step of a ship opens in the repos pass', () => {
+    for (const act of ['commit', 'push', 'ship']) {
+      for (const held of [null, OPENED]) assert.strictEqual(after('ship', held, said({ deploy: 1 }, [act])), 'deploy', `a no to ${act} over ${JSON.stringify(held)}`);
+      assert.strictEqual(after('repos', null, said({ deploy: 1 }, [act])), null, `a no to ${act}: the repos pass`);
+    }
+  });
+
+  test('case 4: a yes to the deploy beside a no to the commit, by the word or by its letter, or the answer that only deploys picked over one that also commits, pushes or ships: the deploy alone is held', async () => {
+    const both = text(question('5.1', 'Commit the 12 files?', 'a. Yes, commit them', 'b. No, wait'), DEPLOY);
+    for (const message of ['5.1 no, 7.1 yes', '5.1 b, 7.1 yes']) assert.strictEqual((await settled(message, { reply: both })).ship, 'deploy', message);
+    for (const other of ['Commit and deploy', 'Push and deploy', 'Ship and deploy']) {
+      assert.strictEqual((await settled('4.1 b', { reply: question('4.1', 'What next?', `a. ${other}`, 'b. Deploy only') })).ship, 'deploy', `picked over ${other}`);
+    }
+  });
+
+  test('"Deploy only" picked over "Ship it" leaves the ship out: the deploy alone is held', async () => {
+    const reply = question('4.1', 'What next?', 'a. Ship it', 'b. Deploy only');
+    assert.strictEqual((await settled('4.1 b', { reply })).ship, 'deploy');
+  });
+
+  test('"Commit and deploy" picked over "Ship it", or over the same answer with a push, is the whole process, since it does more than deploy', async () => {
+    for (const other of ['Ship it', 'Commit, push and deploy']) {
+      const reply = question('4.1', 'What next?', `a. ${other}`, 'b. Commit and deploy');
+      assert.deepStrictEqual(sorted((await settled('4.1 b', { reply })).ship), ['commit', 'deploy', 'ship:no-deploy'], `picked over ${other}`);
+    }
+  });
+
+  test('case 5: "Deploy it" picked over "Commit only" is the whole process, since that answer deploys nothing', async () => {
+    const reply = question('4.1', 'What next?', 'a. Deploy it', 'b. Commit only');
+    assert.deepStrictEqual(sorted((await settled('4.1 a', { reply })).ship), ['deploy', 'ship:no-deploy']);
+  });
+
+  test('case 6: his no after it, to the deploy as an act or to the grant he gave, leaves nothing open; after a ship and a deploy it leaves the ship without its deploy', async () => {
+    for (const reader of [{ deploy: 'stay' }, { refuse: /already gave permission to deploy/ }]) {
+      for (const [held, left] of [[OPENED, []], [text('ship', 'deploy'), ['ship:no-deploy']]]) {
+        assert.deepStrictEqual(sorted((await settled("don't deploy", { ship: held, reader })).ship), left, `${Object.keys(reader)} over ${JSON.stringify(held)}`);
+      }
+    }
+  });
+
+  test('case 7: his "deploy" answers an ask to ship that waits, the deploy left out of it or not, and opens a ship\'s step in the repos pass', async () => {
+    for (const reply of ['- **4.1 Ship it?**', '- **4.1 Ship it without the deploy?**']) {
+      const { ship, repos } = await settled('deploy', { reply });
+      assert.deepStrictEqual([sorted(ship), repos], [['deploy', 'ship:no-deploy'], 'ship'], reply);
+    }
   });
 });
 

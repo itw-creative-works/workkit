@@ -23,7 +23,10 @@ export const DEFAULT_STAGE = STAGES.at(-1);
 /** The grant an `agent:ok` commit opens in the repo (openShip in owner-pass.js): the owner's `ship` given in advance, but the deploy. */
 export const AGENT_OK = 'agent:ok';
 
-/** The line the owner's `ship` takes once he shuts the deploy (passText in owner-pass.js), and the act that asks for it: his ship, but the deploy. */
+/**
+ * The grant for every stage but the deploy (passText in owner-pass.js): the line the owner's `ship` takes once he shuts the
+ * deploy, the one his `deploy` writes beside its own, and the act that asks for it.
+ */
 export const SHIP_NO_DEPLOY = 'ship:no-deploy';
 
 /**
@@ -76,19 +79,6 @@ export function deployName(text) {
   if (scripts.release !== undefined) return 'release';
   return null;
 }
-
-// The script an npm event runs: its name less a `pre` or `post` (`predeploy` runs around `deploy`).
-const lifecycleScript = (event) => String(event ?? '').replace(/^(?:pre|post)/, '');
-
-/**
- * Whether the deploy judge rules on an npm event, by deployName's answer for the repo's root: an event of the root's
- * deploy script, its `pre` and `post` too, in any package; or any event where the root package.json does not parse
- * (UNPARSED), since then it cannot be told. Every other event runs plain.
- * @param {'deploy'|'release'|null|symbol} name deployName's answer
- * @param {string|undefined} event npm_lifecycle_event
- * @returns {boolean}
- */
-export const isDeployEvent = (name, event) => name === UNPARSED || (name !== null && lifecycleScript(event) === name);
 
 /**
  * Whether the call <argv> runs the stages program: STAGES_COMMAND bare, with a

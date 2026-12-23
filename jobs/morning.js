@@ -26,7 +26,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { holdSignals, Interrupted } = require('../workflow/lib/interrupt');
-const { unreadPathStop, REFUSED_MS } = require('../workflow/lib/platform');
+const { nativePath, unreadPathStop, REFUSED_MS } = require('../workflow/lib/platform');
 const { inActions } = require('../workflow/lib/cloud');
 const { withScratch } = require('../workflow/lib/scratch');
 const { homeUserDir } = require('../workflow/user-dir');
@@ -149,7 +149,7 @@ const main = async (args) => {
         hold.signalled().then((signal) => { throw new Interrupted(signal); }),
       ]);
     }, 'morning-');
-    if (code === null) throw new Error(`morning: no scratch folder could be made in ${os.tmpdir()}`);
+    if (code === null) throw new Error(`morning: no scratch folder could be made in ${nativePath(os.tmpdir())}`);
   } catch (err) {
     if (!(err instanceof Interrupted)) throw err;
   } finally {

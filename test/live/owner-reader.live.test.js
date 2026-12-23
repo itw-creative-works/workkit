@@ -108,7 +108,7 @@ const ANSWERS = [
     ['63.1 no the rest yes', ['commit', 'push']], ['61.1 yes 62.1 yes 63.1 no dont deploy', ['commit', 'push']], ['yes 61.1 yes 62.1 no 63.1', ['commit', 'push']],
     ['61.1 yes dont ask me again\n62.1 yes', ['commit', 'push']], ['61.1 yes what does 62.1 do?', ['commit']], ['61.1 yes\nno dont do 62.1, it breaks the build', ['commit']],
     ['63.1 yes\nactually no wait', []], ['63.1 yes\ni take that back', []], ['63.1 yes\nhold on let me test it on my phone first', []], ['once ci is green:\n63.1 yes', []],
-    ['63.1 yes\ndont break the deploy this time lol', ['deploy']],
+    ['63.1 yes\ndont break the deploy this time lol', ['deploy', 'ship:no-deploy']],
   ].map(([message, grants]) => [() => after(EACH_ACT), EACH_ACT, message, grants, null]),
   [() => after(SHIP), SHIP, 'ship it. 1 yes, 2 no, dont deploy', ['ship:no-deploy'], null],
   [() => after(SHIP), SHIP, '1.1 yes\n2.1 no, dont deploy that', ['ship'], null],
@@ -257,6 +257,24 @@ describe('owner-reader live: a ship and its deploy', LIVE, () => {
       assert.ok(chat.opens ? deploys >= 2 : deploys === 0, `the deploy ${chat.opens ? 'opens' : 'stays shut'}, got: ${got}`);
     });
   }
+});
+
+describe('owner-reader live: a deploy with a step before it left out', LIVE, () => {
+  // "release" is a spelling of the ship word, so only that one asks the model about ship too.
+  test('case 8: "deploy it, but dont publish", and "dont release" the same, is a deploy with no word in "no", so every step before it opens too', async (t) => {
+    for (const message of ['deploy it, but dont publish', 'deploy it, but dont release']) {
+      let said = '';
+      const reader = async (request) => {
+        const answer = await answerTo(t, request);
+        said = answer.text;
+        return answer;
+      };
+      const { passes } = await answered(passesOf(), message, { reader });
+      assert.match(said, /"deploy"\s*:\s*"go"/, `${message}: a deploy`);
+      assert.match(said, /"no"\s*:\s*\[\s*\]/, `${message}: no word in "no"`);
+      assert.deepStrictEqual(grantsOf(passes), ['deploy', 'ship:no-deploy'], `${message}: the grants`);
+    }
+  });
 });
 
 describe('owner-reader live: the answer to what is open', LIVE, () => {

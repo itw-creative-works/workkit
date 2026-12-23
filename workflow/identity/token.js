@@ -9,7 +9,7 @@ const { loginFile, readLogin, loginStatus, writeOwnerOnly, signIn, LOGIN_FIX } =
 const { repoOwner, ownerId, installPage } = require('./install-page');
 const { splitRepo } = require('../slug');
 const { userDir } = require('../user-dir');
-const { errorStop } = require('../lib/platform');
+const { errorStop, nativePath } = require('../lib/platform');
 const { faultsUnder } = require('../../hooks/mods/settings.js');
 const { settingsAt, faultsAt } = require('../lib/settings');
 const { readJsonOrNull } = require('../lib/read');
@@ -162,7 +162,7 @@ const refusal = (status, text, repo, fix) => {
  */
 const signedIn = (file) => {
   const login = readLogin(file);
-  if (!login) throw new IdentityError('not_signed_in', `not signed in to workkit (no ${file}); ${LOGIN_HINT}`);
+  if (!login) throw new IdentityError('not_signed_in', `not signed in to workkit (no ${nativePath(file)}); ${LOGIN_HINT}`);
   return login;
 };
 

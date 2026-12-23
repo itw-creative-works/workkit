@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const { gitIn, repoRoot } = require('../workflow/lib/git');
 const { runMerged } = require('../workflow/lib/node-merged');
+const { nativePath } = require('../workflow/lib/platform');
 const { sayAs } = require('../workflow/lib/say');
 const { samePath } = require('../workflow/lib/attach');
 const { rosterRoots, ROSTER_UNPARSED } = require('../workflow/lib/settings');
@@ -94,7 +95,7 @@ const healRepo = (repo) => {
 const main = () => {
   const self = repoRoot(process.cwd());
   if (self === null) {
-    say(`${process.cwd()} is in no git repo; the hook runs from the root of the repo that shipped, so nothing ran`);
+    say(`${nativePath(process.cwd())} is in no git repo; the hook runs from the root of the repo that shipped, so nothing ran`);
     return 1;
   }
   if (!process.env.WORKKIT_VERSION) {

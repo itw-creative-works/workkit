@@ -14,6 +14,7 @@ const {
   IS_WINDOWS, SYSTEM_PATH, nodeHomeEnv, jsPath, samePath, shellPath, skipWithoutCaughtSignal,
 } = require('../../lib/platform');
 const { kitUnder } = require('../../lib/kit-under');
+const { STAYS } = require('../../lib/supervise');
 const { WORKFLOW_DIR, mkWorld, runCli } = require('./helpers');
 
 // The stalling caller's module, named apart from the import shape so run-home's check never reads it as this file's own.
@@ -176,7 +177,7 @@ describe('nodeRun: Ctrl-C during a program', { skip: skipWithoutCaughtSignal() }
       "const fs = require('fs');",
       ...(catches ? ["process.on('SIGINT', () => process.exit(0));"] : []),
       "fs.writeSync(1, 'ready\\n');",
-      'setInterval(() => {}, 1000);',
+      `${STAYS};`,
     ].join('\n'));
     const caller = path.join(dir, 'caller.js');
     fs.writeFileSync(caller, [

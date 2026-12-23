@@ -1,51 +1,47 @@
 /**
- * workflow/deploy-event.js: a session's deploy or release event, the part of npm's script shell that judges a deploy run
- * (script-shell.js `--deploy`), loaded for such an event alone, so a test event loads no judge. An event of the root's
- * deploy script (deployScript, isDeployEvent) is a deploy run's, WORKKIT_DEPLOY its run's id; a run inside a deploy run
- * keeps the outer run's id, whatever its script. Where the deploy check rules (deployJudges, docs/hooks.md § Where every
- * hook stands down), its grant is taken before the script runs and given back as it fails.
+ * workflow/deploy-event.js: a session's deploy or release event, or an `npx` event that is the repo's deploy, the part of
+ * npm's script shell that judges a deploy run (script-shell.js `--deploy`), loaded for such an event alone, so a test event
+ * loads no judge. An event of the root's deploy script, or an npx call of the command it runs (isDeployEvent), is a deploy
+ * run's, WORKKIT_DEPLOY its run's id; a run inside a deploy run keeps the outer run's id, whatever its script. Where the
+ * deploy check rules (deployJudges, docs/hooks.md § Where every hook stands down), its grant is taken before the script
+ * runs and given back as it fails.
  * Usage: const { deployEvent } = require('./deploy-event');
  */
 
 const { spawnSync } = require('./lib/run');
 const { repoRoot } = require('./lib/git');
+const { readIfThere } = require('./lib/read');
 const { END_SIGNALS } = require('./lib/detach');
 const { sayAs, writeErr } = require('./lib/say');
 const { plain, addedTo } = require('./lib/npm-script');
 const { runId, procStart, startUnread } = require('./lib/run-id');
 const { editSessionPass } = require('./lib/session-pass');
-const { deployScript } = require('./ship/deploy');
 const { judged } = require('./githooks/judge');
+const { deployCommand, isDeployEvent } = require('../hooks/mods/deploy-command.js');
 const { deployJudges } = require('../hooks/mods/gate.js');
 const { sessionPassPath } = require('../hooks/mods/markers.js');
 const { deployKept, deployStart, unrecorded } = require('../hooks/mods/owner-pass.js');
 const { deployVerdict } = require('../hooks/mods/ship-guard.js');
-const { UNPARSED, isDeployEvent, unparsedRoot } = require('../hooks/mods/stages.js');
+const { UNPARSED, deployName, unparsedRoot } = require('../hooks/mods/stages.js');
 
 const say = sayAs('script-shell');
 
 /**
- * The repo of the folder npm runs the event in, and its root's deploy script (deployScript): UNPARSED where its root
- * package.json does not parse, null in no repo.
- * @param {string} cwd the event's folder
- * @returns {{root: string|null, name: string|null|symbol}}
- */
-const rootScriptOf = (cwd) => {
-  const root = repoRoot(cwd);
-  return { root, name: root === null ? null : deployScript(root) };
-};
-
-/**
  * What a deploy event's end owes the session's ship pass: `keep` for an event that ended non-zero, or one under
- * `--dry-run` after `--` (which reaches this event alone), whose run gives back what it took and takes nothing again
- * (deployKept); else none, the grant staying taken. npm's own `--dry-run` took nothing at the run's start (deployStart).
+ * `--dry-run` after `--` or after an npx call's command (which reaches this event alone), whose run gives back what it took
+ * and takes nothing again (deployKept); else none, the grant staying taken. An event inside another run has no dry run of
+ * its own, its flags being that run's script's, and an npx call inside one owes nothing, since that run's own end decides.
+ * npm's own `--dry-run` took nothing at the run's start (deployStart).
  * @param {object} env the event's env
  * @param {string} script the script text npm handed the shell, what it appended included
  * @param {number} code the script's exit code
+ * @param {boolean} isInside whether the event started inside a deploy run
  * @returns {'keep'|null}
  */
-const deployEnd = (env, script, code) => {
+const deployEnd = (env, script, code, isInside) => {
+  if (isInside && env.npm_lifecycle_event === 'npx') return null;
   if (code !== 0) return 'keep';
+  if (isInside) return null;
   return /\s['"]?--dry-run(?![\w-]|=false)/.test(addedTo(script, env.npm_lifecycle_script || '')) ? 'keep' : null;
 };
 
@@ -68,21 +64,21 @@ const npmRun = () => {
  * An edit that reads no pass (no file, no session id) leaves the verdict on none, which refuses.
  * @param {string} root the repo root
  * @param {string} run the deploy run's id (WORKKIT_DEPLOY)
- * @returns {Promise<boolean>} whether the script may run; a refusal is said in the guard's words
+ * @returns {Promise<string|null>} null where the script may run, else the refusal in the guard's words
  */
-const deployBegun = async (root, run) => {
+const deployDenied = async (root, run) => {
   const isSession = sessionPassPath('ship', process.env) !== null;
   const denyOf = (held) => deployVerdict({
     held, run, root, isSession,
   })?.deny ?? null;
   let deny = denyOf(null);
+  // npx takes npm's own --dry-run too, and runs the program for real all the same.
+  const dry = process.env.npm_config_dry_run === 'true' && process.env.npm_lifecycle_event !== 'npx';
   const failed = await editSessionPass('ship', root, (held) => {
     deny = denyOf(held);
-    return deny === null ? deployStart(held, run, root, { dry: process.env.npm_config_dry_run === 'true' }) : held;
+    return deny === null ? deployStart(held, run, root, { dry }) : held;
   });
-  if (deny === null && failed !== null) deny = unrecorded('ship-guard', 'deploy', failed);
-  if (deny !== null) writeErr(`${deny}\n`);
-  return deny === null;
+  return deny === null && failed !== null ? unrecorded('ship-guard', 'deploy', failed) : deny;
 };
 
 /**
@@ -102,28 +98,38 @@ const settleDeploy = async (root, run) => {
 };
 
 /**
- * A session's deploy or release event, script-shell.sh's. An event of the root's deploy script is a deploy run's:
- * WORKKIT_DEPLOY its run's id (npmRun) unless it runs inside one, and where the deploy check rules (deployJudges), its
- * grant taken before the script runs (deployBegun) and given back as it fails (deployEnd); a root package.json that does
- * not parse is refused there alone. Any other event keeps the WORKKIT_DEPLOY it inherited, so a run inside a deploy run
- * belongs to it. A script a signal ended ends this process by the same signal, as `exec sh` would.
+ * A session's deploy or release event, or an npx call that is the repo's deploy, script-shell.sh's. Such an event is a
+ * deploy run's (isDeployEvent over the root package.json): WORKKIT_DEPLOY its run's id (npmRun) unless it runs inside one,
+ * and where the deploy check rules (deployJudges), its grant taken before the script runs (deployDenied) and given back as
+ * it fails (deployEnd); an npx call's refusal says first why it is the deploy, and a root package.json that does not parse
+ * is refused there alone. Any other event keeps the WORKKIT_DEPLOY it inherited, so a run inside a deploy run belongs to
+ * it. A script a signal ended ends this process by the same signal, as `exec sh` would.
  * @param {string[]} args npm's `-c <script>`
  * @returns {Promise<number>} the exit code
  */
 const deployEvent = async (args) => {
-  const { root, name } = rootScriptOf(process.cwd());
-  const isDeploy = isDeployEvent(name, process.env.npm_lifecycle_event);
+  const root = repoRoot(process.cwd());
+  const text = root === null ? null : readIfThere(`${root}/package.json`);
+  const name = deployName(text);
+  const event = process.env.npm_lifecycle_event;
+  const isDeploy = isDeployEvent(text, event, args[1]);
   const judges = isDeploy && judged(root, deployJudges);
   if (judges && name === UNPARSED) {
     say(`${unparsedRoot(root)}, so this deploy cannot be judged and does not run`);
     return 1;
   }
-  if (isDeploy) process.env.WORKKIT_DEPLOY ||= npmRun();
+  const isInside = Boolean(process.env.WORKKIT_DEPLOY);
+  if (isDeploy && !isInside) process.env.WORKKIT_DEPLOY = npmRun();
   const run = process.env.WORKKIT_DEPLOY;
-  if (judges && !(await deployBegun(root, run))) return 1;
+  const deny = judges ? await deployDenied(root, run) : null;
+  if (deny !== null) {
+    if (event === 'npx') say(`this call is the repo's deploy, since its \`${name}\` script runs \`${deployCommand(text)}\``);
+    writeErr(`${deny}\n`);
+    return 1;
+  }
   let script;
   const rc = await plain(args, (child) => { script = child; });
-  if (judges && deployEnd(process.env, args[1] ?? '', rc) === 'keep') await settleDeploy(root, run);
+  if (judges && deployEnd(process.env, args[1] ?? '', rc, isInside) === 'keep') await settleDeploy(root, run);
   if (script.signalCode) {
     for (const signal of END_SIGNALS) process.removeAllListeners(signal);
     process.kill(process.pid, script.signalCode);

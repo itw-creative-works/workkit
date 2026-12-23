@@ -14,7 +14,9 @@ const {
 const {
   pathWith, windowsTables, PS_HEADER, samePath, spawn, spawnSync, IS_WINDOWS,
 } = require('../lib/platform');
-const { skipOnWindows, reap } = require('../lib/supervise');
+const {
+  skipOnWindows, reap, STAYS, SPINS,
+} = require('../lib/supervise');
 const { savedEnv, underEnv } = require('../lib/under-env');
 const { startNeverCollects, childOf } = require('../lib/never-collects');
 
@@ -77,8 +79,8 @@ const NODE = [
   "  spawn(process.execPath, [__filename, dir, kid, JSON.stringify(grand)], { detached, stdio: 'ignore' });",
   '}',
   'fs.writeFileSync(path.join(dir, name), String(process.pid));',
-  "if (name.startsWith('busy')) for (;;) {}",
-  'setInterval(() => {}, 1 << 30);',
+  `if (name.startsWith('busy')) ${SPINS} {}`,
+  `else ${STAYS};`,
   '',
 ].join('\n');
 
@@ -361,7 +363,7 @@ describe('tree: endTreeOf on the Windows arm', () => {
 describe('tree: endTreeOf on this machine', () => {
   test('endTreeOf of a live process: it is gone and the end resolves', async (t) => {
     // No start() watchdog: it would end the child at the `SPAWN_TIMEOUT` the `t.waitFor` below waits on.
-    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30);'], { detached: true, stdio: 'ignore' });
+    const child = spawn(process.execPath, ['-e', STAYS], { detached: true, stdio: 'ignore' });
     try {
       assert.ok(alive(child.pid), 'the process is alive before the end');
       await endTreeOf(child.pid);

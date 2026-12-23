@@ -32,7 +32,7 @@ const {
   deployScript, runDeploy, shipRun,
 } = require('./deploy');
 const { editSessionPass } = require('../lib/session-pass');
-const { deployKept, deployStart } = require('../../hooks/mods/owner-pass.js');
+const { deployKept, deployStart, useUp } = require('../../hooks/mods/owner-pass.js');
 const {
   DEFAULT_STAGE, STAGES, UNPARSED, unparsedRoot,
 } = require('../../hooks/mods/stages.js');
@@ -306,8 +306,11 @@ const shipDeploy = async (root, name) => {
   return 1;
 };
 
-/** The deploy script between the deploy hooks; a repo with none deploys nothing and fires neither. */
-const deployStage = (ctx) => {
+/**
+ * The deploy script between the deploy hooks; a repo with none deploys nothing and fires neither, a held deploy grant used
+ * up (useUp), since his word for a deploy has nothing left to run there.
+ */
+const deployStage = async (ctx) => {
   const { root, progress } = ctx;
   const version = treeVersion(root);
   const key = version ?? headSha(root);
@@ -318,6 +321,8 @@ const deployStage = (ctx) => {
     return 1;
   }
   if (name === null) {
+    const kept = await editSessionPass('ship', root, (held) => useUp(held, 'deploy'));
+    if (kept !== null) say(`the deploy's grant could not be used up: ${kept}`);
     say('no deploy or release script, so nothing was deployed');
     return 0;
   }

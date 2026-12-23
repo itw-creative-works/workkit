@@ -15,5 +15,10 @@
   },
   "devDependencies": {
     "@omega.js/manager": "0.54.1"
+  },
+  "overrides": {
+    "@omega.js/web": {
+      "wonderful-fetch": "2.0.6"
+    }
   }
 }

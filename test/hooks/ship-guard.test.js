@@ -267,14 +267,17 @@ describe('ship-guard: the repo\'s deploy script in a refusal while deploy is hel
     assert.strictEqual(lines.at(-1), OPENS('push'), 'the refusal ends with opensLine(\'push\')');
   });
 
-  test('case 5: the deploy\'s own command is named where the root package.json has a deploy script; a repo with none, where no deploy can run, is told of no deploy', async () => {
-    for (const [pkg, command] of [[{ scripts: { release: 'x' } }, '`npm run release`'], [{ scripts: { build: 'x' } }, null], [null, null]]) {
+  test('cases 5 and 31: the repo\'s own deploy script is the one command named, never workkit ship deploy, which the same guard would refuse at that push; a repo with none, where no deploy can run, is told of no deploy', async () => {
+    const table = [
+      [{ scripts: { deploy: 'x', release: 'y' } }, '`npm run deploy`'], [{ scripts: { release: 'x' } }, '`npm run release`'], [{ scripts: { build: 'x' } }, null], [null, null],
+    ];
+    for (const [pkg, command] of table) {
       const { facts, root } = chainFacts('ship', 'deploy');
       if (pkg !== null) fs.writeFileSync(`${root}/package.json`, JSON.stringify(pkg));
       const lines = denied(await mods('ship-guard').shipGuardOf(facts, { kind: 'push', root }), `a push by hand over deploy, ${JSON.stringify(pkg)}`).split('\n');
       const told = lines.filter((line) => line.startsWith('He did ask for the deploy'));
-      if (command) assert.ok(told.length === 1 && told[0].includes(command), `${JSON.stringify(pkg)}: the deploy's command, got: ${lines.join('\n')}`);
-      else assert.deepStrictEqual([told, lines.filter((line) => line.includes('npm run'))], [[], []], `${JSON.stringify(pkg)}: no deploy line, got: ${lines.join('\n')}`);
+      const named = lines.join('\n').match(/`(?:npm run|workkit ship)[^`]*`/g) ?? [];
+      assert.deepStrictEqual([told.length, named], command ? [1, [command]] : [0, []], `${JSON.stringify(pkg)}: the commands named, got: ${lines.join('\n')}`);
       assert.strictEqual(lines.at(-1), OPENS('push'), `${JSON.stringify(pkg)}: the refusal ends with opensLine('push')`);
     }
   });

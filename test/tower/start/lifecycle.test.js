@@ -12,6 +12,7 @@ const {
 } = require('../../lib/harness');
 const { RUN_JS, stubToolJs, pathWith } = require('../../lib/platform');
 const { recordArgvJs, readArgv } = require('../../lib/argv-log');
+const { STAYS } = require('../../lib/supervise');
 const {
   cleanup, alive, pidIn, pidOnSight, start, standIn, nodeCmd, half, HOLD, nodeHalf, STARTING,
   skipOnWindowsTerm,
@@ -192,7 +193,7 @@ describe('tower/start: one command, both processes', () => {
     // A stand-in for a leftover server: a child of this test listening on an
     // ephemeral port, handed to the wrapper as the tower's port.
     const listener = standIn(
-      "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>console.log(s.address().port));");
+      `const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>console.log(s.address().port));${STAYS};`);
     t.after(() => listener.end('SIGKILL'));
     await t.waitFor(() => assert.ok(listener.stdout().trim().length > 0, 'the stand-in took a port'), { timeout: SPAWN_TIMEOUT });
     const port = listener.stdout();
@@ -213,7 +214,7 @@ describe('tower/start: one command, both processes', () => {
     // A TERM-resistant listener must not ride out the 5s deadline and leave the
     // fresh server dying EADDRINUSE with nothing explaining why.
     const listener = standIn(
-      "process.on('SIGTERM',()=>{});const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>console.log(s.address().port));");
+      `process.on('SIGTERM',()=>{});const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>console.log(s.address().port));${STAYS};`);
     t.after(() => listener.end('SIGKILL'));
     await t.waitFor(() => assert.ok(listener.stdout().trim().length > 0, 'the stubborn stand-in took a port'), { timeout: SPAWN_TIMEOUT });
     const port = listener.stdout();

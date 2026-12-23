@@ -3,7 +3,7 @@
 // fake gh answers the whole ship (ship-gh-answers.js), a fake npm notes each publish, and hooks,
 // the root test, scripts and gh each append to one order file, read back for what ran and when.
 // Consumers: the ship program's suites; ship-hooks, ci-scripts and publish-plan its `enabledWith`;
-// ci-watch, release, publish-plan, ship-close and ship its `shipCall`, a library export called in a node of its own.
+// ci-watch, release, publish-plan, git-vars, ship-close and ship its `shipCall`, a library export called in a node of its own.
 
 const fs = require('fs');
 const path = require('path');

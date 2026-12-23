@@ -16,6 +16,7 @@ const { recordArgvJs, readArgv } = require('./lib/argv-log');
 const {
   RUNNER, SUITE, MEET, meetCase, stamped, mkWorld,
 } = require('./lib/runner-world');
+const { STAYS } = require('./lib/supervise');
 
 // The root package.json declaring `workspaces`, none when undefined.
 const ROOT = (workspaces) => ({
@@ -71,7 +72,7 @@ look();
 const holding = (name, pidFile) => pkg(name, {
   cases: [`test('holds the package', () => new Promise(() => {
   require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
-  setInterval(() => {}, 1000);
+  ${STAYS};
 }));`],
 });
 

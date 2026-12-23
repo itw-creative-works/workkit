@@ -18,6 +18,7 @@ const { autoEnableOn, parseJson, repoSettingsFile } = require('../../hooks/mods/
 const { gitIn, gitLine, githubRepo, hasOrigin, repoRoot } = require('../lib/git');
 const { isDir, isFile } = require('../lib/lock');
 const { machineHome } = require('../lib/machine-home');
+const { nativePath } = require('../lib/platform');
 const { entriesIn, namesIn, present, readOrNull } = require('../lib/read');
 const { ghMayFindRepo } = require('../lib/repo');
 const { runLive } = require('../lib/run-lock');
@@ -247,7 +248,7 @@ const initFolder = (folder, userDir = machineDir()) => {
   if (path.basename(at).startsWith('.') || isOffLimits(at, userDir) || isDiskRoot(at) || isShelf(at)) return false;
   if (saysNo(at) || isVersioned(at) || holdsRepo(at, userDir)) return false;
   const made = gitIn(at, ['init', '-q'], { encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'] });
-  if (made.status !== 0) throw new Error(`git init in ${at} failed: ${made.error?.message ?? made.stderr.trim()}`);
+  if (made.status !== 0) throw new Error(`git init in ${nativePath(at)} failed: ${made.error?.message ?? made.stderr.trim()}`);
   return true;
 };
 

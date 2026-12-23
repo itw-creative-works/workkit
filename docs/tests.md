@@ -115,6 +115,8 @@
 - A suite or a case that cannot run here states a `skip` value, its reason, and the run lists every skip after the totals.
   - A whole file skips through its outer `describe`'s `skip` option: `describe('supervise', { skip: skipOnWindows() }, () => { ... })`, the kit's helper in `test/lib/supervise.js`. A suite that needs a tool states `needs` there (its bullets below).
     - `test/lib/supervise.js` also holds the detached-run suites' shared fakes and worlds: `actsAfter`, `writesAfter`, `rootHolding`, `rootWith`, `handLock`, `claimNaming`, `tagOf`, `deadPid`, `holding`, `attachArgv`, `underEndWait`, `ridesSignals`, `nodeBody`, `launchBody`.
+    - A fake command that would never end by itself (a wait, a busy loop, a poll for a case's file, a stand-in server) is built on that file's `STAYS` or `SPINS`, which end it after ten minutes (`FAKE_LIFE_MS`, five times `CASE_TIMEOUT`).
+      - A run ended from outside runs no cleanup, so without the bound its commands run on for good, a busy loop at full processor use.
     - A run's paths as a case names them: `runPathsUnder` in `test/lib/run-paths.js`, and `repoMarkerPath` beside the record paths in `test/lib/suite-record.js`.
     - A chat holding a work folder, planted on disk as `workkit work new` leaves it (the folder's session.md and the chat's work marker): `holdWork(root, session, machine, work)` in `test/lib/held-work.js`; `mkShipWorld` plants `harness` for its session unless `held: false`.
     - The session's ship pass as a real-git or ship-command case plants and reads it in `test/lib/ship-pass.js`:

@@ -89,7 +89,7 @@ disallowed-tools: AskUserQuestion
   - Bad: "**2.1 Commit the harness half and leave the newsletter?**". It says more than the order, so the kit leaves it to a model at the stop, which may read it another way. A model that gives no answer records nothing of it: the human's yes opens nothing, the act is refused, and you ask again in the plain shape.
   - Which wordings are an ask and which are none: the table in the plugin's `docs/hooks.md` § `safety:owner-pass`.
   - Ask it in the final reply, ending in `?`, its choices under it: the kit records the ask from there, with no command to run, and the human's yes opens it.
-  - Each choice asks for one act, or for acts joined by "and" ("b. Commit and push"). A yes grants only what its choice asks for.
+  - Each choice asks for one act, or for acts joined by "and" ("b. Commit and push"). A yes grants only what its choice asks for, and one to a ship or a deploy is the whole process: every step still left, the deploy included.
   - A grant starts nothing: run the command after the yes, and every gate of it still judges it.
   - An ask waits until it is answered. A plain yes answers the newest reply that asked something, so put a waiting ask again whenever you ask about something else.
   - A plain yes never passes a QA item, which takes its number or a word that says it passed. `agent:ok` is never asked for: no yes grants it.

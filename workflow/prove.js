@@ -7,7 +7,9 @@
 
 const path = require('path');
 const { spawn, onPath } = require('./lib/run');
-const { repoRoot, headSha, gitIn } = require('./lib/git');
+const {
+  repoRoot, headSha, gitIn, dropRepoVars,
+} = require('./lib/git');
 const { run } = require('./lib/runs');
 const { bodyEnd } = require('./lib/body');
 const { exitOf, startFailed } = require('./lib/detach');
@@ -82,6 +84,8 @@ const body = async (root) => {
   // One scratch copy of the index, the real one never written: the copy's whole
   // tree first, then the record's id, the same copy less .workkit/.
   const index = copyIndex(root, state.tmp);
+  // GIT_INDEX_FILE is read by now: past here every git call, the suite's too, is for the folder it runs in.
+  dropRepoVars();
   if (index === null) fail(`could not copy the index of ${root} into ${state.tmp}`);
   const staged = git(root, ['write-tree'], { env: { ...process.env, GIT_INDEX_FILE: index }, quiet: true });
   if (staged.status !== 0 || !staged.stdout.trim()) {
