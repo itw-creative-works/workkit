@@ -10,7 +10,7 @@ const {
   describe, test, mkTmp,
 } = require('../lib/harness');
 const {
-  SYSTEM_PATH, NODE_DIR, NO_RC, shellPath, homeEnv, joinPath, samePath, spawnBash, stubToolJs,
+  SYSTEM_PATH, NODE_DIR, NO_RC, shellPath, homeEnv, joinPath, samePath, spawnBash, stubToolJs, jsPath, RUN_JS,
 } = require('../lib/platform');
 const {
   indentOf, isComment, isContent, childrenOf, runLines,
@@ -73,7 +73,7 @@ describe('pages.yml: when it runs and what it may touch', () => {
 });
 
 describe('pages.yml: the build steps', () => {
-  test('each of its three run: lines reaches the stand-in with the arguments the build gives it', () => {
+  test('each of its three run: lines reaches the stand-in with the arguments the build gives it, the install through sfw', () => {
     // A scratch checkout: the engine copied as the publish suites copy it, and a
     // project at tower/app whose omega stub records its calls, as npm's does.
     const root = mkTmp('workkit-pages-');
@@ -94,6 +94,9 @@ describe('pages.yml: the build steps', () => {
     for (const dir of [bin, appBin]) fs.mkdirSync(dir, { recursive: true });
     stubToolJs(bin, 'npm', [...record('npm'),
       "if (argv[0] === '--prefix') fs.mkdirSync(path.resolve(argv[1], 'dist'), { recursive: true });"].join('\n'));
+    // Socket Firewall, as its action puts it on a runner's PATH: it starts the command it is handed.
+    stubToolJs(bin, 'sfw', [...record('sfw'),
+      `process.exitCode = require(${jsPath(RUN_JS)}).spawnSync(argv[0], argv.slice(1), { stdio: 'inherit' }).status;`].join('\n'));
     stubToolJs(appBin, 'omega', [...record('omega'),
       "fs.mkdirSync(path.join(process.cwd(), '.omega', 'assets', 'logo'), { recursive: true });"].join('\n'));
     // pages.yml runs on Linux, where `/workkit/` reaches node as written; Git Bash
@@ -112,9 +115,10 @@ describe('pages.yml: the build steps', () => {
     }
 
     const calls = readArgv(log);
-    assert.strictEqual(calls.length, 3, `three calls: ${fmtCalls(calls)}`);
-    const [install, mint, built] = calls;
+    assert.strictEqual(calls.length, 4, `sfw, then three calls: ${fmtCalls(calls)}`);
+    const [firewall, install, mint, built] = calls;
     const toolAndArgs = ([who, , , ...args]) => [who, ...args];
+    assert.deepStrictEqual(toolAndArgs(firewall), ['sfw', 'node', 'workflow/publish/build.js', 'install', 'tower/app'], 'Socket Firewall starts the install');
     assert.deepStrictEqual(toolAndArgs(install), ['npm', 'install'], 'the install is npm install');
     assert.deepStrictEqual(toolAndArgs(mint), ['omega', 'manage', '--service=assets'], 'the mint is the project\'s omega');
     assert.ok([install, mint].every(([, cwd]) => samePath(cwd, app, process.platform)), `both run in tower/app: ${fmtCalls(calls)}`);

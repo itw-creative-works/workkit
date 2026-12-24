@@ -7,6 +7,9 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Changed
+- [#691](../../issues/691) - Every npm install before your repo's tests in CI now goes through Socket Firewall, which blocks known bad packages. That covers your `beforeInstall` and `afterInstall` commands; a server one leaves running must drop Socket's proxy (`docs/project-state.md`). The morning brief does the same.
+
 ### Fixed
 - [#682](../../issues/682) - Your yes opens what Claude asked, in any words. "ship" runs every step your repo has, the deploy included; "ship, no deploy" and `agent:ok` never deploy. Every deploy workkit recognizes needs your word, even under `WORKKIT_HOOKS_OFF=1`. A commit or push that did not land retries until your next message.
 - [#684](../../issues/684) - A numbered question and the closing question that repeats it are one ask, so "15.1 yes" opens it. Each yes or no counts for its own item, as the model reads it, and that model is now Sonnet. No message is dropped because the model was slow.

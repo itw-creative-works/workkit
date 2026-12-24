@@ -62,8 +62,15 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: lts/*
+      # Puts sfw, Socket Firewall, on PATH: it runs one command and blocks the known bad
+      # packages its installs ask for. With no job summary, each step's own log names them.
+      - name: Socket Firewall
+        uses: SocketDev/action@v1.3.2
+        with:
+          mode: firewall-free
+          job-summary: none
       - name: Install the Claude CLI
-        run: npm install -g @anthropic-ai/claude-code
+        run: sfw npm install -g @anthropic-ai/claude-code
       - name: Compose and publish the brief
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
