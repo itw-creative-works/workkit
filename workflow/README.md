@@ -323,12 +323,19 @@
     - `scope`, on `ubuntu-latest`: the kit's Node (`ci-env.js`), the scope (`release-push.js`, output `run`), the runners (`ci-os.js`, output `os`).
     - `suite`, one leg per runner (`matrix.os` from `os`, `fail-fast: false`, 60 minutes, bash):
       - git's `core.autocrlf false` and identity before the checkout, the kit's Node, the long-form temp folder on Windows (`ci-env.js temp`);
-      - the Node version (`ci-node-version.js`), the repo's `beforeInstall` hooks (`ci-hooks.js beforeInstall`, through `runHooks` in `lib/hooks.js`: the merged settings, only an enabled repo, the context variables, `hooks:` lines, each command folded under `::group::`), the install (`ci-install.js`), its `afterInstall` hooks, the suite (`ci-test.js`, under `xvfb-run -a` on Linux).
+      - the Node version (`ci-node-version.js`), then Socket Firewall (below);
+      - the repo's `beforeInstall` hooks (`ci-hooks.js beforeInstall`, through `runHooks` in `lib/hooks.js`: the merged settings, only an enabled repo, the context variables, `hooks:` lines, each command folded under `::group::`), the install (`ci-install.js`), its `afterInstall` hooks, the suite (`ci-test.js`, under `xvfb-run -a` on Linux).
     - A `run:` block in the kit's workflows, its actions and the templates holds program starts only, one per line: no `if`, loop, `$(...)`, pipe, `>>`, `||` or `&&`. `test/scripts/ci-workflow.test.js` holds the rule.
     - Every kit script runs on the kit's own Node, never the repo's, which may be older: right after the kit's step, `actions/setup-node` sets up `lts/*`, and a `Kit Node` step keeps its path in `WORKKIT_NODE`.
       - That step is `node <kit>/.github/scripts/ci-env.js node`, which appends `WORKKIT_NODE=<the Node that ran it>` to the file `GITHUB_ENV` names.
-      - Each later script's step is `"$WORKKIT_NODE" "<kit>/.github/scripts/<name>.js"`. The `scope` and `suite` jobs each have the two steps.
+      - Each later script's step is `"$WORKKIT_NODE" "<kit>/.github/scripts/<name>.js"`, the install's and the two hook steps' with `sfw` in front (below). The `scope` and `suite` jobs each have the two steps.
       - The repo's Node is set up after the `Scope` step, at the version `ci-node-version.js` names; the install, the hook commands and the suite run on it, through PATH. A `workkit` command started inside them runs on PATH's `node`, the repo's, and stops on its floor line where that Node is below the kit's floor (§ The one command).
+    - Every npm install in the kit's workflows goes through Socket Firewall. One step puts its program, `sfw`, on PATH: `Socket Firewall` (`uses: SocketDev/action@v<x.y.z>`, `mode: firewall-free`).
+      - `job-summary: none`: with a summary, `sfw` writes what it blocked to one report file, which the job's next `sfw` overwrites. Without one, each step's log names it.
+      - It stands after the job's Node and before its first install, in `ci.yml`'s `suite` job, `pages.yml` and `workkit-brief.yml`, all at one release (`test/scripts/ci-workflow.test.js`).
+      - `sfw <command>` runs that one command, checks what every npm it starts installs, and exits with its code. Nothing it sets outlives the command.
+      - The install and both hook steps start through it whole, `sfw "$WORKKIT_NODE" "<kit>/.github/scripts/<name>.js"`, so an `npm install` in a repo's own command is checked with no change to the command.
+        - The command's other downloads, `git` and `curl` among them, pass through its proxy too.
     - A script hands a step's value to GitHub itself, never through the shell: `appendTo` in `lib/step-value.js` appends its lines to the file a variable names, and a variable naming no file is one `<script>: <name> names no file` line and 1.
       - `GITHUB_ENV`: `ci-env.js node`, and `ci-env.js temp`, the `TEMP=` and `TMPDIR=` lines of the runner's long-form temp folder (`RUNNER_TEMP`), which the `suite` job runs on Windows. Any other word is one usage line and 1.
       - `GITHUB_OUTPUT`: `release-push.js` (`run=true` or `run=false`), `ci-os.js` (`os=<JSON array>`) and `ci-node-version.js` (`version=<answer>`).

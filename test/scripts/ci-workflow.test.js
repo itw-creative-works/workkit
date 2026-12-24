@@ -428,6 +428,49 @@ describe('ci.yml: the kit\'s scripts on the kit\'s Node, the repo on its own', (
   });
 });
 
+// The words of a step's one line, unquoted.
+const wordsOf = (step) => step.run.split(/\s+/).map(unquote);
+// The step that puts sfw, Socket Firewall, on PATH.
+const isFirewall = (step) => (step.uses || '').startsWith('SocketDev/action@');
+// The lines of a step that can install npm packages: npm's own install or ci, the kit's two
+// installers, and the hook steps, whose commands are the repo's.
+const installLines = (step) => (step.run || '').split('\n').map((line) => line.trim())
+  .filter((line) => /\bnpm (?:.* )?(?:install|i|add|ci)\b|\/ci-install\.js\b|\/ci-hooks\.js\b|\/build\.js install\b/.test(line));
+
+describe('the kit\'s workflows: every npm install goes through Socket Firewall', () => {
+  test('in every kit workflow and template, a job that installs with npm has one Socket Firewall step after its Node and before its first install, all at one release, and starts each install with sfw', () => {
+    const seen = [];
+    const pins = new Set();
+    for (const { file } of workflowFiles().filter((w) => !w.file.startsWith(KIT_ACTIONS))) {
+      for (const { job, steps } of stepJobs(file)) {
+        const first = steps.findIndex((step) => installLines(step).length > 0);
+        if (first === -1) continue;
+        const where = `${path.basename(file)} jobs.${job}`;
+        seen.push(where);
+        const at = steps.flatMap((step, i) => (isFirewall(step) ? [i] : []));
+        assert.strictEqual(at.length, 1, `${where}: one Socket Firewall step, got: ${JSON.stringify(steps.map((step) => step.name || step.uses))}`);
+        // The job's last setup-node is the Node its installs run on.
+        const node = steps.findLastIndex(isSetupNode);
+        assert.ok(node >= 0 && node < at[0] && at[0] < first, `${where}: the setup-node ${node}, Socket Firewall ${at[0]}, the first install ${first}`);
+        assert.strictEqual(steps[at[0]].if, null, `${where}: the step's if, since every runner installs`);
+        assert.match(fs.readFileSync(file, 'utf8'), /mode: firewall-free\n +job-summary: none\n/, `${where}: no job summary, so a step's own log names what it blocked`);
+        pins.add(steps[at[0]].uses);
+        for (const line of steps.flatMap(installLines)) assert.ok(line.startsWith('sfw '), `${where}: an install past Socket Firewall: ${line}`);
+      }
+    }
+    for (const where of ['ci.yml jobs.suite', 'pages.yml jobs.build', 'workkit-brief.yml jobs.brief']) {
+      assert.ok(seen.includes(where), `${where} installs with npm, got: ${JSON.stringify(seen)}`);
+    }
+    assert.strictEqual(pins.size, 1, `one release for all, got: ${[...pins].join(', ')}`);
+    assert.match([...pins][0], /@v\d+\.\d+\.\d+$/, 'pinned to a release tag, never a branch');
+  });
+
+  test('ci.yml\'s Test step starts ci-test.js without sfw, so the repo\'s suite runs as on a developer\'s machine', () => {
+    const step = ciSteps('suite').find((s) => s.name === 'Test');
+    assert.deepStrictEqual(wordsOf(step), ['$WORKKIT_NODE', '$RUNNER_TEMP/workkit-kit/.github/scripts/ci-test.js']);
+  });
+});
+
 describe('the kit\'s workflows: main\'s kit in every other repo, the commit under test in the kit\'s own', () => {
   // `$/` resolves to the repo of the running workflow at its running commit: the kit at
   // main for a caller, the commit under test in the kit's own repo.
@@ -472,7 +515,7 @@ describe('the kit\'s workflows: main\'s kit in every other repo, the commit unde
     const steps = parseSteps(block(runs, 'steps', childIndent(runs)));
     assert.strictEqual(steps.length, 1, `one step, got: ${JSON.stringify(steps)}`);
     assert.strictEqual(steps[0].shell, 'bash', 'its shell');
-    const words = steps[0].run.split(/\s+/).map(unquote);
+    const words = wordsOf(steps[0]);
     assert.strictEqual(words.length, 2, `one program start, got: ${steps[0].run}`);
     assert.strictEqual(words[0], 'node', 'started on node');
     assert.ok(words[1].startsWith('$GITHUB_ACTION_PATH/'), `a path from the action's folder, got: ${words[1]}`);

@@ -16,6 +16,11 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#687](../../issues/687) - The public dashboard builds again. A new release of the `wonderful-fetch` library broke the build, so the page pins the version before it until its framework's fix is out.
 - [#688](../../issues/688) - Your "deploy" now covers every step still left, as "ship" does, and Claude is told the one command, `workkit ship deploy`. An `npx` call of the command your deploy script runs is that same deploy: it needs your word before it starts, then runs to its end.
 
+## [0.127.0] - 2026-12-24
+
+### Changed
+- [#691](../../issues/691) [`4e7ce152`](../../commit/4e7ce152) Thanks [@ianwieds]! - Every npm install before your repo's tests in CI now goes through Socket Firewall, which blocks known bad packages. That covers your `beforeInstall` and `afterInstall` commands; a server one leaves running must drop Socket's proxy (`docs/project-state.md`). The morning brief does the same.
+
 ## [0.126.0] - 2026-12-23
 
 ### Added

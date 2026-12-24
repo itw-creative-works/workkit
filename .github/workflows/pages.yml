@@ -30,8 +30,15 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version-file: tower/app/targets/web/.nvmrc
+      # Puts sfw, Socket Firewall, on PATH: it runs one command and blocks the known bad
+      # packages its installs ask for. With no job summary, each step's own log names them.
+      - name: Socket Firewall
+        uses: SocketDev/action@v1.3.2
+        with:
+          mode: firewall-free
+          job-summary: none
       - name: Install
-        run: node workflow/publish/build.js install tower/app
+        run: sfw node workflow/publish/build.js install tower/app
       - name: Mint
         run: node workflow/publish/build.js mint tower/app
       - name: Build

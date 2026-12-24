@@ -350,7 +350,7 @@ node jobs/install.js
 
 ## The brief runs in the cloud
 
-- `workkit-brief.yml` (`name: workkit brief`) runs `node brief/jobs/morning.js` on `ubuntu-latest`: checkout, Node LTS, `npm install -g @anthropic-ai/claude-code`, run.
+- `workkit-brief.yml` (`name: workkit brief`) runs `node brief/jobs/morning.js` on `ubuntu-latest`: checkout, Node LTS, Socket Firewall, `sfw npm install -g @anthropic-ai/claude-code`, run.
   - It is the same program this machine runs; what differs is what the environment can do.
 - **It runs on the HOME repo, not on this one**:
   - the plugin is distributed to everyone who installs the kit;

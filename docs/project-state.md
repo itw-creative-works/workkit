@@ -1208,6 +1208,12 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
     - A `ci.windows` that is not `true`, `false` or absent fails the scope job with one line naming it, so the required check fails rather than quietly dropping the Windows leg.
   - Otherwise its `suite` job runs one leg per runner, each in bash, with git's line endings left as committed. Each sets up Node from the repo's root `.nvmrc`, else its root `.node-version`, else `lts/*`.
     - It reads the file as nvm reads it: blank and comment lines skipped, `v22/*` and `v22` as `22`.
+  - Every npm install before the tests goes through Socket Firewall, which blocks known bad packages: the dependency install, and one a `beforeInstall` or `afterInstall` command starts (`workflow/README.md`, the `Socket Firewall` step).
+    - A blocked package fails the install, and the step's log names the package and why.
+    - An install under `sudo` goes past it, since `sudo` drops the variables it works through.
+    - Its proxy and certificate files end with each hook step. So a hook command starts a server that must stay up for the tests with `env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u SSL_CERT_FILE -u GIT_SSL_CAINFO -u NODE_EXTRA_CA_CERTS <command>`.
+      - Those are the ones Node, `curl` and `git` read. A server that calls pip, yarn or cargo drops Socket's `PIP_CERT`, `YARN_*` and `CARGO_*` too.
+    - The repo's tests run without it.
   - It runs the repo's `beforeInstall` hooks before the dependency install.
     - So a tool or a `$GITHUB_ENV` value the install needs is in place.
   - It installs the dependencies, then runs the repo's `afterInstall` hooks.
