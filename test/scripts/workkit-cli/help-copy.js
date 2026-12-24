@@ -148,8 +148,9 @@ ${HELP_PROVE}  supervise -- <command> [args...]
   issue transfer <owner/name> <N> <owner/name>
                        move an issue between two such repos; into a repo other
                        than the session's own only on the owner's word
-${Object.values(HELP_SHIP).join('')}  review covers        whether the full-panel review marker covers the
-                       working diff: exit 0 covered, 1 stale
+${Object.values(HELP_SHIP).join('')}  review covers        the review the working diff still needs: none for docs
+                       only, light when the full-panel review marker covers
+                       it, both exit 0; full when stale, exit 1
   review mark [full]   record that the review ran on this repo; full records
                        the full panel too
   triage mark          record that a triage drain is under way, so the capture

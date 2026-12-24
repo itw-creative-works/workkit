@@ -21,7 +21,7 @@ const NODE_MODULES = 'node_modules/ is installed output.';
 const VENDORED = 'generated/vendored directory.';
 const MARKED = '.gitattributes marks it linguist-generated.';
 const IGNORED = 'the file is gitignored: generated/runtime files are not hand-edited (designed exceptions: _attic/, .workkit/, .env*).';
-const READ = ['git', '-c', 'core.quotePath=false', 'check-attr', '-z', '--stdin', 'linguist-generated', 'linguist-vendored'];
+const READ = ['git', '-c', 'core.quotePath=false', 'check-attr', '-z', '--stdin', 'linguist-generated', 'linguist-vendored', 'linguist-documentation'];
 
 /**
  * The verdict for `file`, judged from `root` (whole when outside it), the check answering `answer` and check-ignore
@@ -73,14 +73,16 @@ describe('vendor-guard: the generated check\'s answer', () => {
 });
 
 /**
- * A real repo `proj` with a src/ folder, checked out under `parent`, and vendorGuardGuard over the real machine:
- * `guard(rel)` is the deny for a Write of the repo's `rel`, null for none, and `typed(rel)` that path as typed.
+ * A real repo `proj` with a src/ folder and `attributes` as its .gitattributes, checked out under `parent`, and
+ * vendorGuardGuard over the real machine: `guard(rel)` is the deny for an Edit or Write of the repo's `rel`, null
+ * for none, and `typed(rel)` that path as typed.
  */
-const repoUnder = (parent) => {
+const repoUnder = (parent, attributes = '') => {
   const at = mkTmp('wk-vendor-guard-');
   const repo = path.join(at, parent, 'proj');
   const env = homeEnv(path.join(at, 'home'), { PATH: process.env.PATH });
   fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.gitattributes'), attributes);
   fs.mkdirSync(path.join(at, 'home'));
   const res = spawnSync('git', ['init', '-q'], { cwd: repo, encoding: 'utf8', env });
   assert.strictEqual(res.status, 0, `git init, stderr: ${res.stderr}`);
@@ -99,6 +101,14 @@ describe('vendor-guard: the path judged from the repo root, never the folders ab
     const { typed, guard } = repoUnder('_attic');
     assert.strictEqual(await guard('node_modules/x.js'), BLOCK(typed('node_modules/x.js'), NODE_MODULES), 'the _attic/ above the repo exempts nothing');
     assert.strictEqual(await guard('_attic/x.js'), null, 'the repo\'s own _attic/');
+  });
+});
+
+describe('vendor-guard: the marks of a real repo', () => {
+  test('an Edit of a file marked linguist-documentation alone passes; of one marked linguist-generated too is denied', async () => {
+    const { typed, guard } = repoUnder('work', '_posts/** linguist-documentation\ngen/** linguist-generated linguist-documentation\n');
+    assert.strictEqual(await guard('_posts/a.md'), null, 'docs are edited by hand');
+    assert.strictEqual(await guard('gen/a.md'), BLOCK(typed('gen/a.md'), MARKED), 'the generated mark still counts');
   });
 });
 

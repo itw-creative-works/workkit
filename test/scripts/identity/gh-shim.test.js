@@ -11,7 +11,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, start, run, SPAWN_TIMEOUT,
+  describe, test, mkTmp, start, run, SPAWN_TIMEOUT, suiteTimeout,
 } = require('../../lib/harness');
 const {
   BASH, NO_RC, NODE_DIR, skipWithoutFileLink, skipWithoutCaughtSignal, skipWithoutModes, shellPath, gitPath, jsPath, which, spawnBash,
@@ -37,6 +37,9 @@ const { NOT_FOUND } = require('../../lib/issues-read-answers');
 const { said } = require('../../lib/mods-inputs');
 const { STAYS } = require('../../lib/supervise');
 const { writePasses } = require('../../../workflow/identity/pass-write.js');
+
+// Every case starts the real shim over a kit copy: about 6 minutes, past the runner's 10 on a busy Mac.
+suiteTimeout(1_200_000);
 
 // The client's cache, one token per repo, so a token names the repo it was read for.
 const CACHED = {

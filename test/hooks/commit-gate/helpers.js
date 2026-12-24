@@ -4,8 +4,8 @@
 // hooks/mods/commit-gate.js read off it, and the block and notice texts as the
 // gate words them, each whole but the new-files block's opening sentence. The
 // stubbed reads answer from the same repo: `show`, `stat`, `run` (git, npm's script-shell),
-// `issueViews`; `lint` and git's `check-attr` run for real over a scratch copy of
-// the repo, `jobRewrite` the gate's own start of the real changelog job's rewrite.
+// `issueViews`; `lint` runs for real over a scratch copy of the repo and git's `check-attr` over its
+// .gitattributes files, `jobRewrite` the gate's own start of the real changelog job's rewrite.
 
 const path = require('path');
 const fs = require('fs');
@@ -13,8 +13,8 @@ const os = require('os');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
-const { mkTmp, SPAWN_TIMEOUT } = require('../../lib/harness');
-const { stubToolJs, joinPath } = require('../../lib/platform');
+const { mkTmp, seeded, SPAWN_TIMEOUT } = require('../../lib/harness');
+const { stubToolJs, joinPath, homeEnv } = require('../../lib/platform');
 const { mods, textOf, runResult } = require('../../lib/mods-inputs');
 const { mkRepo: mkGitRepo, FIXTURE_ORIGIN, OPT_IN_SHAPES } = require('../../lib/git-repo');
 const { TEMPLATE } = require('../../lib/checks-template');
@@ -216,13 +216,12 @@ function git(r, args, dir, init) {
   }
   if (sub === 'log') return runResult({ stdout: `${r.headTime}\n` });
   if (sub === 'hash-object') return hashed(r, more, init);
-  // check-attr: real git's answer over a scratch copy of the repo, its .gitattributes as the repo holds them,
-  // with the call's -c settings and stdin.
+  // check-attr: real git's answer over the repo's .gitattributes files, with the call's -c settings and stdin.
   if (sub === 'check-attr') {
-    const scratch = materialize(r);
-    const res = spawnSync('git', [...settings, ...rest], {
-      cwd: dir === ROOT ? scratch.repo : path.join(scratch.repo, relOf(dir)), env: scratch.env, input: init.stdin, encoding: 'utf8',
-    });
+    const scratch = attributesRepo(r);
+    const cwd = dir === ROOT ? scratch.repo : path.join(scratch.repo, relOf(dir));
+    fs.mkdirSync(cwd, { recursive: true });
+    const res = spawnSync('git', [...settings, ...rest], { cwd, env: scratch.env, input: init.stdin, encoding: 'utf8' });
     return runResult({ exitCode: res.status, stdout: res.stdout || '', stderr: res.stderr || '' });
   }
   return runResult({ exitCode: 1 });
@@ -332,21 +331,48 @@ function runStub(r, cwd) {
   };
 }
 
-// A scratch git repo holding the same three states, where the real linter and check-attr run:
-// mkGitRepo's world, its `repo` and the `env` of its scratch home.
+// `r`'s files that `keep` takes, laid into the git repo at `repo`: the index's, staged by `addAll`, then the working tree's.
+const layOut = (r, repo, addAll, keep = () => true) => {
+  const every = [...new Set([...Object.keys(r.head), ...Object.keys(r.index), ...Object.keys(r.work)])].filter(keep);
+  const settle = (files) => {
+    for (const p of every) {
+      const file = path.join(repo, p);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      if (p in files) fs.writeFileSync(file, files[p]);
+      else fs.rmSync(file, { force: true });
+    }
+  };
+  settle(r.index);
+  if (every.length > 0) addAll();
+  settle(r.work);
+};
+
+// A scratch git repo holding the same three states, where the real linter runs: mkGitRepo's world.
 const materialize = (r) => {
   // An empty HEAD cannot be committed, so it takes the opt-in file the linter never reads.
   const world = mkGitRepo('cg-lint-', r.head, undefined, { optIn: Object.keys(r.head).length === 0 });
-  const { repo, git: runGit, write: writeFile } = world;
-  const every = [...new Set([...Object.keys(r.head), ...Object.keys(r.index), ...Object.keys(r.work)])];
-  const settle = (files) => {
-    for (const p of every) if (!(p in files)) fs.rmSync(path.join(repo, p), { force: true });
-    for (const [p, text] of Object.entries(files)) writeFile(p, text);
-  };
-  settle(r.index);
-  runGit('add', '-A');
-  settle(r.work);
+  layOut(r, world.repo, () => world.git('add', '-A'));
   return world;
+};
+
+const gitIn = (dir, ...args) => {
+  const res = spawnSync('git', args, { cwd: path.join(dir, 'repo'), env: homeEnv(path.join(dir, 'home'), { PATH: process.env.PATH }), encoding: 'utf8' });
+  assert.strictEqual(res.status, 0, `git ${args.join(' ')}, stderr: ${res.stderr}`);
+};
+
+// An empty git repo beside its scratch home.
+const emptyRepo = seeded((dir) => {
+  for (const name of ['repo', 'home']) fs.mkdirSync(path.join(dir, name));
+  gitIn(dir, 'init', '-q');
+});
+
+// A copy of it holding `r`'s .gitattributes files alone, all a check-attr reads: every judged commit makes one.
+const attributesRepo = (r) => {
+  const dir = mkTmp('cg-attributes-');
+  emptyRepo(dir);
+  const repo = path.join(dir, 'repo');
+  layOut(r, repo, () => gitIn(dir, 'add', '-A'), (p) => path.posix.basename(p) === '.gitattributes');
+  return { repo, env: homeEnv(path.join(dir, 'home'), { PATH: process.env.PATH }) };
 };
 
 /**

@@ -29,7 +29,7 @@ describe('engine: run', () => {
   });
 
   test('a result marked isStderrTruncated, its stdout whole, is no failed run: a marks read over it reads whole', async () => {
-    const stdout = 'site/demo/app.js\0linguist-generated\0set\0site/demo/app.js\0linguist-vendored\0unspecified\0';
+    const stdout = 'site/demo/app.js\0linguist-generated\0set\0site/demo/app.js\0linguist-vendored\0unspecified\0site/demo/app.js\0linguist-documentation\0unspecified\0';
     const cut = { ...runResult({ exitCode: 0, stdout, stderr: 'warning: half a li' }), isStderrTruncated: true };
     const io = { run: (argv, init) => run(dollarOf(cut), argv, init), stat: async () => null };
     const { marked, unread } = await mods('generated').generatedOf(io, '/w/repo', ['site/demo/app.js']);

@@ -11,7 +11,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, run, mkTmp, WORKKIT_DIR,
+  describe, test, run, mkTmp, WORKKIT_DIR, suiteTimeout,
 } = require('../lib/harness');
 const {
   SH, NODE_DIR, shellPath, gitPath, joinPath, systemPathWith, which, stubToolJs, skipWithoutModes,
@@ -27,6 +27,9 @@ const {
 const { plantRecord, reviewMarkerPath, kitIndexTree } = require('../lib/suite-record');
 const { PREFIX, T, CHANGELOG } = require('../hooks/commit-gate/helpers');
 const { linkedClaudeHome, makeGhStub, runScript } = require('./workflow-standards/helpers');
+
+// Every case is a real commit or push: about 5 minutes, near the runner's 10 on a busy Mac.
+suiteTimeout(1_200_000);
 
 const KIT = path.join(__dirname, '..', '..');
 const HOOKS = path.join(KIT, 'workflow', 'githooks');
@@ -54,6 +57,9 @@ const IDENTITY_DENY = (role) => `commit-attribution: BLOCKED this commit: its ${
 
 const BAD_MSG = 'feat(x): add y';
 const NEW_FILES = T.newFiles('lib/y.js');
+
+// A picture's first bytes: a PNG's signature, which git reads as a binary file.
+const PNG = Buffer.from('89504e470d0a1a0a00', 'hex');
 
 /**
  * A scratch repo with the kit's hooks installed and `gh` answering `issues` and
@@ -269,6 +275,20 @@ describe('githooks: pre-commit judges the staged tree', () => {
     };
     landed(commit(stageOutput(mkWorld()), ['-m', BAD_MSG]), 'the generated files alone');
     bounced(commit(stageOutput(mkWorld(), 'src/x.js'), ['-m', BAD_MSG]), T.newFiles('src/x.js'), 'with a hand-written file beside them');
+  });
+
+  test('a post and its picture under a folder HEAD marks linguist-documentation land with no review marker and no test run recorded', () => {
+    const w = mkWorld({ files: { '.gitattributes': '_posts/** linguist-documentation\n' } });
+    w.write('_posts/a.md', '# A post\n');
+    w.write('_posts/a.png', PNG);
+    w.git('add', '_posts');
+    landed(commit(w, ['-m', 'docs: a post']), 'content alone');
+  });
+
+  test('a code file moved into a folder HEAD marks linguist-documentation is code leaving its old place: refused for the review', () => {
+    const w = mkWorld({ files: { '.gitattributes': '_posts/** linguist-documentation\n', '_posts/a.md': '# A post\n' } });
+    w.git('mv', 'app.js', '_posts/app.js');
+    bounced(commit(w, ['-m', 'docs: move a file']), 'no review has run', 'the old path is judged too');
   });
 });
 

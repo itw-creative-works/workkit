@@ -58,7 +58,7 @@ describe('commit-gate: a repo with no HEAD', () => {
     world.git('add', 'app.js');
     const out = await commitOn(world);
     assert.ok(out.deny?.startsWith(PREFIX), `the commit is blocked, got: ${out.deny}`);
-    assert.ok(out.deny.includes('the staged files check could not run (git -c core.quotePath=false diff -z --cached --name-only: 128, error: bad tree object HEAD)'), `naming the failed read, got: ${out.deny}`);
+    assert.ok(out.deny.includes('the staged files check could not run (git -c core.quotePath=false diff -z --cached --name-only --no-renames: 128, error: bad tree object HEAD)'), `naming the failed read, got: ${out.deny}`);
   });
 
   test('a HEAD time read or a staged list read that did not start: the commit is held naming the read and did not start', async () => {

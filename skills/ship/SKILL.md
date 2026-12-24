@@ -126,10 +126,13 @@ user-invocable: true
 
 2. **Doc parity**: find behavior changes in the diff (new commands, flags, env vars, changed defaults, new patterns). Document any undocumented one in README.md, AGENTS.md or docs/*.md, in the same commit. Skip for internal refactors, test-only changes, and config or prompt tweaks with no user-facing impact.
 
-- 2b. **Review, every ship**: run `workkit:review` on the whole ship diff, before the call.
-   - `workkit review covers` picks the tier: `covered` (exit 0) runs `workkit:review light`, anything else `workkit:review full`.
-   - It runs EVERY time: an earlier review, a docs-only diff, or a covering marker exempts nothing; the marker only picks the tier.
-     - Only an EMPTY diff (a release-only ship, or a `push`) skips it, in one line.
+- 2b. **Review, every ship that holds code**: run `workkit:review` on the whole ship diff, before the call.
+   - `workkit review covers` picks the tier: `docs only` skips the review, `covered` runs `workkit:review light`, anything else `workkit:review full`.
+   - `docs only` means every changed file counts as docs at a commit, a post and its pictures under the repo's own mark included (`docs/hooks.md` § `safety:commit-gate`).
+     - Rules an agent follows are reviewed all the same, `workkit:review light`: a skill's files, an agent file, a brief, an output style, an `AGENTS.md` or `CLAUDE.md`, a spec in `docs/`.
+   - Nothing else exempts a diff: an earlier review or a covering marker only picks the tier.
+     - An EMPTY diff (a release-only ship, or a `push`) has nothing to review.
+     - A skipped review is one line of the reply.
      - An unfixed finding (any ≥80; under 80, past a few lines) is said or filed per the fix-or-file rule (`docs/project-state.md` § How big is one issue), never dropped.
    - A filed finding under 80 goes on ONE issue per ship, `review notes from the <version-or-commit> ship`.
      - Search open titles; add to one found; `safety:findings-guard` bounces the create while `findings.file` is off, unless a `file` grant from the owner's order, or his yes to a question that asks to file, covers it, one create per grant (`docs/hooks.md` § `safety:owner-pass`).

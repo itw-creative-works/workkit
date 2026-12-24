@@ -39,6 +39,24 @@ describe('ship commit: the commit', () => {
     assert.deepStrictEqual(held.filter((f) => f.startsWith('.workkit/state/')), [], 'nothing under .workkit/state was committed');
   });
 
+  test('a post and its picture under a folder HEAD marks linguist-documentation: the commit lands and npm test never starts; with an unmarked code file edited or moved in, npm test starts', () => {
+    const post = { '_posts/a.md': '# A post\n', '_posts/a.png': 'a picture\n' };
+    for (const [what, code, carried, ran] of [
+      ['content alone', () => {}, [], []],
+      ['a code file edited beside it', (w) => w.write('index.js', 'module.exports = 2;\n'), ['index.js'], ['test']],
+      ['a code file moved in with it', (w) => w.git('mv', 'index.js', '_posts/index.js'), ['index.js', '_posts/index.js'], ['test']],
+    ]) {
+      const w = mkShipWorld({ files: { '.gitattributes': '_posts/** linguist-documentation\n' } });
+      for (const [file, text] of Object.entries(post)) w.write(file, text);
+      code(w);
+      const { code: exit, all } = ship(w, 'commit');
+      assert.strictEqual(exit, 0, `${what}: exit 0, got: ${all}`);
+      const held = w.git('show', '--no-renames', '--name-only', '--format=', 'HEAD').split('\n').filter(Boolean);
+      assert.deepStrictEqual(held.sort(), [...Object.keys(post), ...carried].sort(), `${what}: HEAD carries each change`);
+      assert.deepStrictEqual(orderOf(w, 'test'), ran, `${what}: the root test's runs`);
+    }
+  });
+
   test('a message that reaches the pipe slowly: the program waits for all of it, HEAD holds it whole, and no stack shows', async (t) => {
     const w = mkShipWorld();
     dirty(w);

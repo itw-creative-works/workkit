@@ -91,4 +91,4 @@ workkit review mark full   # full tier
 - A report FILE is the explicit-ask exception. Name its path in the brief only for a large artifact meant to be read selectively, and never ask a lens without Write for one.
 - Do not re-run a full panel over edits that merely implement findings the scorer already judged this session: that reviews the review's own output.
   - The honest check is a light verification pass: "does each edit implement its finding without contradictions?"
-  - The `workkit:ship` panel (its step 3.2b) runs light when `workkit review covers` says the last full-panel review the marker records covers the ship diff, and full otherwise.
+  - The `workkit:ship` review picks its own tier, or skips, from what `workkit review covers` says (its step 3.2b).

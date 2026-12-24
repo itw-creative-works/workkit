@@ -288,8 +288,8 @@
   - `runs.js`: a program's run as the hooks judge one, the one home of whether it started (`started`), whether a read failed (`failed`: it did not start, exited non-zero, or its stdout came back cut), and the line naming a run (`runText`, `<argv>: <exit>`, its exit a code or `did not start`; `runSaid`, that and `, <stderr>` when its stderr says anything).
     - And a run as the kit reads one: `thrownRun(err)`, one that threw, exit 1 and not started; `runRead(argv, run)`, one whose stdout was cut, exit 1 naming the cut. The engine's `run` reads every run through both.
     - The commit gate's holds, the generated check's failed read and the refusals that name a run read it.
-  - `generated.js`: the one check whether a file is generated output (`generatedOf`), § `safety:vendor-guard`.
-    - It holds each attribute's one spelling (`GENERATED`, `VENDORED`), the heal's caller (`CALLER`, which `workflow/ship/caller.js` and the commit gate's heal arm take from here), and `KIT_WORKFLOW_WHY`, why a `workkit-*` workflow is never an agent's edit, which `safety:vendor-guard` and `safety:workkit-guard` both say.
+  - `generated.js`: the one check whether a file is generated output (`generatedOf`), § `safety:vendor-guard`, and, off the same read, which files count as docs at a commit (its `docs`), § `safety:commit-gate`.
+    - It holds each attribute's one spelling (`GENERATED`, `VENDORED`, `DOCS`), the heal's caller (`CALLER`, which `workflow/ship/caller.js` and the commit gate's heal arm take from here), and `KIT_WORKFLOW_WHY`, why a `workkit-*` workflow is never an agent's edit, which `safety:vendor-guard` and `safety:workkit-guard` both say.
   - `own-repos.js`: which repos are the session's own, its repo and the public one it pairs with (`ownRepos`, over the crew record's `sessionRoot`), and whether a repo is one of them (`ownsRepo`, never the home repo), which `safety:reach-guard` and the owner-pass hook share.
   - `asks.js`: the acts the agent may ask the owner for (`ACTS`, each its `beside` and `per`; `ASKED_ACTS`, all but `pass`), the questions and the asks in a reply (`questionsIn`, `asksIn`), and an ask's line in a pass, written and read (`askLine`, `askOf`; § `safety:owner-pass`).
     - Beside them what the plain match leaves to the model: the acts a text names (`actsNamed`), the questions left (`unreadQuestions`), where an ask stands (`placeOf`), the repos a text counts (`reposIn`), and the name shapes `SLUG`, `NAME` and `ISSUE_ID`.
@@ -1793,7 +1793,7 @@
 
 - Blocks `git commit` unless all of these hold:
   - a green root `npm test` recorded the tree it commits;
-  - new source files come with test files, generated output excepted (the one generated check, § `safety:vendor-guard`);
+  - new source files come with test files, generated output (the one generated check, § `safety:vendor-guard`) and docs excepted;
   - code carries a fresh review marker;
   - any added CHANGELOG entry matches the format;
   - a commit closing an issue (`Fixes #N`) stages the entry it closes against;
@@ -1820,7 +1820,7 @@
 - The hooks read the commit itself, never a command's text.
   - `workflow/githooks/judge.js` builds the facts from the real machine (`workflow/lib/io.js`) in the hook's environment.
   - There git sets `GIT_INDEX_FILE` to the commit's index.
-  - So the staged list (`git diff --cached --name-only`) and the tree (`tree-hash.js -i`, a scratch copy of that index) are what the commit carries.
+  - So the staged list (`git diff --cached --name-only --no-renames`) and the tree (`tree-hash.js -i`, a scratch copy of that index) are what the commit carries.
   - That holds under `-a`, a pathspec, `git -C`, a `cd` or `sh -c` alike.
 - `commit-msg` reads the message file git hands it, `-m` and `-F` the same, as their cleanup leaves it.
   - Every line is kept, `#` lines included, so check 7 reads a `#N`-led line.
@@ -1840,17 +1840,28 @@
   - The line: `commit-gate: first commit of this repo, no HEAD to judge against; the gate stands down`.
   - None of the eight checks run. Every commit after it is judged as usual.
   - A read the gate needs that git cannot answer is not that.
-    - Such reads: HEAD's time while a HEAD ref is there, the staged list, check 1's added and present lists and its generated marks.
+    - Such reads: HEAD's time while a HEAD ref is there, the staged list, the staged files' marks, and check 1's added and present lists.
     - A run that never started or timed out counts.
     - The commit is held naming the read, as a failed heal arm holds it.
     - It is never stood down as a first commit or an empty one.
 - The record is required only for a commit carrying CODE in a repo whose root `package.json` declares a `test` script.
-  - These need none and stand check 5 down, each root or nested (`isDocPath`, `isManifest` and `versionOnly` in `checks.js`):
-    - a docs-only commit;
+  - These need none and stand check 5 down, each root or nested (`isManifest` and `versionOnly` in `checks.js` for a bump):
+    - a docs-only commit (the files that count as docs, below);
     - a version-only bump in any `package.json`. Exact pins equal to its version may move in lockstep with it;
     - one in a `.claude-plugin/plugin.json`;
     - and a `package-lock.json` moving only its version spots: the top level and each local package's entry (the root's, a workspace package's).
     - A dependency's entry moving is code.
+- A file that counts as docs needs no test file, no review marker and no record: checks 1, 2 and 5 pass it, so a commit of nothing but docs needs no test run and no review.
+  - The built-in rule (`isDocPath` in `checks.js`): a `*.md`, a `CHANGELOG` or a `LICENSE` (any extension or none) wherever it sits, and a file under a `docs/` folder unless its extension is code.
+  - A repo adds its own with git's `linguist-documentation` mark in its `.gitattributes` (a line like `_posts/** linguist-documentation`), GitHub's own mark for files that are text and not code. So a blog post and its pictures commit with no test run and no review. No workkit setting names such a path.
+    - The mark (`set` or `true`) makes a file docs whatever its path or extension. Its off (`-linguist-documentation`, `linguist-documentation=false`) makes a file code, a `*.md` included. Any other value marks nothing, and the built-in rule answers.
+    - A `.gitattributes` is always code, wherever it sits and whatever marks it, so a commit that adds or widens a mark needs its review and its record.
+  - The read is one `generatedOf({ run, stat }, root, files, { cached: true })` over every staged file (`hooks/mods/generated.js`, § `safety:vendor-guard`, the read), so a `.gitattributes` answers as staged, never as an unstaged edit has it. Checks 1, 2 and 5 take its one answer: `docs`, and for check 1 the generated files too.
+    - git also applies the machine's own attribute files, `.git/info/attributes` and the one `core.attributesFile` names, which no commit carries. A mark there counts too: an accepted bypass like `-c core.hooksPath=` above, since whoever can write git's own files can switch the hooks off. An agent never writes one there.
+    - A read that fails holds the commit as the `file marks` check, naming the read, as the gate's other git reads do; a commit of a `*.md` alone is held too.
+  - The ship's proof step asks the same function over the same staged files (`stagesCode` in `workflow/ship/commit.js`), so the two never disagree. There a read that fails counts the files as code, and the tests run.
+  - `workkit review covers` asks it over every changed path, by the working tree's marks: all docs is `docs only`, and the ship skips its review unless an agent follows them (`workkit:ship` step 3.2b). There too a read that fails counts the files as code.
+  - No refusal names the mark: it is the repo's own list, never a way past a check.
 - A commit whose files are ALL heal bookkeeping stands checks 1 and 2 down. The record is still required.
   - There is one arm (`hooks/mods/commit-gate/heal.js`), proving its file is exactly the heal's output: a `.github/workflows/workkit-checks.yml` (`CALLER`) whose blob is byte for byte the caller the heal writes (`checksIsJobRewrite`).
     - That holds whatever HEAD held, a first caller included, so HEAD is never read.
@@ -1869,17 +1880,18 @@
     - It includes one that started and ended with no exit code, a child a signal ended, held as `null`.
     - The gate blocks naming the arm, the failed command and its stderr: `commit-gate: BLOCKED this commit: the <check> check could not run (<argv>: <exit>, <stderr>). Its answer is unknown, so the commit is held; fix what failed, then commit.`
       - The run is named by `runSaid` in `hooks/mods/runs.js`, `, <stderr>` only when its stderr says anything; a read that came back with no text names its exit `non-zero`.
-      - Every hold of the gate takes this line, a failed git read of HEAD's time, the staged list and check 1's lists and marks included (`held` in `hooks/mods/commit-gate/heal.js`).
+      - Every hold of the gate takes this line, a failed git read of HEAD's time, the staged list, the marks and check 1's lists included (`held` in `hooks/mods/commit-gate/heal.js`).
     - It never gives the review bounce an unknown answer would otherwise read as.
   - The verdict writes no file: the rewritten text is hashed through `git hash-object --path=<file> --stdin` (`hashOf`).
   - The entry runs at the repo root, whose default branch it reads.
   - Each run of an arm, and the tree hash, may take ten minutes (`LONG_RUN_MS` in `hooks/mods/suite.js`; the tree hash is its `treeHash`).
 - Check 1 is new files: a commit adding a code file (`isCodePath`) stages a test file too.
   - A file the one generated check names is generated output, no new code: the check leaves it out (§ `safety:vendor-guard`, the check). That is a built-in default (`vendor/lib.js`, a root `dist/app.js`, `lib/x.min.js`), or a mark the staged `.gitattributes` holds, so a mark lands with the commit that needs it.
-  - The read is `generatedOf({ run, stat }, root, files, { cached: true })` in `hooks/mods/generated.js`, its one `git check-attr` with `--cached`, the paths on its stdin, judged from the repo root. One that fails holds the commit, naming the read, as the gate's other git reads do.
+  - A file that counts as docs is no new code either, one with a code extension under a marked path included. Both come from the one read above.
   - The refusal names the way out for a generated file: mark its path `linguist-generated` in `.gitattributes` (a line like `gen/** linguist-generated`), stage it, then commit.
   - A generated file is still code to the review marker and the suite record: it still runs.
 - Every path list the gate reads from git (the staged list, check 1's added and present lists) is read with `-z`, since git quotes a name holding `"` on a line whatever `core.quotePath` says.
+  - The staged list (`STAGED_LIST` in `hooks/mods/commit-gate.js`), the one the ship's proof step reads too, is read with `--no-renames`, so a moved file is judged at both its paths: code moved under a docs mark is code leaving its old place.
 - Check 3 lints the CHANGELOG entries the commit adds with `node workflow/changelog/lint.js <file> --added-only` (`--staged` for the index).
   - It is the linter npm's script shell (`workflow/script-shell.js`) runs before a bare root run, with the same message (`lintText`).
   - It lints every `CHANGELOG.md` the commit carries, as its index holds it.
@@ -1952,7 +1964,7 @@
   - Each deny opens with `BLOCK_PREFIX`.
   - The facts:
     - `message`, `root` (the git toplevel or null), `originless`;
-    - `staged`: the commit's paths, `git diff --cached --name-only -z`;
+    - `staged`: the commit's paths, `git diff -z --cached --name-only --no-renames`;
     - `headTime`: the last commit's epoch seconds, null before the first commit, or the hold the gate denies on when git cannot read HEAD;
     - `staged` holds the same way on a failed read;
     - `reviewMarker` (`{ mtimeMs }` or null), `suiteRecord` (the record's text or null);
@@ -1965,6 +1977,7 @@
     - `show(rev, path)`: a `HEAD:` or `:` blob, null when git cannot;
     - `run(argv, init)`;
     - `read(path)`: a file's text, null when missing;
+    - `stat(path)`: a path's kind and time, null when missing;
     - `issueViews(numbers)`: each number's view as `{ text, why }` in a Map, each issue read once;
     - `lint(path)`: the linter's run over the commit's index, null with no linter; `{ skipped }` when the linter did not start;
     - `jobRewrite()`: the entry's caller for this repo, run at its root;
@@ -2972,11 +2985,12 @@
 - A repo extends the check with a `.gitattributes` line (`site/demo/** linguist-generated`), and clears a default the same way (`build/** -linguist-generated` where its `build/` is source). Any default can be cleared, and no workkit setting names a generated path.
   - A value other than `set` or `true` marks nothing; `unset` (the `-` form) and `false` also clear that attribute's defaults.
 - Every path is judged from its repo root, never the folders above it: the defaults, the marks and this guard's exemptions alike. So a repo that sits under a `vendor/` or `_attic/` folder is judged as any other.
-- **The read** is one call, `git -c core.quotePath=false check-attr -z --stdin linguist-generated linguist-vendored`, at the repo root, the paths on its stdin, so no drop is too long for a command line and odd names match exactly.
-  - The commit gate adds `--cached`, so it reads the staged `.gitattributes`; every other guard reads the working tree's.
-  - Outside a repo no read is made, and the defaults alone answer.
+- **The read** is one call, `git -c core.quotePath=false check-attr -z --stdin linguist-generated linguist-vendored linguist-documentation`, at the repo root, the paths on its stdin, so no drop is too long for a command line and odd names match exactly.
+  - Its third mark, `linguist-documentation` (`DOCS`), says which files count as docs at a commit, the read's `docs`; the commit gate, the ship's proof step and `workkit review covers` ask that (§ `safety:commit-gate`). It says nothing about generated files, so no Edit or Write is blocked by it.
+  - The commit gate and the ship's proof step add `--cached`, so they read the staged `.gitattributes`; every other guard reads the working tree's.
+  - Outside a repo no read is made: the defaults alone say what is generated, and no file is docs.
   - The package-root default stats each folder it asks about, with its `package.json` and `.git`; in a repo, a `dist/` at the root asks nothing.
-  - The read fails when it does not start, exits non-zero, or its stdout comes back cut; a cut stderr is read whole. A failed read leaves the defaults alone to answer, and names the read (`unread`); it never throws.
+  - The read fails when it does not start, exits non-zero, or its stdout comes back cut; a cut stderr is read whole. A failed read leaves the defaults alone to say what is generated, leaves no file docs, a `*.md` included, and names the read (`unread`); it never throws.
 - The order:
   - `_attic/` first (`isParked` in `hooks/mods/test-reminder.js`), with no read, so an attic may hold a parked `dist/`;
   - then the check;
@@ -2992,7 +3006,8 @@
 - A generated file still counts as code for the review marker, the suite record, the proof's touched test files and the change tracker: it is still code that runs.
 - It runs first in the Edit/Write chain, so its deny ends the chain before `safety:capture-guard`.
 - The logic is `vendorGuardVerdict({ file, rel, root, ignored, generated })` in `hooks/mods/vendor-guard.js`: `file` the typed path a refusal names, `rel` the path its exemptions judge (from the repo root, or the whole path outside a repo), `root` the repo root or null, `ignored(path)` the `git check-ignore -q` answer, `generated()` the check's `{ why }`, `{ unread }` or null.
-  - The check's two halves are `generatedReads({ dir, files, cached })`, the reads it needs, and `generatedFrom({ dir, files, stdout, kinds })`, the answer from what they returned, `dir` the repo root; `generatedOf(io, dir, files, { cached })` runs both over `io.run` and `io.stat`, answering `{ marked, unread }`. The `$.workkit` noun answers the two halves (§ The hooks module).
+  - The check's two halves are `generatedReads({ dir, files, cached })`, the reads it needs, and `generatedFrom({ dir, files, stdout, kinds })`, the answer from what they returned, `dir` the repo root. The `$.workkit` noun answers them (§ The hooks module).
+  - `generatedOf(io, dir, files, { cached })` runs both over `io.run` and `io.stat`, answering `{ marked, docs, unread }`: `docs` is `docsFrom({ files, stdout })`'s, over the same output.
 
 ### `safety:issue-guard`: the gh shim
 

@@ -1,6 +1,6 @@
 // Tests for safety:commit-gate's logic, preCommitVerdict(facts) in
 // hooks/mods/commit-gate.js: new source files need tests (the test-type
-// proxy, check 1), and generated output (the kit's defaults, git's marks) is no new source.
+// proxy, check 1), and generated output (the kit's defaults, git's marks) and docs are no new source.
 // The shared prologue (the repo in memory, the facts, the texts) is ./helpers.js.
 
 const path = require('path');
@@ -233,18 +233,28 @@ describe('commit-gate: a new file git marks linguist-generated is no new source'
       await markedBySpelling('site/say "hi"/main.js');
     });
 
-  test('git check-attr failing or not starting: the commit is held naming the failed read, never judged as if nothing were marked', async () => {
+  test('git check-attr failing or not starting: the commit is held naming the failed read, a .md alone included, never judged as if nothing were marked', async () => {
     const answers = [['128', { exitCode: 128, stderr: 'fatal: the stub cannot read attributes\n' }], ['did not start', { isStarted: false, stderr: 'spawn git ENOENT' }]];
-    for (const [said, answer] of answers) {
-      const r = withAttributes(GEN_MARK);
-      stage(r, GEN, 'module.exports = 1;\n');
-      touchMarker(r);
-      proveTree(r);
-      r.failOn = (argv) => (path.basename(argv[0]) === 'git' && argv.includes('check-attr') ? answer : null);
-      const deny = denyOf(await judge(r, 'x'));
-      assert.ok(deny !== null && deny.startsWith(PREFIX), `${said}: the commit is held, got: ${deny}`);
-      assert.match(deny, new RegExp(`could not run \\(git [^:]*check-attr[^:]*: ${said}, `), `${said}: naming the read, got: ${deny}`);
+    for (const file of [GEN, 'README.md']) {
+      for (const [said, answer] of answers) {
+        const r = withAttributes(GEN_MARK);
+        stage(r, file, 'module.exports = 1;\n');
+        touchMarker(r);
+        proveTree(r);
+        r.failOn = (argv) => (path.basename(argv[0]) === 'git' && argv.includes('check-attr') ? answer : null);
+        const deny = denyOf(await judge(r, 'x'));
+        assert.ok(deny !== null && deny.startsWith(PREFIX), `${file}, ${said}: the commit is held, got: ${deny}`);
+        assert.match(deny, new RegExp(`could not run \\(git [^:]*check-attr[^:]*: ${said}, `), `${file}, ${said}: naming the read, got: ${deny}`);
+      }
     }
+  });
+});
+
+describe('commit-gate: a new code file git marks linguist-documentation is no new source', () => {
+  test('a new .js file under a folder marked linguist-documentation, no test file staged: passes', async () => {
+    const r = withAttributes('site/** linguist-documentation\n');
+    stage(r, GEN, 'module.exports = 1;\n');
+    passes(await judge(r, 'x'), NOTICE.noCode, 'a docs file needs no test');
   });
 });
 

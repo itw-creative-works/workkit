@@ -73,8 +73,8 @@ flowchart TB
   - They are asked per group, each group's verifier over its group's diff.
   - The batch's one review panel carries the check across groups through its Parity lens (§ Batches).
 - The worker carries the other half of the same ruling (`../agents/worker.md`, fix the class).
-- The wider counterpart is per SHIP, not per batch: `workkit:ship` reviews the whole ship diff every time.
-  - It is light when the full-panel review marker already covers it, and full otherwise.
+- The wider counterpart is per SHIP, not per batch: `workkit:ship` reviews the whole ship diff.
+  - Its step 3.2b picks the tier: light when the full-panel review marker already covers the diff or it is only docs an agent follows, none for any other docs, and full otherwise.
   - The rule: `../skills/ship/SKILL.md` step 3.2b.
 - Visibility is manager doctrine, injected every prompt by the `manager/profile` hook.
   - Keep a visible checklist with the todo tool for any multi-step task, kept current as steps start and finish.

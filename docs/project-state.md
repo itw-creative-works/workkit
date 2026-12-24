@@ -383,6 +383,7 @@ flowchart TB
     - A commit carrying code passes when the record proves the index's tree.
     - It is blocked otherwise, naming `npm test` at the repo root and its log as the fix.
     - A docs-only or version-stamp-only commit needs no record.
+      - A repo names its own docs, a blog's posts and pictures, with git's `linguist-documentation` mark in its `.gitattributes` ([`hooks.md`](hooks.md) § `safety:commit-gate`).
   - In a Claude session npm's script shell holds a bare root run before anything else (the full-suite hold, `workflow/lib/hold.js`).
     - It holds in a repo that opted in and unless `WORKKIT_HOOKS_OFF=1`; the owner's terminal is never held.
     - It refuses a tree already recorded green, so the full suite runs once per tree, before the commit.
@@ -444,7 +445,7 @@ flowchart TB
   - They are asked per group, each group's verifier over its group's diff.
   - The batch's one `workkit:review` panel carries the check across groups through its Parity lens.
   - The wider pass is the ship's, where `workkit:review` reads the whole ship diff.
-    - It is light when the full-panel review marker already covers it (`workkit:ship` step 3.2b).
+    - It is light when the full-panel review marker already covers it, and skipped for a diff of nothing but docs, unless an agent follows them (`workkit:ship` step 3.2b).
 - **The pass**. A check that PASSES flips `qa` → `complete` and lands a comment naming who passed it and when ("QA passed by @<login>, <date>").
   - The agent's session notes record it too.
   - Wherever a bot comment credits or quotes the owner, it names them by handle, never in plain text.

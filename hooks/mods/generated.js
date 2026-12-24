@@ -5,9 +5,12 @@
  * defaults, each cleared by its own attribute's off, judging a path from its
  * repo root. safety:vendor-guard, the commit gate's check 1 and
  * safety:script-write ask it, and the `$.workkit` noun answers it in two steps
- * (docs/hooks.md § The hooks module).
+ * (docs/hooks.md § The hooks module). The same read says which files count as
+ * docs at a commit, by git's `linguist-documentation` mark over the gate's own
+ * rule: the commit gate, the ship's proof step and `workkit review covers` ask that.
  */
 
+import { isDocPath } from './commit-gate/checks.js';
 import { driveRooted } from './markers.js';
 import { failed } from './runs.js';
 
@@ -15,6 +18,8 @@ import { failed } from './runs.js';
 export const GENERATED = 'linguist-generated';
 /** git's attribute that marks a path vendored: the one spelling every check and refusal reads. */
 export const VENDORED = 'linguist-vendored';
+/** git's attribute that marks a path documentation, so it counts as docs at a commit: its one spelling. */
+export const DOCS = 'linguist-documentation';
 /** The heal's CI caller, rewritten from the kit's template in every repo: its one home. */
 export const CALLER = '.github/workflows/workkit-checks.yml';
 
@@ -29,6 +34,8 @@ const LOCKFILES = new Set([
   'Cargo.lock', 'go.sum', 'poetry.lock', 'Pipfile.lock', 'uv.lock',
 ]);
 const OUTPUT_DIRS = new Set(['dist', 'build']);
+// The file that holds a repo's marks, always code, so no mark lets itself in.
+const MARKS_FILE = '.gitattributes';
 // The values git gives an attribute that is set, and that is turned off.
 const ON = new Set(['set', 'true']);
 const OFF = new Set(['unset', 'false']);
@@ -98,7 +105,7 @@ function marksOf(stdout) {
 }
 
 /**
- * The reads the check needs for `files`: the one `git check-attr` of both
+ * The reads the check needs for `files`: the one `git check-attr` of the three
  * marks, the paths on its stdin so no drop is too long for a command line,
  * and the paths whose kind the `dist/`/`build/` default asks.
  * @param {{dir: string|null, files: string[], cached?: boolean}} ask `files`
@@ -108,7 +115,7 @@ function marksOf(stdout) {
  * @returns {{argv: string[]|null, stdin: string, stats: string[]}} `argv` null with `dir` null
  */
 export function generatedReads({ dir, files, cached = false }) {
-  const argv = dir ? ['git', '-c', 'core.quotePath=false', 'check-attr', '-z', '--stdin', ...(cached ? ['--cached'] : []), GENERATED, VENDORED] : null;
+  const argv = dir ? ['git', '-c', 'core.quotePath=false', 'check-attr', '-z', '--stdin', ...(cached ? ['--cached'] : []), GENERATED, VENDORED, DOCS] : null;
   const probes = files.flatMap((file) => outputParents(file)).map((folder) => probeOf(dir, folder)).filter((at) => at !== null)
     .flatMap((at) => [at, inside(at, 'package.json'), inside(at, '.git')]);
   return { argv, stdin: files.map((file) => `${file}\0`).join(''), stats: [...new Set(probes)] };
@@ -136,26 +143,49 @@ export function generatedFrom({ dir, files, stdout, kinds }) {
 }
 
 /**
+ * The files among `files` that count as docs at a commit, in their order: the
+ * mark (`set` or `true`) whatever the path, else the gate's own rule
+ * (isDocPath) where the mark's off (`unset` or `false`) has not made the file
+ * code. A `.gitattributes` is code whatever marks it.
+ * @param {{files: string[], stdout: string|null}} answers `files` as
+ *   generatedReads took them, `stdout` the read's output, null for no read or
+ *   a failed one, which leaves no file docs
+ * @returns {string[]}
+ */
+function docsFrom({ files, stdout }) {
+  if (stdout === null) return [];
+  const marks = marksOf(stdout);
+  return files.filter((file) => {
+    if (file.slice(file.lastIndexOf('/') + 1) === MARKS_FILE) return false;
+    const mark = marks.get(file)?.[DOCS];
+    return ON.has(mark) || (!OFF.has(mark) && isDocPath(file));
+  });
+}
+
+/**
  * The check over the engine calls: generatedReads' reads made through
- * `io.run` and `io.stat`, answered by generatedFrom. A read that fails leaves
- * the defaults alone to answer and is named in `unread`; it never throws.
+ * `io.run` and `io.stat`, answered by generatedFrom and docsFrom. A read that
+ * fails leaves the defaults alone to say what is generated and no file docs,
+ * and is named in `unread`; it never throws.
  * @param {{run: function, stat: function}} io the engine calls
  * @param {string|null} dir the repo root, null outside a repo (no read)
  * @param {string[]} files relative to `dir`, or absolute with `dir` null
  * @param {{cached?: boolean}} [opts] `cached` reads the staged `.gitattributes`
- * @returns {Promise<{marked: {file: string, why: string}[], unread: {argv: string[], run: object}|null}>}
+ * @returns {Promise<{marked: {file: string, why: string}[], docs: string[], unread: {argv: string[], run: object}|null}>}
  *   `unread` the read that failed (runs.js `failed`), as runText names it
  */
 export async function generatedOf(io, dir, files, { cached = false } = {}) {
-  if (files.length === 0) return { marked: [], unread: null };
+  if (files.length === 0) return { marked: [], docs: [], unread: null };
   const { argv, stdin, stats } = generatedReads({ dir, files, cached });
   const [r, kinds] = await Promise.all([
     argv ? io.run(argv, { cwd: dir, stdin }) : null,
     Promise.all(stats.map(async (path) => [path, (await io.stat(path))?.kind ?? null])).then(Object.fromEntries),
   ]);
   const unread = r !== null && failed(r);
+  const stdout = r && !unread ? r.stdout : null;
   return {
-    marked: generatedFrom({ dir, files, stdout: r && !unread ? r.stdout : null, kinds }),
+    marked: generatedFrom({ dir, files, stdout, kinds }),
+    docs: docsFrom({ files, stdout }),
     unread: unread ? { argv, run: r } : null,
   };
 }

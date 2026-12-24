@@ -1,7 +1,8 @@
-// Tests for workflow/review/covers.js (`workkit review covers`): whether the disk still holds what the last full
-// review saw, as the review marker recorded it, and workflow/review/mark.js (`workkit review mark [full]`), which
-// writes it. Every case is a real throwaway git repo, each program started under this suite's own node with
-// the case's own workflow home, so the machine's real marker is never touched.
+// Tests for workflow/review/covers.js (`workkit review covers`): whether the changed files are all docs, else
+// whether the disk still holds what the last full review saw, as the review marker recorded it, and
+// workflow/review/mark.js (`workkit review mark [full]`), which writes it. Every case is a real throwaway git
+// repo, each program started under this suite's own node with the case's own workflow home, so the machine's
+// real marker is never touched.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -361,6 +362,54 @@ describe('review mark: the one review marker', () => {
     assert.strictEqual(out, '', 'nothing on stdout');
     assert.strictEqual(err, 'review-marker: not inside a git repository, so there is no repo to key the marker to.\n', 'the no-repo line');
     cleanup(w.dir);
+  });
+});
+
+describe('review covers: a diff of nothing but docs', () => {
+  // The world with a `.gitattributes` marking `_posts/` documentation, committed; no review marker.
+  const marked = () => {
+    const w = mkWorld();
+    w.write('.gitattributes', '_posts/** linguist-documentation\n');
+    w.git('add', '.gitattributes');
+    w.git('commit', '-qm', 'chore: mark the posts');
+    return w;
+  };
+  const post = (w) => {
+    w.write('_posts/a.md', '# a\n');
+    w.write('_posts/a.png', 'png\n');
+  };
+
+  test('case 17: a post and its marked picture, with no review marker and with one that never saw them: docs only', () => {
+    const w = marked();
+    post(w);
+    coversSays(w, 'docs only', 0);
+    plantMarker(w, markerText(new Date(), {}));
+    coversSays(w, 'docs only', 0);
+    cleanup(w.dir);
+  });
+
+  test('case 18: a changed code file beside the post: stale, and covered once a full review saw them both', () => {
+    const w = marked();
+    post(w);
+    w.write('src/x.js', "module.exports = 'x2';\n");
+    coversSays(w, 'stale: no full-panel marker', 1);
+    writeMarker(w);
+    coversSays(w, 'covered', 0);
+    cleanup(w.dir);
+  });
+
+  test('case 19: code moved into the marked folder, or a mark this diff adds: stale', () => {
+    const w = marked();
+    fs.mkdirSync(path.join(w.repo, '_posts'));
+    fs.renameSync(path.join(w.repo, 'src', 'x.js'), path.join(w.repo, '_posts', 'x.js'));
+    coversSays(w, 'stale: no full-panel marker', 1);
+    cleanup(w.dir);
+
+    const fresh = mkWorld();
+    fresh.write('.gitattributes', '_posts/** linguist-documentation\n');
+    post(fresh);
+    coversSays(fresh, 'stale: no full-panel marker', 1);
+    cleanup(fresh.dir);
   });
 });
 

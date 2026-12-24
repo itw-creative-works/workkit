@@ -10,6 +10,7 @@ const { spawnSync } = require('../lib/run');
 const {
   headSha, gitIn, ignored, statusEntries,
 } = require('../lib/git');
+const { ioIn } = require('../lib/io');
 const { endOf } = require('../lib/say');
 const { withStdinFile } = require('../lib/stdin');
 const { readJsonOrNull } = require('../lib/read');
@@ -17,7 +18,8 @@ const { indexTreeId } = require('../lib/tree-hash');
 const { suiteHolds } = require('../lib/records');
 const { CALLER, callerPending } = require('./caller');
 const { PROGRESS } = require('./progress');
-const { isDocPath } = require('../../hooks/mods/commit-gate/checks.js');
+const { STAGED_LIST } = require('../../hooks/mods/commit-gate.js');
+const { generatedOf } = require('../../hooks/mods/generated.js');
 const { hasTestScript } = require('../../hooks/mods/suite.js');
 const { STATE_DIR } = require('../../hooks/mods/settings.js');
 const { WORKING_READS, UNBORN_READS } = require('../../hooks/mods/proof-guard.js');
@@ -92,10 +94,10 @@ const scopeWhole = (root, add) => add.length === 0
 const scopeFiles = (root, add) => {
   const scope = scopeOf(root, add);
   const reads = (headSha(root) === null ? UNBORN_READS : WORKING_READS).map((argv) => [...argv, '--', ...scope]);
-  return [...new Set([['diff', '--cached', '--name-only', '--no-renames', '-z'], ...reads].flatMap((argv) => {
+  return [...new Set([STAGED_LIST, ...reads].flatMap((argv) => {
     const res = gitIn(root, argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     const paths = listed(res);
-    if (paths === null) throw new Error(`git ${argv[0]} ${endOf(res)}: ${(res.stderr || '').trim()}`);
+    if (paths === null) throw new Error(`git ${argv.join(' ')} ${endOf(res)}: ${(res.stderr || '').trim()}`);
     return paths;
   }))];
 };
@@ -109,12 +111,16 @@ const stageFiles = (root, add) => {
   return res.status === 0 ? null : `git add ${endOf(res)}: ${(res.stderr || '').trim()}`;
 };
 
-/** Whether the index stages a path the commit gate counts as code. */
-const stagesCode = (root) => {
-  const staged = listed(gitIn(root, ['-c', 'core.quotePath=false', 'diff', '--cached', '-z', '--name-only'], {
-    encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
-  }));
-  return staged === null || staged.some((file) => !isDocPath(file));
+/**
+ * Whether the index stages a path the commit gate counts as code, by the gate's own list
+ * (STAGED_LIST) and its read of the staged marks (generatedOf); a list or marks git cannot read are
+ * code. The read's git takes this process's own variables, as gitIn's does, so both answer from one index.
+ */
+const stagesCode = async (root) => {
+  const staged = listed(gitIn(root, STAGED_LIST, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+  if (staged === null) return true;
+  const { docs } = await generatedOf(ioIn(process.env), root, staged, { cached: true });
+  return docs.length < staged.length;
 };
 
 /**
@@ -127,7 +133,7 @@ const stagesCode = (root) => {
  * @returns {Promise<number>} 0 proved, 1 the run failed, said
  */
 const proveStaged = async (root, whole, say) => {
-  if (!hasTestScript(readJsonOrNull(path.join(root, 'package.json'))) || !stagesCode(root)) return 0;
+  if (!hasTestScript(readJsonOrNull(path.join(root, 'package.json'))) || !(await stagesCode(root))) return 0;
   const tree = indexTreeId(root);
   if (tree && await suiteHolds(root, tree)) return 0;
   const [what, argv] = whole ? ['npm test', ['npm', ['test']]] : ['workkit prove', [process.execPath, [PROVE]]];

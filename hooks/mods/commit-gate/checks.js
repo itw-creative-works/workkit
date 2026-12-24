@@ -16,9 +16,10 @@ const SHARED = new RegExp(`${TRAILER.source}((?:(?:[ \\t,]|\\band\\b)+#[0-9]+\\b
 const GLUED = /[A-Za-z_./&$-][A-Za-z0-9_./&$-]*#[0-9]+/g;
 
 /**
- * Whether a committed path reads as docs: under a docs folder unless its
- * extension is code (an executable script there is code), and a docs
- * basename (`*.md`, CHANGELOG, LICENSE) wherever it lives.
+ * The built-in rule whether a path reads as docs, which a repo's mark
+ * overrules (generatedOf's `docs` in generated.js, the answer to ask): under a
+ * docs folder unless its extension is code (an executable script there is
+ * code), and a docs basename (`*.md`, CHANGELOG, LICENSE) wherever it lives.
  * @param {string} path a repo-relative path
  * @returns {boolean}
  */

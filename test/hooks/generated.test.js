@@ -1,6 +1,6 @@
 // Tests for the one generated check, hooks/mods/generated.js: generatedReads (the read and the kinds it needs),
-// generatedFrom (the answer from what they returned) and generatedOf (both over an io's run and stat), over a real
-// repo and real git, each case its own copy, and the $.workkit noun's two methods over them. The guards asking it:
+// generatedFrom (the answer from what they returned) and generatedOf (both over an io's run and stat, and the files that
+// count as docs), over a real repo and real git, each case its own copy, and the $.workkit noun's two methods. The guards asking it:
 // vendor-guard, commit-gate/new-files and script-write's suites, and test/mods/pre-tool-use-files.test.ts.
 
 const fs = require('fs');
@@ -14,7 +14,7 @@ const { mods } = require('../lib/mods-inputs');
 const { ioIn } = require('../../workflow/lib/io');
 
 // The one read of the working tree's marks.
-const READ = ['git', '-c', 'core.quotePath=false', 'check-attr', '-z', '--stdin', 'linguist-generated', 'linguist-vendored'];
+const READ = ['git', '-c', 'core.quotePath=false', 'check-attr', '-z', '--stdin', 'linguist-generated', 'linguist-vendored', 'linguist-documentation'];
 
 // Each reason as the check gives it, the text vendor-guard's refusal names.
 const WHY = {
@@ -100,8 +100,15 @@ const markedIn = async (w, files) => {
   return byFile(marked);
 };
 
-// check-attr -z's answer for rows of [path, linguist-generated's value, linguist-vendored's value].
-const attrOut = (rows) => rows.map(([p, g, v]) => `${p}\0linguist-generated\0${g}\0${p}\0linguist-vendored\0${v}\0`).join('');
+/** The files that count as docs among `files` in the world's working tree, in generatedOf's own order. */
+const docsIn = async (w, files) => {
+  const { docs, unread } = await generated().generatedOf(w.io, w.repo, files);
+  assert.strictEqual(unread, null, 'the marks were read');
+  return docs;
+};
+
+// check-attr -z's answer for rows of [path, linguist-generated's value, linguist-vendored's, linguist-documentation's].
+const attrOut = (rows) => rows.map(([p, g, v, d = 'unspecified']) => `${p}\0linguist-generated\0${g}\0${p}\0linguist-vendored\0${v}\0${p}\0linguist-documentation\0${d}\0`).join('');
 
 describe('generated: the kit\'s defaults, with no mark', () => {
   test('case 7: installed, vendored, lockfile, minified, the heal\'s caller and a dist/ or build/ under a package root are named with their reasons; a build/ deep in a source tree, src/app.js and a file merely named dist.js are not', async () => {
@@ -197,8 +204,55 @@ describe('generated: git\'s marks', () => {
   });
 });
 
+describe('generated: the files that count as docs', () => {
+  test('a path marked linguist-documentation, set or true, is docs; any other value marks nothing, so the built-in rule answers', async () => {
+    const w = mkWorld();
+    w.attributes([
+      '_posts/** linguist-documentation',
+      'on/** linguist-documentation=true',
+      'other/** linguist-documentation=maybe',
+      '',
+    ].join('\n'));
+    assert.deepStrictEqual(
+      await docsIn(w, ['on/a.png', 'other/a.png', '_posts/a.png', 'other/a.md']),
+      ['on/a.png', '_posts/a.png', 'other/a.md'],
+      'the two marked pictures and the .md, in the order given',
+    );
+  });
+
+  test('with no mark a .md, a CHANGELOG and a docs/ file that is no code are docs; code, a docs/ script and a picture elsewhere are not', async () => {
+    const docs = ['README.md', 'CHANGELOG.md', 'docs/a.png'];
+    assert.deepStrictEqual(await docsIn(mkWorld(), [...docs, 'src/a.js', 'docs/a.js', 'img/a.png']), docs);
+  });
+
+  test('the mark\'s off, unset or false, makes a .md code', async () => {
+    const w = mkWorld();
+    for (const off of ['-linguist-documentation', 'linguist-documentation=false']) {
+      w.attributes(`*.md ${off}\n`);
+      assert.deepStrictEqual(await docsIn(w, ['README.md', 'docs/a.png']), ['docs/a.png'], `*.md ${off}: the .md alone is code`);
+    }
+  });
+
+  test('a mark on every file: each is docs but a .gitattributes, at the root or under docs/', async () => {
+    const w = mkWorld();
+    w.attributes('* linguist-documentation\n');
+    assert.deepStrictEqual(
+      await docsIn(w, ['.gitattributes', 'src/a.js', 'docs/.gitattributes', 'img/a.png', 'README.md']),
+      ['src/a.js', 'img/a.png', 'README.md'],
+    );
+  });
+
+  test('a file marked linguist-documentation alone is docs and is not named generated', async () => {
+    const w = mkWorld();
+    w.attributes('site/** linguist-documentation\n');
+    const { marked, docs } = await generated().generatedOf(w.io, w.repo, ['site/app.js']);
+    assert.deepStrictEqual(docs, ['site/app.js'], 'the mark was read');
+    assert.deepStrictEqual(marked, [], 'and names nothing generated');
+  });
+});
+
 describe('generated: the one read', () => {
-  test('case 10: generatedReads is one check-attr naming both attributes, each path and a NUL on its stdin, --cached only when asked, and no read with no folder', async () => {
+  test('case 10: generatedReads is one check-attr naming the three attributes, each path and a NUL on its stdin, --cached only when asked, and no read with no folder', async () => {
     const files = ['a.js', 'site/b c.js'];
     const reads = await generated().generatedReads({ dir: '/r', files });
     assert.deepStrictEqual(reads.argv, READ, 'the working tree\'s read');
@@ -228,20 +282,21 @@ describe('generated: the one read', () => {
     assert.deepStrictEqual(byFile((await generated().generatedOf(io, w.repo, files, { cached: true })).marked), both, 'staged, it counts');
   });
 
-  test('case 10: with no folder no git runs, and the defaults alone answer for absolute paths', async () => {
+  test('case 10: with no folder no git runs, the defaults alone answer for absolute paths, and no file counts as docs', async () => {
     const w = mkWorld();
     const { runs, io } = recorded(w);
     w.attributes('site/demo/** linguist-generated\n');
-    const [vendored, marked, output] = ['vendor/lib.js', 'site/demo/app.js', 'dist/app.js'].map((rel) => gitPath(path.join(w.repo, rel)));
-    const answer = await generated().generatedOf(io, null, [vendored, marked, output]);
+    const [vendored, marked, output, readme] = ['vendor/lib.js', 'site/demo/app.js', 'dist/app.js', 'README.md'].map((rel) => gitPath(path.join(w.repo, rel)));
+    const answer = await generated().generatedOf(io, null, [vendored, marked, output, readme]);
     assert.deepStrictEqual(runs, [], 'nothing started');
     assert.strictEqual(answer.unread, null, 'no read failed');
     assert.deepStrictEqual(byFile(answer.marked), named({ [vendored]: WHY.vendored, [output]: WHY.output }), 'the defaults alone');
+    assert.deepStrictEqual(answer.docs, [], 'no read, no docs, the .md included');
   });
 });
 
 describe('generated: a read that fails', () => {
-  test('case 11: a read that exits non-zero, does not start, or comes back cut: unread names it, and marked is the defaults alone', async () => {
+  test('case 11: a read that exits non-zero, does not start, or comes back cut: unread names it, marked is the defaults alone, and no file is docs, a .md included', async () => {
     const answers = [
       ['exits 128', {
         exitCode: 128, stdout: '', stderr: 'fatal: bad attributes\n', isStdoutTruncated: false, isStderrTruncated: false, isStarted: true,
@@ -250,16 +305,17 @@ describe('generated: a read that fails', () => {
         exitCode: null, stdout: '', stderr: 'spawn git ENOENT', isStdoutTruncated: false, isStderrTruncated: false, isStarted: false,
       }],
       ['comes back cut', {
-        exitCode: 0, stdout: attrOut([['site/demo/app.js', 'set', 'unspecified']]), stderr: '', isStdoutTruncated: true, isStderrTruncated: false, isStarted: true,
+        exitCode: 0, stdout: attrOut([['site/demo/app.js', 'set', 'unspecified', 'set']]), stderr: '', isStdoutTruncated: true, isStderrTruncated: false, isStarted: true,
       }],
     ];
     const w = mkWorld();
     w.attributes('site/demo/** linguist-generated\n');
     for (const [how, answer] of answers) {
       const io = { ...w.io, run: async (argv, init) => (argv.includes('check-attr') ? answer : w.io.run(argv, init)) };
-      const { marked, unread } = await generated().generatedOf(io, w.repo, ['vendor/lib.js', 'site/demo/app.js']);
+      const { marked, docs, unread } = await generated().generatedOf(io, w.repo, ['vendor/lib.js', 'site/demo/app.js', 'README.md']);
       assert.deepStrictEqual(unread, { argv: READ, run: answer }, `${how}: unread names the read and its run`);
       assert.deepStrictEqual(byFile(marked), named({ 'vendor/lib.js': WHY.vendored }), `${how}: the defaults alone`);
+      assert.deepStrictEqual(docs, [], `${how}: no file is docs`);
     }
   });
 });

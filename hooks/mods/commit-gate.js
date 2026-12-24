@@ -10,7 +10,7 @@
  */
 
 import { isChangelog, linterPath } from './changelog-guard.js';
-import { closedIssues, closesAny, isDocPath, isManifest, namedIssues, sharedTrailers } from './commit-gate/checks.js';
+import { closedIssues, closesAny, isManifest, namedIssues, sharedTrailers } from './commit-gate/checks.js';
 import { budgetLine } from './commit-gate/budget.js';
 import { HealHeld, answered, healArms, held } from './commit-gate/heal.js';
 import { GENERATED, generatedOf } from './generated.js';
@@ -101,26 +101,30 @@ async function suiteLogOf(facts, root) {
   return { path: ignored.exitCode === 0 ? `${root}/${place.rel}` : await markerPath(place.marker, root, facts.home) };
 }
 
-// The staged paths, `filters` narrowing them, read as a NUL list (-z): git
-// quotes a name holding `"` on a line whatever core.quotePath says, never in a
-// NUL list. A read that fails is the hold `check` names, never an answer read as empty.
-async function stagedPaths(run, root, check, filters = []) {
-  const argv = ['git', '-c', 'core.quotePath=false', 'diff', '-z', '--cached', '--name-only', ...filters];
+// git's arguments for the staged paths as a NUL list (-z): git quotes a name holding
+// `"` on a line whatever core.quotePath says, never in a NUL list.
+const STAGED_NAMES = ['-c', 'core.quotePath=false', 'diff', '-z', '--cached', '--name-only'];
+
+/**
+ * git's arguments for the paths a commit carries, the one list the gate and the
+ * ship's proof step judge: a moved file's old path too, since code moved under a
+ * docs mark is code leaving its old place.
+ */
+export const STAGED_LIST = [...STAGED_NAMES, '--no-renames'];
+
+// The paths `list` names, a read that fails the hold `check` names, never an answer read as empty.
+async function stagedPaths(run, root, check, list = STAGED_LIST) {
+  const argv = ['git', ...list];
   const r = await answered(check, 0, argv, run(argv, { cwd: root }));
   return String(r.stdout ?? '').split('\0').filter(Boolean);
 }
 
-// Check 1: a commit adding code files touches some test file; a file the
-// generated check names, by the staged .gitattributes, is no new code, and a
-// read of the marks that fails holds the commit.
-async function newFilesCheck(facts, root) {
-  const code = (await stagedPaths(facts.run, root, 'new files', ['--diff-filter=A'])).filter(isCodePath);
-  const { marked, unread } = await generatedOf({ run: facts.run, stat: facts.stat }, root, code, { cached: true });
-  if (unread) throw held('new files', unread);
-  const generated = new Set(marked.map(({ file }) => file));
-  const added = code.filter((path) => !generated.has(path));
+// Check 1: a commit adding code files touches some test file; a file in
+// `notNew`, the commit's docs and generated files, is no new code.
+async function newFilesCheck(facts, root, notNew) {
+  const added = (await stagedPaths(facts.run, root, 'new files', [...STAGED_NAMES, '--diff-filter=A'])).filter((path) => isCodePath(path) && !notNew.has(path));
   if (added.length === 0) return null;
-  const present = await stagedPaths(facts.run, root, 'new files', ['--diff-filter=d']);
+  const present = await stagedPaths(facts.run, root, 'new files', [...STAGED_NAMES, '--diff-filter=d']);
   return present.some(isTestPath) ? null : deny(newFilesText(added.join(' ')));
 }
 
@@ -198,18 +202,24 @@ function sharedCheck(message) {
   return trailers.length > 0 ? deny(sharedText(trailers)) : null;
 }
 
-// pre-commit's checks, 1, 2, 3 and 5, over the commit's files.
+// pre-commit's checks, 1, 2, 3 and 5, over the commit's files. One read of the
+// staged .gitattributes answers which files are docs and which are generated,
+// for checks 1, 2 and 5; a read that fails holds the commit.
 async function preChecks(facts, root, files, notices) {
+  const { marked, docs, unread } = await generatedOf({ run: facts.run, stat: facts.stat }, root, files, { cached: true });
+  if (unread) throw held('file marks', unread);
+  const docFiles = new Set(docs);
   const heal = healArms(facts, root);
   let hasCode = false;
   for (const path of files) {
-    if (isDocPath(path) || (isManifest(path) && (await heal.versionBumpOnly(path)))) continue;
+    if (docFiles.has(path) || (isManifest(path) && (await heal.versionBumpOnly(path)))) continue;
     hasCode = true;
     break;
   }
   const bookkeeping = files.length > 0 && (await heal.isBookkeeping(files));
   const tests = hasTestScript(parseJson(await facts.read(`${root}/package.json`)));
-  const verdict = (!bookkeeping && tests ? await newFilesCheck(facts, root) : null)
+  const notNew = new Set([...docs, ...marked.map(({ file }) => file)]);
+  const verdict = (!bookkeeping && tests ? await newFilesCheck(facts, root, notNew) : null)
     ?? (hasCode && !bookkeeping ? await reviewCheck(facts) : null)
     ?? (await lintCheck(facts, root, files, notices));
   if (verdict) return verdict;

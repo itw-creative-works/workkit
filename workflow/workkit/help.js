@@ -121,8 +121,9 @@ usage: workkit <command> [args]
                        whether it carries its Proof: line
   ship plan            print which packages publish to npm, in which order,
                        and which are skipped and why; publishes nothing
-  review covers        whether the full-panel review marker covers the
-                       working diff: exit 0 covered, 1 stale
+  review covers        the review the working diff still needs: none for docs
+                       only, light when the full-panel review marker covers
+                       it, both exit 0; full when stale, exit 1
   review mark [full]   record that the review ran on this repo; full records
                        the full panel too
   triage mark          record that a triage drain is under way, so the capture

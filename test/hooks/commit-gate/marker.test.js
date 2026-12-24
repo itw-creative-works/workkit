@@ -1,5 +1,5 @@
 // Tests for safety:commit-gate's logic, preCommitVerdict(facts) in
-// hooks/mods/commit-gate.js: the review marker a code commit needs.
+// hooks/mods/commit-gate.js: the review marker a code commit needs, and the files git marks as docs, which need none.
 // The shared prologue (the repo in memory, the facts, the texts) is ./helpers.js.
 
 const path = require('path');
@@ -16,7 +16,7 @@ const { mkRepo: mkGitRepo } = require('../../lib/git-repo');
 const { gateOn } = require('../../lib/real-gate');
 const { workkitBin } = require('../../lib/workkit-bin');
 const {
-  KIT, PREFIX, T, mkRepo, stage, touchMarker, staleMarker, judge, blocks, passes,
+  KIT, PREFIX, T, NOTICE, mkRepo, mkReleaseRepo, stage, write, commit, touchMarker, staleMarker, judge, blocks, passes, recordBlocks,
 } = require('./helpers');
 const { daysAgo } = require('../../lib/workflow-home');
 
@@ -98,6 +98,47 @@ describe('commit-gate: review marker', () => {
     staleMarker(r);
     stage(r, 'app.js', 'const x = 1;\n');
     blocks(await judge(r, 'feat: thing'), T.stale, 'a marker from before the last commit must not count');
+  });
+});
+
+describe('commit-gate: the files git marks linguist-documentation are docs', () => {
+  const POSTS = '_posts/** linguist-documentation\n';
+
+  /** A repo with a root test script, `attributes` as .gitattributes and src/a.js committed, then `files` staged; no review and no record. */
+  const staging = (attributes, files) => {
+    const r = mkReleaseRepo();
+    stage(r, '.gitattributes', attributes);
+    stage(r, 'src/a.js', 'const a = 1;\n');
+    commit(r);
+    for (const [file, text] of Object.entries(files)) stage(r, file, text);
+    return r;
+  };
+  const POST = { '_posts/a.md': '# A post\n', '_posts/a.png': 'a picture\n' };
+
+  test('a post and its marked picture, no review marker and no suite record: passes', async () => {
+    passes(await judge(staging(POSTS, POST), 'docs: a post'), NOTICE.noCode, 'content needs no review and no run');
+  });
+
+  test('the same commit with an unmarked code file changed too: refused for the review, then with a fresh review for the record', async () => {
+    const r = staging(POSTS, { ...POST, 'src/a.js': 'const a = 2;\n' });
+    blocks(await judge(r, 'feat: a post'), T.noReview, 'the code file needs its review');
+    touchMarker(r);
+    recordBlocks(await judge(r, 'feat: a post'));
+  });
+
+  test('the mark only in an unstaged edit of .gitattributes: the picture is refused for the review', async () => {
+    const r = staging('vendor/** linguist-vendored\n', { '_posts/a.png': POST['_posts/a.png'] });
+    write(r, '.gitattributes', POSTS);
+    blocks(await judge(r, 'docs: a picture'), T.noReview, 'the commit\'s own attributes mark nothing');
+  });
+
+  test('a new mark staged together with the picture, on every file and so on its own .gitattributes: refused for the review', async () => {
+    const r = staging('vendor/** linguist-vendored\n', { '.gitattributes': '* linguist-documentation\n', '_posts/a.png': POST['_posts/a.png'] });
+    blocks(await judge(r, 'docs: a picture'), T.noReview, 'a mark never lets itself in');
+  });
+
+  test('*.md marked -linguist-documentation: a .md alone is refused for the review', async () => {
+    blocks(await judge(staging('*.md -linguist-documentation\n', { 'README.md': '# docs\n' }), 'docs: readme'), T.noReview, 'the mark\'s off makes it code');
   });
 });
 

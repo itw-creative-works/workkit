@@ -68,7 +68,7 @@ export type WorkkitIssue = {
 
 /** The reads the generated check needs, which the caller makes over `$`. */
 export type WorkkitGeneratedReads = {
-  /** The one `git check-attr` of both marks; null with `dir` null, where the defaults alone answer. */
+  /** The one `git check-attr` of the three marks, generated, vendored and documentation; null with `dir` null, where the defaults alone answer. */
   argv: string[] | null;
   /** The read's stdin: each path and a NUL. */
   stdin: string;
