@@ -74,7 +74,7 @@
   - The tower start suites start `tower/start.js` through `test/tower/start/helpers.js`, which guards each start (`guarded(env)`), so a starter that ignored its seams reaches neither the real app nor the live tower's API port and home:
     - a guard folder first on its `PATH`, of `npm` and `omega` stand-ins (`stubToolJs`) that say `the suite reached the real <name>` on stderr and exit 1;
     - a scratch home (`HOME`, `USERPROFILE`, `WORKKIT_USER_DIR`) and a `WORKKIT_TOWER_API_PORT` free a moment before.
-  - A run: line meant for Linux runs under `MSYS2_ARG_CONV_EXCL=*`, so Git Bash rewrites no argument that looks like a path (`/workkit/`).
+  - A run: line meant for Linux runs under `MSYS2_ARG_CONV_EXCL=/workkit/`, the one argument that looks like a path, so Git Bash passes it as written. Never `*`: Git Bash then starts a stub by a path Node cannot read.
 - A stand-in a case puts on a PATH is a Node program, built by `stubToolJs`, the one builder (`AGENTS.md` § Tests), so it needs no compiler on Windows, where a `<name>.cmd` beside it lets cmd.exe (npm's script shell there) start it too.
   - A case that takes one away calls `removeStubTool(dir, name)`, which removes every file the builder wrote for it.
   - It does a fake's file work in Node: a read, a write, a folder, a copy, a wait. No `cat`, `mkdir`, `cp`, `sleep`, `grep` or `tr` runs inside one.

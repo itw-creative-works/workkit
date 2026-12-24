@@ -100,11 +100,11 @@ describe('pages.yml: the build steps', () => {
     stubToolJs(appBin, 'omega', [...record('omega'),
       "fs.mkdirSync(path.join(process.cwd(), '.omega', 'assets', 'logo'), { recursive: true });"].join('\n'));
     // pages.yml runs on Linux, where `/workkit/` reaches node as written; Git Bash
-    // would rewrite that argument as a path for the native node, so none is rewritten.
+    // would rewrite that argument as a path for the native node, so it alone is left as it is.
     const env = homeEnv(path.join(root, 'home'), {
       PATH: joinPath(bin, SYSTEM_PATH, NODE_DIR),
       WORKKIT_USER_DIR: shellPath(path.join(root, 'home', '.workkit')),
-      MSYS2_ARG_CONV_EXCL: '*',
+      MSYS2_ARG_CONV_EXCL: '/workkit/',
     });
 
     const commands = shellLines();
