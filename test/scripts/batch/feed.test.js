@@ -1,7 +1,8 @@
 // Tests for workflow/batch/feed.js, the program the workflow:batch hook runs with
 // one JSON request: `events` moves the session's own plan, the request's folder's, and never another
 // repo's, places a claim the plan does not list only for the request's own session, in the first building batch
-// under batch.maxSize, else in a batch of its own, and after a park or a claim of a listed issue brings the plan up to GitHub; `start` does the same, alone, each line it says one
+// under batch.maxSize, else in a batch of its own, passes over an event no newer than its issue's last move in or out,
+// and after a park or a claim of a listed issue brings the plan up to GitHub; `start` does the same, alone, each line it says one
 // note of its answer. Every write, the verbs' too, is under one plan lock, and no GitHub read happens
 // inside it. Each case runs the program whole against the fake GitHub in ./helpers.js, which
 // keeps one file per call.
@@ -354,6 +355,137 @@ describe('batch feed: events, a claim of an issue a plan lists', () => {
   });
 });
 
+describe('batch feed: events, a change older than its issue\'s last move in or out', () => {
+  const ONE = batchOf('one', 'building', issue(11));
+  const WAITS = [batchOf('two', 'waiting', issue(12)), batchOf('three', 'waiting', issue(13)), batchOf('four', 'waiting', issue(14))];
+  const HELD = { ...ONE, issues: [issue(11), issue(20)] };
+
+  const ran = (what, res) => assert.strictEqual(res.code, 0, `${what} exits 0 (${said(res)})`);
+  const fed = (world, change) => ran(`the feed of a ${change.kind}`, world.feed(eventsOf(world, [change])));
+
+  /** A world where the feed placed a claim in building batch one and `workkit batch remove` took its issue out, and that claim. */
+  const takenOut = () => {
+    const world = mkBatchWorld({
+      issues: { [APP]: [ghIssue(11, ['status:building']), ghIssue(20, ['status:building']), ...[9, 12, 13, 14].map((n) => ghIssue(n, ['status:specced']))] },
+      plans: { app: { batches: [ONE, ...WAITS] } },
+    });
+    const claim = event(20, 'claim');
+    fed(world, claim);
+    ran('remove 20', world.run(['remove', '20']));
+    return { world, claim };
+  };
+
+  test('a claim the feed placed, then remove 20, then the same claim again: the plan file is byte for byte as the remove left it', () => {
+    const { world, claim } = takenOut();
+    const left = world.planText('app');
+    fed(world, claim);
+    assert.strictEqual(world.planText('app'), left);
+  });
+
+  test('the same removal, then a show, an edit, an add of another issue, a go and a move, the old claim fed after each: app#20 is still out', () => {
+    const { world, claim } = takenOut();
+    for (const args of [['show'], ['edit', '2', '--name', 'the', 'renamed', 'batch'], ['add', '9', '--batch', '3'], ['go', '2'], ['move', '4', '3']]) {
+      ran(args.join(' '), world.run(args));
+      const before = world.plan('app');
+      fed(world, claim);
+      assert.deepStrictEqual(world.plan('app'), before, `after ${args.join(' ')}`);
+    }
+  });
+
+  test('the same removal, then a claim made after it: app#20 is in batch one again', () => {
+    const { world } = takenOut();
+    fed(world, event(20, 'claim'));
+    assert.deepStrictEqual(world.plan('app'), { batches: [HELD, ...WAITS] });
+  });
+
+  test('add 20 --batch 1, then a leave made before it: app#20 stays in', () => {
+    const world = shownWorld({
+      issues: { [APP]: [ghIssue(11, ['status:building']), ghIssue(20, ['status:specced'])] },
+      plans: { app: { batches: [ONE] } },
+    });
+    const leave = event(20, 'leave');
+    ran('add 20 --batch 1', world.run(['add', '20', '--batch', '1']));
+    fed(world, leave);
+    assert.deepStrictEqual(world.plan('app'), { batches: [HELD] });
+  });
+
+  test('app#20 in waiting batch two, then add 20 --batch 1, which moves it, or add 20 --batch 2, refused since two holds it already: a leave made before the add takes it out of neither', () => {
+    const [TWO, REST] = [[issue(12), issue(20)], [issue(12)]].map((held) => batchOf('two', 'waiting', ...held));
+    for (const [to, code, batches] of [['1', 0, [HELD, REST]], ['2', 1, [ONE, TWO]]]) {
+      const world = shownWorld({
+        issues: { [APP]: [ghIssue(11, ['status:building']), ghIssue(12, ['status:specced']), ghIssue(20, ['status:specced'])] },
+        plans: { app: { batches: [ONE, TWO] } },
+      });
+      const leave = event(20, 'leave');
+      const res = world.run(['add', '20', '--batch', to]);
+      assert.strictEqual(res.code, code, `add 20 --batch ${to} (${said(res)})`);
+      fed(world, leave);
+      assert.deepStrictEqual(world.plan('app'), { batches }, `after add 20 --batch ${to}`);
+    }
+  });
+
+  test('app#20 taken out, then a claim of app#9 two days ahead of the clock: the old claim of app#20 still leaves it out, and a leave of app#9 made next takes that out, its claim taken as now', () => {
+    const { world, claim } = takenOut();
+    fed(world, { ...event(9, 'claim'), ms: Date.now() + 2 * 86400000 });
+    fed(world, claim);
+    assert.deepStrictEqual(world.plan('app'), { batches: [{ ...ONE, issues: [issue(11), issue(9)] }, ...WAITS] }, 'the old claim');
+    fed(world, event(9, 'leave'));
+    assert.deepStrictEqual(world.plan('app'), { batches: [ONE, ...WAITS] }, 'the leave of app#9');
+  });
+
+  test('app#20 at status:blocked, so a show takes it out: a claim made before GitHub was asked leaves it out, and one made while GitHub was answering puts it in', async (t) => {
+    const world = mkBatchWorld({
+      viewWaitMs: 1000,
+      issues: { [APP]: [ghIssue(11, ['status:building']), ghIssue(20, ['status:blocked'])] },
+      plans: { app: { batches: [HELD] } },
+    });
+    const before = event(20, 'claim');
+    const shown = endedRun(world.startRun(['show']));
+    await t.waitFor(() => assert.ok(world.gh.asked() > 0, 'the show asked GitHub'), { timeout: SPAWN_TIMEOUT });
+    const since = event(20, 'claim');
+    ran('show', await shown);
+    fed(world, before);
+    assert.deepStrictEqual(world.plan('app'), { batches: [ONE] }, 'the claim from before');
+    fed(world, since);
+    assert.deepStrictEqual(world.plan('app'), { batches: [HELD] }, 'the claim from after');
+  });
+
+  test('a batch a show dropped, its every issue closed, then an older claim of one of them: no batch holds it', () => {
+    const world = mkBatchWorld({
+      issues: { [APP]: [ghIssue(11, ['status:building']), ghIssue(20, ['status:complete'], 'closed'), ghIssue(21, ['status:complete'], 'closed')] },
+      plans: { app: { batches: [batchOf('done', 'complete', issue(20), issue(21)), ONE] } },
+    });
+    const claim = event(20, 'claim');
+    world.show();
+    fed(world, claim);
+    assert.deepStrictEqual(world.plan('app'), { batches: [ONE] });
+  });
+
+  test('a remove of app#20 and the feed of its older claim, one landing while the plan lock keeps the other waiting: app#20 is out, whichever landed first', async (t) => {
+    const world = mkBatchWorld({
+      issues: { [APP]: [ghIssue(11, ['status:building']), ghIssue(20, ['status:building'])] },
+      plans: { app: { batches: [HELD] } },
+    });
+    const before = world.planText('app');
+    const claim = event(20, 'claim');
+    const remove = () => endedRun(world.startRun(['remove', '20']));
+    const feed = () => endedRun(world.startFeed(eventsOf(world, [claim])));
+    for (const [what, first, second] of [['the remove', remove, feed], ['the feed', feed, remove]]) {
+      world.writePlan(before);
+      ran(what, await first());
+      const left = world.planText('app');
+      // The plan as the first left it goes in under the held lock, so which of the two lands first is certain.
+      world.writePlan(before);
+      const lock = await world.holdLock(t);
+      const waiting = second();
+      world.writePlan(left);
+      await lock.release();
+      ran(`the one behind ${what}`, await waiting);
+      assert.deepStrictEqual(world.plan('app'), { batches: [ONE] }, `${what} first`);
+    }
+  });
+});
+
 describe('batch feed: start', () => {
   test('start brings the folder\'s plan up to GitHub, and its answer holds one note naming both issues it could not read, app#15 and lib#7', () => {
     const world = mkBatchWorld({
@@ -483,16 +615,32 @@ describe('batch feed: start, the plan alone', () => {
 });
 
 describe('batch feed: a bad request', () => {
-  test('a request that is not JSON or names no op it knows: exit 2 with a line on stderr, and the plan as it was', () => {
+  /** A world of one waiting batch, and what a `request` it refuses is held to: exit 2, one line on stderr holding `line`, the plan as it was. */
+  const refusing = () => {
     const world = mkBatchWorld({ plans: { app: { batches: [batchOf('one', 'waiting', issue(12))] } } });
     const before = world.planText('app');
-    const requests = ['not json', { op: 'stir', folder: world.folderOf('app'), session: SESSION }];
-    for (const request of requests) {
+    const refused = (request, line) => {
       const res = world.feed(request);
       assert.strictEqual(res.code, 2, `${JSON.stringify(request)}: exit 2 (${said(res)})`);
-      assert.strictEqual(res.err.trim().length > 0, true, `${JSON.stringify(request)}: a usage line (${said(res)})`);
-    }
-    assert.strictEqual(world.planText('app'), before, 'the plan as it was');
+      assert.match(res.err.trim(), line, JSON.stringify(request));
+      assert.strictEqual(world.planText('app'), before, `${JSON.stringify(request)}: the plan as it was`);
+    };
+    return { world, refused };
+  };
+  const { ms: _, ...untimed } = event(20, 'claim');
+
+  test('a request that is not JSON, names no op it knows, or holds an event with a time of 0, or one with no time beside one of no known kind: its usage line', () => {
+    const { world, refused } = refusing();
+    const requests = [
+      'not json', { op: 'stir', folder: world.folderOf('app'), session: SESSION },
+      eventsOf(world, [{ ...untimed, ms: 0 }]), eventsOf(world, [untimed, event(21, 'stir')]),
+    ];
+    for (const request of requests) refused(request, /^batch: usage: feed\.js .*$/);
+  });
+
+  test('an event with no time, as a chat holding older hooks sends it, alone or beside one with its time: a line naming /reload-plugins, not the usage', () => {
+    const { world, refused } = refusing();
+    for (const events of [[untimed], [event(21, 'claim'), untimed]]) refused(eventsOf(world, events), /^batch: (?!usage).*older hooks.*\/reload-plugins.*$/);
   });
 });
 

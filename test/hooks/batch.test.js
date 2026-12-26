@@ -1,7 +1,8 @@
 // Tests for hooks/mods/batch.js, the batch plan's rules, pure over plain data: planOf, currentIndex and batchLine
 // (the batch in hand and the line's batch), contextLine and namingDue, unbatchedCount, stopNote, journalEvents
 // (gh journal lines as claim, leave and park events), planHealed (order, ids, names, an issue listed twice),
-// listOf, listRead, listedAt and listBlanked (a session's shown list), planAfter, planAfterEvents, planCaughtUp (GitHub's
+// listOf, listRead, listedAt and listBlanked (a session's shown list), planAfter, planAfterEvents and planStamped (the
+// time each issue last went in or out, which an older event cannot undo), planCaughtUp (GitHub's
 // answers: leaves, shipped batches dropped, a claimed agent:ok issue moved apart, each status set), planMoved, admit,
 // namingRefusal, planEdited, unspecced and capRefusal; and batch-hook.js's batchPromptGather (its refresh and
 // its reads) over an in-memory io. Verbs and the program: test/scripts/batch/; wiring: test/mods/.
@@ -24,6 +25,8 @@ const T = 'sess-2';
 const WORK = 'harness';
 
 const planWith = (...batches) => ({ batches });
+/** A plan of `batches` whose stamps are `times`, each `[number, ms, repo]`, of the app repo by default. */
+const stamped = (times, ...batches) => ({ ...planWith(...batches), stamps: times.map(([number, ms, repo = APP]) => ({ repo, number, ms })) });
 const waiting = (name, ...issues) => planBatch(name, 'waiting', ...issues);
 const building = (name, ...issues) => planBatch(name, 'building', ...issues);
 const complete = (name, ...issues) => planBatch(name, 'complete', ...issues);
@@ -128,6 +131,13 @@ describe('batch: planOf', () => {
       ['id', 'name', 'description', 'status', 'issues'],
       ['id', 'name', 'status', 'issues'],
     ], 'the keys in the file\'s order');
+  });
+
+  test('stamps are kept; one with no number, or a time of 0, 1.5 or "200", is left out, and a file holding no sound one has no stamps key', () => {
+    const [sound, ...others] = [{ number: 1, ms: 200 }, { ms: 200 }, { number: 2, ms: 0 }, { number: 3, ms: 1.5 }, { number: 4, ms: '200' }].map((s) => ({ repo: APP, ...s }));
+    const batches = [waiting('a', planIssue(1))];
+    assert.deepStrictEqual(batch().planOf(JSON.stringify({ batches, stamps: [sound, ...others] })), { batches, stamps: [sound] });
+    assert.deepStrictEqual(batch().planOf(JSON.stringify({ batches, stamps: others })), { batches });
   });
 
   test('an absent or blank file is the empty plan; a text with no batches list throws', () => {
@@ -340,6 +350,8 @@ describe('batch: stopNote', () => {
 });
 
 describe('batch: journalEvents', () => {
+  const at100 = (each) => ({ ...each, ms: 100 });
+
   test('building is a claim; backlog and blocked a leave; qa, complete and a close a park; inbox and specced no event', () => {
     const lines = [
       ghEntry({ repo: REPO, numbers: [1], add: ['status:building', 'agent:claimed'], remove: ['status:specced'] }),
@@ -350,7 +362,7 @@ describe('batch: journalEvents', () => {
       ghEntry({ repo: REPO, numbers: [7], add: ['status:backlog'] }),
       ghEntry({ repo: REPO, numbers: [8], add: ['status:blocked'] }),
       ghEntry({ repo: LIB, numbers: [9], sub: 'close' }),
-    ];
+    ].map(at100);
     assert.deepStrictEqual(batch().journalEvents(lines), [
       { repo: REPO, number: 1, kind: 'claim', session: S },
       { repo: LIB, number: 2, kind: 'park', session: S },
@@ -359,17 +371,17 @@ describe('batch: journalEvents', () => {
       { repo: REPO, number: 7, kind: 'leave', session: S },
       { repo: REPO, number: 8, kind: 'leave', session: S },
       { repo: LIB, number: 9, kind: 'park', session: S },
-    ]);
+    ].map(at100));
   });
 
-  test('each event carries the session its line names, and null for a line naming none', () => {
+  test('lines of times 100 and 200: each event carries its own line\'s time, and the session its line names, null for a line naming none', () => {
     const lines = [
-      ghEntry({ numbers: [1], add: ['status:building'], session: T }),
-      ghEntry({ numbers: [2], add: ['status:qa'], session: '' }),
+      ghEntry({ ms: 100, numbers: [1], add: ['status:building'], session: T }),
+      ghEntry({ ms: 200, numbers: [2], add: ['status:qa'], session: '' }),
     ];
     assert.deepStrictEqual(batch().journalEvents(lines), [
-      { repo: REPO, number: 1, kind: 'claim', session: T },
-      { repo: REPO, number: 2, kind: 'park', session: null },
+      { repo: REPO, number: 1, kind: 'claim', session: T, ms: 100 },
+      { repo: REPO, number: 2, kind: 'park', session: null, ms: 200 },
     ]);
   });
 
@@ -538,10 +550,10 @@ describe('batch: planAfter', () => {
 
 describe('batch: planAfterEvents, the session\'s own plan', () => {
   const OWN = frozen(planWith(waiting('a', planIssue(1), planIssue(7, LIB))));
-  const by = (e, session) => ({ ...e, session });
+  const by = (e, session) => ({ ...e, session, ms: 100 });
 
-  test('a leave of an issue the plan lists, by any session: the issue leaves it', () => {
-    assert.deepStrictEqual(batch().planAfterEvents(OWN, [by(event(7, 'leave', LIB), T)], S), planWith(waiting('a', planIssue(1))));
+  test('a leave of an issue the plan lists, by any session: the issue leaves it, its time kept', () => {
+    assert.deepStrictEqual(batch().planAfterEvents(OWN, [by(event(7, 'leave', LIB), T)], S), stamped([[7, 100, LIB]], waiting('a', planIssue(1))));
   });
 
   test('a claim the plan does not list by the chain\'s own session: a new batch at building, ahead of the waiting one', () => {
@@ -556,6 +568,59 @@ describe('batch: planAfterEvents, the session\'s own plan', () => {
     for (const [shape, from, chain] of shapes) {
       assert.deepStrictEqual(batch().planAfterEvents(OWN, [by(event(21, 'claim'), from)], chain), OWN, shape);
     }
+  });
+});
+
+describe('batch: planAfterEvents, each event against its issue\'s stamp', () => {
+  const [one, twenty] = [1, 20].map((n) => planIssue(n, APP));
+  const B = waiting('b', planIssue(2, APP));
+  /** The plan after S's events of issue `twenty`, each `[kind, ms]`. */
+  const moved = (plan, ...events) => batch().planAfterEvents(plan, events.map(([kind, ms]) => ({ ...event(20, kind, APP), session: S, ms })), S);
+
+  test('app#20 taken out at 200: a claim of 100 or of 200 leaves the plan as it was; one of 201 puts it in the first building batch', () => {
+    const out = frozen(stamped([[20, 200]], building('a', one), B));
+    for (const ms of [100, 200]) assert.deepStrictEqual(moved(out, ['claim', ms]), out, `a claim of ${ms}`);
+    assert.deepStrictEqual(moved(out, ['claim', 201]), stamped([[20, 201]], building('a', one, twenty), B));
+  });
+
+  test('app#20 put in at 200: a leave of 100 leaves it in; one of 300 takes it out', () => {
+    const held = frozen(stamped([[20, 200]], building('a', one, twenty), B));
+    assert.deepStrictEqual(moved(held, ['leave', 100]), held);
+    assert.deepStrictEqual(moved(held, ['leave', 300]), stamped([[20, 300]], building('a', one), B));
+  });
+
+  test('two events of app#20 in one call: a claim of 100 then a leave of 200 leave it out; a leave of 100 then a claim of 200 leave it in', () => {
+    const out = planWith(building('a', one), B);
+    const held = planWith(building('a', one, twenty), B);
+    for (const [what, plan] of [['not listed before', out], ['listed before', held]]) {
+      assert.deepStrictEqual(moved(frozen(plan), ['claim', 100], ['leave', 200]).batches, out.batches, `${what}, out`);
+      assert.deepStrictEqual(moved(frozen(plan), ['leave', 100], ['claim', 200]).batches, held.batches, `${what}, in`);
+    }
+  });
+});
+
+describe('batch: planStamped', () => {
+  const DAY = 86400000;
+  const NOW = 5 * DAY;
+  const [a, b, c] = [1, 2, 3].map((n) => planIssue(n, APP));
+  /** `plan`'s stamps by issue number: `{ [number]: ms }`. */
+  const timesIn = (plan) => Object.fromEntries((plan.stamps ?? []).map((s) => [s.number, s.ms]));
+
+  test('app#1 and app#2 before, app#2 and app#3 after: app#1 and app#3 alone take the time, over the one app#1 had; the other stamps stay, one over a day old goes', () => {
+    const held = [[1, NOW - 5000], [7, NOW - 5000], [8, NOW - DAY], [9, NOW - DAY - 1]];
+    const next = batch().planStamped(frozen(stamped(held, waiting('a', a, b))), frozen(stamped(held, waiting('a', b, c))), NOW);
+    assert.deepStrictEqual(next.batches, [waiting('a', b, c)]);
+    assert.deepStrictEqual(timesIn(next), { 1: NOW, 3: NOW, 7: NOW - 5000, 8: NOW - DAY });
+  });
+
+  test('app#3 put in at a time the events of the same call set: that time stays', () => {
+    const next = batch().planStamped(frozen(planWith(waiting('a', a))), frozen(stamped([[3, NOW - 100]], waiting('a', a, c))), NOW);
+    assert.deepStrictEqual(timesIn(next), { 3: NOW - 100 });
+  });
+
+  test('a batch renamed, no issue in or out and no stamp before: no stamps key', () => {
+    const renamed = planWith(waiting(NAME, a));
+    assert.deepStrictEqual(batch().planStamped(frozen(planWith(waiting('a', a))), frozen(renamed), NOW), renamed);
   });
 });
 

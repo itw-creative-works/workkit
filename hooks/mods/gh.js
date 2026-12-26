@@ -1,18 +1,18 @@
 /**
  * hooks/mods/gh.js: the gh reads the guards make, each spelled once: an
- * issue's JSON view's argv, the open issues at a status: label or all of them, and the repos some
+ * issue's JSON view's argv, the open issues at a status: label, all of them or those changed last, and the repos some
  * graphql Repository node ids are, and the texts a gh guard answers with around them, the cause a
  * failed or empty read names among them (ghSaid, readWhy, boundedGh, the engine's too). Plain
  * functions over the `run` a gatherer hands them; the answers' readers are
  * proof.js's, the node read's reach-guard.js's (nodeReposOf), which runs it for a graphql creation alone.
- * Beside them, the graphql issues read many issues share (`workkit batch`, the commit gate,
- * the ship, proof-guard and spec-guard): its argv, its query's reader, its answers' reader and its one reader (readIssues).
+ * Beside them, the graphql issues read of every caller that reads many issues at once: its argv, its
+ * query's reader, its answers' reader and its one reader (readIssues).
  */
 
 import { isPlain, parseJson } from './settings.js';
 import { firstErrLine } from './text.js';
 
-/** The bound on one gh read, in ms: a hook's and a `workkit public` verb's issue view, an issues read. */
+/** The bound on one gh read, in ms: an issue view, whoever makes it, and an issues read. */
 export const GH_TIMEOUT_MS = 5000;
 
 // The most issues one issues read asks for (issuesReadArgv): readIssues makes one request per this many of a repo (readRuns).
@@ -133,6 +133,17 @@ export async function stageList(run, stage, { repo = '', ...init } = {}) {
   return answerOf(await run(stageListArgv(stage, { repo }), init));
 }
 
+/**
+ * The argv of a repo's open issues changed last, the newest change first: one page, ISSUES_PER_READ of them with the pull
+ * requests the route counts among them then left out, over REST, which a cloud session serves too.
+ * @param {string} [repo] owner/name; '' for the folder's, as gh picks it
+ * @returns {string[]} `gh` first; its answer a JSON list, each `{ number, title, body, labels }`, a label `{ name }`
+ */
+export const changedIssuesArgv = (repo = '') => [
+  'gh', 'api', `repos/${repo || '{owner}/{repo}'}/issues?state=open&sort=updated&direction=desc&per_page=${ISSUES_PER_READ}`,
+  '--jq', '[.[] | select(.pull_request == null) | {number, title, body, labels: [.labels[] | {name}]}]',
+];
+
 /** The stage of an issue being built, the label a build's start adds: the one spelling the building reads take. */
 export const BUILDING = 'status:building';
 
@@ -184,6 +195,7 @@ export const ISSUE_READ_FIELDS = {
   state: { select: 'state', rest: (issue) => (issue.pull_request?.merged_at ? 'MERGED' : issue.state.toUpperCase()) },
   labels: { select: 'labels(first: 100) { nodes { name } }', rest: (issue) => ({ nodes: issue.labels.map(({ name }) => ({ name })) }) },
   url: { select: 'url', rest: (issue) => issue.html_url },
+  title: { select: 'title', rest: (issue) => issue.title },
   body: { select: 'body', rest: (issue) => issue.body || '' },
   comments: {
     select: 'comments(first: 100) { totalCount nodes { body } }',

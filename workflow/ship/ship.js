@@ -29,10 +29,8 @@ const { watchCi } = require('./watch');
 const { closeShipped } = require('./close');
 const { publishTree } = require('./publish');
 const {
-  deployScript, runDeploy, shipRun,
+  deployScript, takeDeploy, returnDeploy, runDeploy,
 } = require('./deploy');
-const { editSessionPass } = require('../lib/session-pass');
-const { deployKept, deployStart, useUp } = require('../../hooks/mods/owner-pass.js');
 const {
   DEFAULT_STAGE, STAGES, UNPARSED, unparsedRoot,
 } = require('../../hooks/mods/stages.js');
@@ -294,21 +292,9 @@ const publishStage = (ctx) => {
 };
 
 /**
- * The deploy script run as the ship's own deploy run (shipRun), which takes the deploy grant before the script runs
- * (deployStart) and gives it back when the script fails (deployKept); a pass that cannot be written is one line.
- */
-const shipDeploy = async (root, name) => {
-  const taken = await editSessionPass('ship', root, (held) => deployStart(held, shipRun(), root));
-  if (taken !== null) say(`the deploy's grant could not be taken: ${taken}`);
-  if (runDeploy(root, name, say) === 0) return 0;
-  const back = await editSessionPass('ship', root, (held) => deployKept(held, shipRun()));
-  if (back !== null) say(`the deploy failed, but its grant could not be given back: ${back}`);
-  return 1;
-};
-
-/**
- * The deploy script between the deploy hooks; a repo with none deploys nothing and fires neither, a held deploy grant used
- * up (useUp), since his word for a deploy has nothing left to run there.
+ * The deploy script between the deploy hooks, its grant taken for the ship's own run before the script runs and given back
+ * when it fails; a repo with none deploys nothing and fires neither, a held deploy grant used up all the same, since his
+ * word for a deploy has nothing left to run there.
  */
 const deployStage = async (ctx) => {
   const { root, progress } = ctx;
@@ -321,8 +307,7 @@ const deployStage = async (ctx) => {
     return 1;
   }
   if (name === null) {
-    const kept = await editSessionPass('ship', root, (held) => useUp(held, 'deploy'));
-    if (kept !== null) say(`the deploy's grant could not be used up: ${kept}`);
+    await takeDeploy(root, say);
     say('no deploy or release script, so nothing was deployed');
     return 0;
   }
@@ -330,7 +315,11 @@ const deployStage = async (ctx) => {
     key,
     version,
     write: async () => {
-      if (await shipDeploy(root, name) !== 0) return null;
+      await takeDeploy(root, say);
+      if (runDeploy(root, name, say) !== 0) {
+        await returnDeploy(root, say);
+        return null;
+      }
       record(progress, 'deploy', true);
       return { key, what: 'the deploy' };
     },

@@ -10,8 +10,11 @@ const { mods, textOf } = require('../lib/mods-inputs');
 
 const say = (count, marker) => textOf(mods('checkpoint').checkpointContext(count, marker));
 
+const IDLE = '[Cross-session idle notice] "uds:/tmp/a.sock", which you asked to be notified about, is idle now. Its harness reports: «May I run the tests again?».';
+
 // [label, prompt text, delivered by Claude Code itself]: each frame line alone
-// and inside longer text, a tag opening, the owner's paste, plain text.
+// and inside longer text, a tag opening, the owner's paste, plain text; an idle
+// notice and the line that takes a chat up again, each whole and beside his words.
 const PROMPTS = [
   ['the notification frame alone', '[SYSTEM NOTIFICATION - NOT USER INPUT]', true],
   ['the notification frame in longer text', 'A background task ended.\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nIt exited 0.', true],
@@ -45,6 +48,21 @@ const PROMPTS = [
   ['a blocked command\'s permission grant', 'Permission granted for this exact command: python3 -c "re.compile(\'(?:a)\')"', true],
   ['a grant for several commands', 'Permission granted for these exact commands:\ngit status', true],
   ['owner prose quoting the grant words mid-line', 'why did it say Permission granted for this exact command?', false],
+  ['an idle notice quoting a question', IDLE, true],
+  ['an idle notice with a space before it and a line end after it', ` ${IDLE}\n`, true],
+  ['owner prose with an idle notice after it on its line', `what is this? ${IDLE}`, false],
+  ['owner prose with an idle notice on the next line', `what is this?\n${IDLE}`, false],
+  ['an idle notice with his words on the next line', `${IDLE}\nwhat does it want?`, false],
+  ['owner prose opening with the notice\'s name, no brackets', 'Cross-session idle notice, what is that?', false],
+  ['owner prose on the notice\'s own line, right after its tag', '[Cross-session idle notice] what is this message and why do I get it?', false],
+  ['the line that takes a chat up again', 'Continue from where you left off.', true],
+  ['that line with his words after it', 'Continue from where you left off. Then run the tests.', false],
+  ['that line with his words on the next', 'Continue from where you left off.\nThen run the tests.', false],
+  ['that line in small letters', 'continue from where you left off.', false],
+  ['that line with no full stop', 'Continue from where you left off', false],
+  ['a teammate\'s message', '<teammate-message teammate_id="a" color="blue">\nthe build is green\n</teammate-message>', true],
+  ['owner prose naming the teammate\'s tag', 'why does <teammate-message teammate_id="a"> show up?', false],
+  ['a paste opening with another tag that holds fields', '<div class="x">\nwhy is this box empty?\n</div>', false],
 ];
 
 describe('docs-checkpoint: the compact count', () => {
@@ -68,7 +86,7 @@ describe('docs-checkpoint: the compact count', () => {
 });
 
 describe('docs-checkpoint: a system-delivered prompt', () => {
-  test("isSystemPrompt: a frame line, alone or inside longer text, or a tag opening is Claude Code's; a paste or plain text is the owner's", () => {
+  test("isSystemPrompt: a frame line, alone or inside longer text, a tag opening, or an idle notice or a resumed chat's line and nothing else is Claude Code's; a paste or plain text is the owner's", () => {
     for (const [label, text, system] of PROMPTS) assert.strictEqual(mods('frame').isSystemPrompt(text), system, label);
   });
 

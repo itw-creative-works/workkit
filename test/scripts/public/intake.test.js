@@ -9,10 +9,12 @@ const {
   describe, test,
 } = require('../../lib/harness');
 const {
-  mkPublicWorld, publicLine, said, PRIVATE, PUBLIC,
+  mkPublicWorld, publicLine, said, SESSION, shimSession, PRIVATE, PUBLIC,
 } = require('./helpers');
 const { holdWork } = require('../../lib/held-work');
 const { refusalMiss } = require('../../lib/mod-fixtures.mjs');
+const { sectionsOf, CAPTURED_REST } = require('../../tower/spec-bodies');
+const { misses } = require('../../../tower/app/targets/web/src/assets/js/libs/tower/github/issue-format.js');
 
 const REPORT = {
   number: 44,
@@ -29,7 +31,7 @@ const INTAKE_WORDING = "Thanks for the report. We're tracking this internally. T
 const madeIssues = (world) => world.gh.issues(PRIVATE).filter((i) => i.number > PRIVATE_OPEN.number);
 
 describe('workkit public intake', () => {
-  test('intake takes an open public issue with no status: label: one private inbox issue with the Public: line and the quoted report, one intake comment, status:inbox on the public issue', () => {
+  test('case 23: intake takes an open public issue with no status: label: one private inbox issue with the Public: line and the quoted report, one intake comment, status:inbox on the public issue', () => {
     const world = mkPublicWorld({ issues: { public: [REPORT], private: [PRIVATE_OPEN] } });
     const res = world.run(['intake']);
     assert.strictEqual(res.code, 0, `intake exits 0 (${said(res)})`);
@@ -40,11 +42,15 @@ describe('workkit public intake', () => {
     assert.deepStrictEqual([...issue.labels].sort(), ['status:inbox', 'type:idea'], 'it carries status:inbox and type:idea, as every capture does');
     const lines = issue.body.split('\n');
     assert.strictEqual(lines[0], publicLine(44), 'its first body line is the Public: link');
-    assert.ok(issue.body.includes(REPORT.author), `the reporter's login is named, got: ${issue.body}`);
-    const quoted = lines.filter((l) => l.startsWith('>'));
+    const { '## Problem': problem, ...rest } = sectionsOf(issue.body);
+    assert.ok(problem.includes(REPORT.author), `the reporter's login is named, got: ${issue.body}`);
+    const quoted = problem.split('\n').filter((l) => l.startsWith('>'));
     for (const want of [REPORT.title, ...REPORT.body.split('\n')]) {
       assert.ok(quoted.some((l) => l.includes(want)), `the report's ${JSON.stringify(want)} is quoted, got: ${issue.body}`);
     }
+    assert.deepStrictEqual(rest, CAPTURED_REST, 'nothing made up beside it');
+    assert.strictEqual(issue.title, 'note: jsDelivr serves nothing over 20 MB', 'the reporter\'s title, which names no area');
+    assert.deepStrictEqual(misses(issue, 'inbox'), [], 'it passes at filing');
 
     const pub = world.gh.issue(PUBLIC, 44);
     assert.strictEqual(pub.comments.length, 1, `one comment on the public issue, got: ${JSON.stringify(pub.comments)}`);
@@ -135,9 +141,6 @@ describe('workkit public intake', () => {
 });
 
 describe('workkit public intake: a chat holding no work folder', () => {
-  // A run from a Claude chat: its session id, and CLAUDECODE as Claude Code sets it.
-  const SESSION = { CLAUDE_CODE_SESSION_ID: 'sess-w', CLAUDECODE: '1' };
-
   test('a report to file: the work-guard\'s line for this issue create once, exit 1, nothing written on either repo; once the chat holds harness, it is taken in', () => {
     const second = { ...REPORT, number: 45, title: 'A second report' };
     const world = mkPublicWorld({ issues: { public: [REPORT, second], private: [PRIVATE_OPEN] } });
@@ -150,6 +153,18 @@ describe('workkit public intake: a chat holding no work folder', () => {
     const taken = world.run(['intake'], SESSION);
     assert.strictEqual(taken.code, 0, `holding harness: ${said(taken)}`);
     assert.strictEqual(madeIssues(world).length, 2, 'both reports filed');
+  });
+
+  test('case 23: through the gh shim of a session holding harness, a report holding headings of its own passes the gate and is filed', () => {
+    const body = '## Steps\n\nOpen the list.\n\n```\nhttp 404\n```\n\n- Open: is it the size?';
+    const world = mkPublicWorld({ issues: { public: [{ ...REPORT, body }], private: [PRIVATE_OPEN] } });
+    holdWork(world.repo.replace(/\\/g, '/'), SESSION.CLAUDE_CODE_SESSION_ID, path.join(world.home, '.workkit'));
+    const res = world.run(['intake'], shimSession(world));
+    assert.strictEqual(res.code, 0, said(res));
+    const [issue] = madeIssues(world);
+    assert.strictEqual(issue.body.split('\n')[0], publicLine(44), 'its first line is the Public: link');
+    for (const line of body.split('\n').filter(Boolean)) assert.ok(issue.body.includes(`> ${line}`), `${line} is quoted, got: ${issue.body}`);
+    assert.deepStrictEqual(misses(issue, 'inbox'), [], 'it passes at filing');
   });
 
   test('a report already filed, its public side unfinished: no create, so the comment and the label land with no folder held', () => {
@@ -167,7 +182,7 @@ describe('workkit public: a repo with no public key', () => {
       number: 12, title: 'Split the lists', body: `${publicLine(44)}\n\nThe fix.`, labels: ['status:qa', 'type:bug'],
     };
     const world = mkPublicWorld({
-      paired: false,
+      paired: null,
       issues: { public: [{ ...REPORT, labels: ['status:building'] }, { ...REPORT, number: 47, labels: [] }], private: [linked] },
     });
     const intake = world.run(['intake']);

@@ -12,7 +12,7 @@ const path = require('path');
 const { fileURLToPath } = require('url');
 const assert = require('node:assert/strict');
 const {
-  describe, test, run, start, alive, pidIn, mkTmp, SPAWN_TIMEOUT,
+  describe, test, run, start, alive, pidIn, mkTmp, SPAWN_TIMEOUT, suiteTimeout,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, BASH, NO_RC, shellPath, jsPath, which, joinPath, stubToolJs, handOverJs, linkTool, spawnBash, NODE_DIR, SYSTEM_PATH, skipWithoutModes,
@@ -32,10 +32,14 @@ const { linesOf } = require('../lib/run-lists');
 const { coreBin } = require('../lib/workkit-bin');
 const { SUITE } = require('../lib/runner-world');
 const {
-  SESSION_ID, passFile, plantPass, heldLines, recordLines, lockPass, NOT_WRITTEN, OPENS,
+  SESSION_ID, passFile, plantPass, heldLines, recordLines, usedLine, keptLine, recordOf, lockPass, NOT_WRITTEN, OPENS,
 } = require('../lib/ship-pass');
 const { silent, ended, reap, deadPid } = require('../lib/supervise');
 const { said } = require('../lib/mods-inputs');
+const { copyHooksReach } = require('../lib/hooks-reach');
+
+// Every case is a real npm run, the deploy's with real pushes inside it: past the runner's 10 minutes on a busy Mac.
+suiteTimeout(1_200_000);
 
 const ROOT = path.join(__dirname, '..', '..');
 const KIT_HOOKS = path.join(ROOT, 'workflow', 'githooks');
@@ -108,7 +112,8 @@ const kitLines = (text) => linesOf(text).filter((line) => KIT_LINE.test(line));
 
 // What the wrapper's run reaches in the kit, by its path from the kit root: the
 // engine, whose Node half runs the test event, the hooks' rules it reads (the
-// hold's, the records', the CHANGELOG check's) and the default settings.
+// hold's, the records', the CHANGELOG check's) and the default settings; what the
+// hooks load outside themselves comes beside them (copyHooksReach).
 const WRAPPER_PARTS = ['workflow', 'hooks', 'defaults/settings.json'];
 
 // The wrapper and what it reaches, copied in the kit's layout to <world.root>/kit
@@ -121,6 +126,7 @@ const mkWrapperCopy = (world) => {
   for (const part of WRAPPER_PARTS) {
     fs.cpSync(path.join(ROOT, ...part.split('/')), path.join(kit, ...part.split('/')), { recursive: true });
   }
+  copyHooksReach(kit);
   fs.mkdirSync(claude, { recursive: true });
   fs.symlinkSync(path.join(kit, 'workflow'), path.join(claude, 'workkit'), 'junction');
   const file = path.join(kit, 'workflow', 'script-shell.sh');
@@ -762,12 +768,14 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
     const SESSION = { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: SESSION_ID };
     // A push of HEAD to a branch of the world's remote, as a deploy script spells one.
     const pushTo = (branch) => `git push -q "$WORKKIT_CASE_REMOTE" HEAD:refs/heads/${branch}`;
-    // A script's look at its run: one JSON line per call, the npm event, the WORKKIT_DEPLOY it sees and the ship
+    // The outermost of the runs a script stands in, as its own source reads it: null in none.
+    const OUTER_RUN = "((process.env.WORKKIT_RUN ?? '').split(' ')[0] || null)";
+    // A script's look at its run: one JSON line per call, the npm event, the outermost run it sees and the ship
     // pass's text at that moment, appended to WORKKIT_CASE_PEEK.
     const PEEK_JS = [
       "const fs = require('fs');",
       "const pass = fs.existsSync(process.env.WORKKIT_CASE_PASS) ? fs.readFileSync(process.env.WORKKIT_CASE_PASS, 'utf8') : null;",
-      'fs.appendFileSync(process.env.WORKKIT_CASE_PEEK, `${JSON.stringify({ event: process.env.npm_lifecycle_event, run: process.env.WORKKIT_DEPLOY ?? null, pass })}\\n`);',
+      `fs.appendFileSync(process.env.WORKKIT_CASE_PEEK, \`\${JSON.stringify({ event: process.env.npm_lifecycle_event, run: ${OUTER_RUN}, pass })}\\n\`);`,
     ].join('\n');
     const BLOCKED = 'ship-guard: BLOCKED this deploy: the owner has not asked for it.';
     // The end of the line a deploy run is refused with under a node nodeAt makes v20.15.1.
@@ -898,7 +906,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       assert.ok(printed(res, 'three-ran'), `the third workspace still ran, got: ${res.out}`);
       const [first] = w.peeks().map((p) => p.run);
       assert.ok(first, `the run's id, got: ${JSON.stringify(w.peeks())}`);
-      assert.deepStrictEqual([w.grants(), w.records()], [['deploy'], [`kept deploy ${first}`]], 'deploy held, the run kept, no used record');
+      assert.deepStrictEqual([w.grants(), w.records()], [['deploy'], [keptLine(first, 'deploy')]], 'deploy held, the run kept, no used record');
 
       fs.writeFileSync(path.join(w.repo, 'packages', 'two', 'package.json'), JSON.stringify({ name: 'two', scripts: { deploy: notes('two') } }));
       const rerun = w.runs('deploy', { args: ['--workspaces'] });
@@ -906,7 +914,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const second = w.peeks().at(-1).run;
       assert.notStrictEqual(second, first, 'the rerun is a run of its own');
       assert.deepStrictEqual(w.grants(), [], 'the rerun took deploy');
-      assert.ok(w.records().includes(`used deploy ${second}`), `the rerun's used record, got: ${w.records()}`);
+      assert.ok(w.records().includes(usedLine(second, 'deploy')), `the rerun's used record, got: ${w.records()}`);
       w.done();
     });
 
@@ -916,7 +924,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       assert.notStrictEqual(res.code, 0, `npm ends non-zero, got: ${res.out} ${res.err}`);
       assert.ok(printed(res, 'two-ran'), `the second workspace ran, got: ${res.out}`);
       const [run] = w.peeks().map((p) => p.run);
-      assert.deepStrictEqual([w.grants(), w.records()], [['deploy'], [`kept deploy ${run}`]], 'deploy held, no used record');
+      assert.deepStrictEqual([w.grants(), w.records()], [['deploy'], [keptLine(run, 'deploy')]], 'deploy held, no used record');
       w.done();
     });
 
@@ -966,7 +974,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       w.done();
     });
 
-    test('case 11: in a repo whose root names deploy, a package\'s own deploy uses the grant up at 0; run inside the root\'s deploy, it leaves the grant to that one', () => {
+    test('cases 11 and 65: in a repo whose root names deploy, a package\'s own deploy uses the grant up at 0; run inside the root\'s deploy, it leaves the grant to that one, whichever of the two fails', () => {
       const site = { 'packages/site/package.json': { name: 'site', scripts: { deploy: 'echo site-deployed' } } };
       const alone = deployWorld({ deploy: 'echo root-deployed' }, ['deploy'], site);
       assert.strictEqual(alone.runs('deploy', { cwd: 'packages/site' }).code, 0, 'the package\'s deploy is green');
@@ -979,6 +987,30 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       assert.ok(res.out.includes('site-deployed'), `the package's deploy ran, got: ${res.out}`);
       assert.deepStrictEqual(heldLines(nested.world), ['deploy'], 'the failed root deploy keeps the grant');
       nested.done();
+
+      const broken = { 'packages/site/package.json': { name: 'site', scripts: { deploy: 'echo site-broke && exit 3' } } };
+      const over = deployWorld({ deploy: 'cd packages/site && npm run deploy || echo went-on' }, ['deploy'], broken);
+      const passed = over.runs('deploy');
+      assert.strictEqual(passed.code, 0, `the root deploy goes on past it and ends 0, got: ${passed.out} ${passed.err}`);
+      assert.ok(printed(passed, 'site-broke') && printed(passed, 'went-on'), `the package's deploy ran and failed, got: ${passed.out}`);
+      assert.deepStrictEqual(heldLines(over.world), [], 'the root deploy that ended well used the grant up');
+      over.done();
+    });
+
+    test('case 62: a push he ordered lets no deploy out: under push, ship:no-deploy or an agent:ok grant, a pre-push hook that runs the repo\'s deploy and goes on after it has the deploy refused and the push goes; under ship both go', () => {
+      const words = [[() => 'push', false], [() => 'ship:no-deploy', false], [(root) => `agent:ok ${root}`, false], [() => 'ship', true]];
+      for (const [word, deploys] of words) {
+        const w = deployWorld({ deploy: 'node peek.js' }, []);
+        plantPass(w.world, word(git(w.repo, 'rev-parse', '--show-toplevel')));
+        const own = path.join(w.repo, '.git', 'hooks');
+        fs.mkdirSync(own, { recursive: true });
+        stubToolJs(own, 'pre-push', `require(${jsPath(path.join(ROOT, 'workflow', 'lib', 'run.js'))}).spawnSync('npm', ${JSON.stringify([`--script-shell=${w.world.wrapper}`, 'run', 'deploy'])}, { stdio: ['ignore', 'inherit', 'inherit'] });`);
+        const res = run('git', ['push', '-q', path.join(w.world.root, 'remote.git'), 'HEAD:refs/heads/live'], { cwd: w.repo, env: { ...w.world.env, ...w.env } });
+        const label = word('<root>');
+        assert.deepStrictEqual([res.status, w.branches()], [0, ['live']], `${label}: the push goes, got: ${res.output}`);
+        assert.deepStrictEqual([w.peeks().length, res.stderr.includes(BLOCKED)], deploys ? [1, false] : [0, true], `${label}: the deploy ${deploys ? 'runs' : 'is refused'}, got: ${res.output}`);
+        w.done();
+      }
     });
 
     // An npx call's words reach the script shell on its command line alone: npm_lifecycle_script holds the program.
@@ -1110,7 +1142,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       assert.ok(printed(res, 'deploy-ran'), `the script ran, got: ${res.out}`);
       assert.deepStrictEqual(w.branches(), ['live'], 'the deploy\'s push landed');
       assert.deepStrictEqual(w.grants(), ['ship'], 'ship still held');
-      assert.ok(w.records().length === 1 && w.records()[0].startsWith('kept deploy '), `the run's kept record, got: ${w.records()}`);
+      assert.deepStrictEqual(w.records().map((line) => recordOf(line).kind), ['kept'], `the run's kept record, got: ${w.records()}`);
       w.done();
     });
 
@@ -1150,40 +1182,40 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       assert.strictEqual(res.code, 0, `the deploy exits 0, got: ${res.out} ${res.err}`);
       const [pre, ...later] = w.peeks();
       assert.ok(pre?.run, `the predeploy saw the run's id, got: ${JSON.stringify(w.peeks())}`);
-      assert.deepStrictEqual(linesOf(pre.pass ?? '').filter(Boolean), [`used deploy ${pre.run}`], 'the pass as the predeploy saw it');
+      assert.deepStrictEqual(linesOf(pre.pass ?? '').filter(Boolean), [usedLine(pre.run, 'deploy')], 'the pass as the predeploy saw it');
       assert.deepStrictEqual(later.map((p) => [p.event, p.run]), [['site', pre.run], ['postdeploy', pre.run]], 'the nested script and the postdeploy are the run\'s');
       assert.deepStrictEqual(w.branches(), ['live', 'post'], 'both pushes landed');
-      assert.deepStrictEqual([w.grants(), w.records()], [[], [`used deploy ${pre.run}`]], 'the grant taken by the run');
+      assert.deepStrictEqual([w.grants(), w.records()], [[], [usedLine(pre.run, 'deploy')]], 'the grant taken by the run');
       w.done();
     });
 
-    test('case 30: in a repo whose root has release and no deploy, npm run release is a deploy run: its script sees WORKKIT_DEPLOY and its push passes on the grant it took', () => {
+    test('case 30: in a repo whose root has release and no deploy, npm run release is a deploy run: its script sees its run and its push passes on the grant it took', () => {
       const w = deployWorld({ release: `node peek.js && ${pushTo('live')}` }, ['deploy']);
       const res = w.runs('release');
       assert.strictEqual(res.code, 0, `the release exits 0, got: ${res.out} ${res.err}`);
       const [{ run: id }] = w.peeks();
       assert.ok(id, `the script saw the run's id, got: ${JSON.stringify(w.peeks())}`);
       assert.deepStrictEqual(w.branches(), ['live'], 'its push landed');
-      assert.deepStrictEqual([w.grants(), w.records()], [[], [`used deploy ${id}`]], 'the grant taken by the run');
+      assert.deepStrictEqual([w.grants(), w.records()], [[], [usedLine(id, 'deploy')]], 'the grant taken by the run');
       w.done();
     });
 
-    test('case 30: in that repo npm run deploy in a workspace is no deploy run: its script sees no WORKKIT_DEPLOY, takes nothing, and its push is refused', () => {
+    test('case 30: in that repo npm run deploy in a workspace is no deploy run: its script runs, takes nothing, and its push is refused', () => {
       const site = { 'packages/site/package.json': { name: 'site', scripts: { deploy: `node ../../peek.js && ${pushTo('site')}` } } };
       const w = deployWorld({ release: 'echo released' }, ['deploy'], site, { workspaces: ['packages/*'] });
       const res = w.runs('deploy', { cwd: 'packages/site' });
       assert.notStrictEqual(res.code, 0, `its push is refused, got: ${res.out} ${res.err}`);
-      assert.deepStrictEqual(w.peeks().map((p) => p.run), [null], 'no run id');
+      assert.strictEqual(w.peeks().length, 1, 'its script ran');
       assert.deepStrictEqual([w.branches(), w.grants(), w.records()], [[], ['deploy'], []], 'nothing pushed, nothing taken');
       w.done();
     });
 
-    test('case 31: in a repo whose root has deploy and release, npm run release alone sees no WORKKIT_DEPLOY and its push under deploy alone is refused; the release the deploy runs is the deploy\'s, its push passing on the deploy\'s run', () => {
+    test('case 31: in a repo whose root has deploy and release, npm run release alone is no deploy run and its push under deploy alone is refused; the release the deploy runs is the deploy\'s, its push passing on the deploy\'s run', () => {
       const scripts = { deploy: 'node peek.js && npm run release', release: `node peek.js && ${pushTo('live')}` };
       const alone = deployWorld(scripts, ['deploy']);
       const res = alone.runs('release');
       assert.notStrictEqual(res.code, 0, `its push is refused, got: ${res.out} ${res.err}`);
-      assert.deepStrictEqual(alone.peeks().map((p) => p.run), [null], 'no run id');
+      assert.strictEqual(alone.peeks().length, 1, 'its script ran');
       assert.deepStrictEqual([alone.branches(), alone.grants(), alone.records()], [[], ['deploy'], []], 'nothing pushed, nothing taken');
       alone.done();
 
@@ -1194,7 +1226,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       assert.ok(deploy?.run, `the deploy saw its run's id, got: ${JSON.stringify(nested.peeks())}`);
       assert.deepStrictEqual([release?.event, release?.run], ['release', deploy.run], 'the release sees the deploy\'s run');
       assert.deepStrictEqual(nested.branches(), ['live'], 'the release\'s push landed');
-      assert.deepStrictEqual([nested.grants(), nested.records()], [[], [`used deploy ${deploy.run}`]], 'the grant taken by the deploy\'s run alone');
+      assert.deepStrictEqual([nested.grants(), nested.records()], [[], [usedLine(deploy.run, 'deploy')]], 'the grant taken by the deploy\'s run alone');
       nested.done();
     });
 
@@ -1261,7 +1293,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
     // A deploy script that writes its run's id and a line end to WORKKIT_CASE_WAITING, then waits for WORKKIT_CASE_OPEN.
     const GATE_JS = [
       "const fs = require('fs');",
-      'fs.writeFileSync(process.env.WORKKIT_CASE_WAITING, `${process.env.WORKKIT_DEPLOY}\\n`);',
+      `fs.writeFileSync(process.env.WORKKIT_CASE_WAITING, \`\${${OUTER_RUN}}\\n\`);`,
       `const end = Date.now() + ${SPAWN_TIMEOUT};`,
       `while (!fs.existsSync(process.env.WORKKIT_CASE_OPEN) && Date.now() < end) require(${jsPath(path.join(ROOT, 'workflow', 'lib', 'pause.js'))}).pause(20);`,
     ].join('\n');
@@ -1277,7 +1309,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       await t.waitFor(() => assert.ok(fs.existsSync(waiting) && fs.readFileSync(waiting, 'utf8').endsWith('\n'), `the deploy never reached its gate; npm said: ${deploying.output()}`), { timeout: SPAWN_TIMEOUT });
       const runId = fs.readFileSync(waiting, 'utf8').trim();
       ownerMessage(w);
-      assert.deepStrictEqual(w.records(), [`used deploy ${runId}`], 'the record kept across the message');
+      assert.deepStrictEqual(w.records(), [usedLine(runId, 'deploy')], 'the record kept across the message');
       fs.writeFileSync(open, '');
       const done = await deploying.done;
       assert.strictEqual(done.status, 0, `the deploy ends 0; npm said: ${deploying.output()}`);
@@ -1295,7 +1327,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       `const { runAlive } = require(${jsPath(path.join(ROOT, 'workflow', 'lib', 'run-id.js'))});`,
       'const exe = process.env.WORKKIT_CASE_EXE;',
       "const started = (pid) => (exe ? spawnSync(exe, ['--started', String(pid)], { encoding: 'utf8' }).stdout : null);",
-      'const run = process.env.WORKKIT_DEPLOY;',
+      `const run = ${OUTER_RUN};`,
       'fs.writeFileSync(process.env.WORKKIT_CASE_PROBE, JSON.stringify({',
       '  run, alive: runAlive(run, spawnSync), pid: process.env.WORKKIT_NPM_PID ?? null, start: process.env.WORKKIT_NPM_START ?? null,',
       `  started: started(process.env.WORKKIT_NPM_PID), none: started(${deadPid()}),`,
@@ -1331,7 +1363,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       assert.strictEqual(res.code, 0, `the deploy exits 0, got: ${res.out} ${res.err}`);
       const [{ run: id }] = w.peeks();
       assert.match(String(id), /^\d+$/, 'the id is a process id alone');
-      assert.deepStrictEqual([w.grants(), w.records()], [[], [`used deploy ${id}`]], 'the grant taken under that id');
+      assert.deepStrictEqual([w.grants(), w.records()], [[], [usedLine(id, 'deploy')]], 'the grant taken under that id');
       assert.ok(linesOfBoth(res).some((line) => /\bstart\b/.test(line) && /\bnot\b.*\bread\b/.test(line)), `a line says the start was not read, got: ${res.out} ${res.err}`);
       w.done();
     });
@@ -1365,7 +1397,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
         const held = toolWorld(['deploy']);
         const refused = held.npx(['sitetool', 'dev']);
         assert.notStrictEqual(refused.code, 0, `its push is refused, got: ${refused.out} ${refused.err}`);
-        assert.deepStrictEqual(held.peeks().map((p) => p.run), [null], 'it ran, in no deploy run');
+        assert.strictEqual(held.peeks().length, 1, 'it ran');
         assert.deepStrictEqual([held.branches(), held.grants(), held.records()], [[], ['deploy'], []], 'nothing pushed, nothing taken');
         held.done();
 
@@ -1381,8 +1413,8 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
         assert.strictEqual(res.code, 0, `the deploy exits 0, got: ${res.out} ${res.err}`);
         const [seen, ...more] = green.peeks();
         assert.ok(seen?.run && more.length === 0, `the program ran once, in the run, got: ${JSON.stringify(green.peeks())}`);
-        assert.deepStrictEqual(linesOf(seen.pass ?? '').filter(Boolean), [`used deploy ${seen.run}`], 'the pass as the program saw it');
-        assert.deepStrictEqual([green.branches(), green.grants(), green.records()], [['deploy'], [], [`used deploy ${seen.run}`]], 'its push landed, one use of the word');
+        assert.deepStrictEqual(linesOf(seen.pass ?? '').filter(Boolean), [usedLine(seen.run, 'deploy')], 'the pass as the program saw it');
+        assert.deepStrictEqual([green.branches(), green.grants(), green.records()], [['deploy'], [], [usedLine(seen.run, 'deploy')]], 'its push landed, one use of the word');
         green.done();
 
         const failed = toolWorld(['deploy'], 'npx sitetool deploy');
@@ -1398,7 +1430,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
           const [seen] = w.peeks();
           assert.strictEqual(res.code, wanted, `${args.join(' ')}: exit ${wanted}, got: ${res.out} ${res.err}`);
           assert.ok(seen?.run, `${args.join(' ')}: it ran as a deploy run, got: ${JSON.stringify(w.peeks())}`);
-          assert.deepStrictEqual([w.grants(), w.records()], [['deploy'], [`kept deploy ${seen.run}`]], `${args.join(' ')}: deploy held, its run kept`);
+          assert.deepStrictEqual([w.grants(), w.records()], [['deploy'], [keptLine(seen.run, 'deploy')]], `${args.join(' ')}: deploy held, its run kept`);
           w.done();
         }
       });
@@ -1443,7 +1475,6 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
         for (const word of ['deploy', 'dev']) {
           const res = asNpm(w.repo, npxCall, { ...blind, WORKKIT_CASE_CODE: '7' }, ` ${word}`);
           assert.deepStrictEqual([res.code, printed(res, `sitetool ran ${word}`)], [7, true], `npx sitetool ${word} ran, its code back, got: ${res.out} ${res.err}`);
-          assert.strictEqual(w.peeks().at(-1).run, null, `npx sitetool ${word}: no deploy run`);
         }
         const refused = asNpm(w.repo, npmCall(w.world, w.repo, w.env, ['run', 'deploy']), blind);
         assert.deepStrictEqual([refused.code, printed(refused, 'sitetool ran deploy')], [1, false], `npm run deploy is refused, got: ${refused.out} ${refused.err}`);

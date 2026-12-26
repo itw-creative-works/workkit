@@ -16,6 +16,8 @@ const MODELS = { fable: 'claude-fable-5[1m]', opus: 'claude-opus-4-7', sonnet: '
 const config = (user, repo, ladder = LADDER) => mods('manager').managerConfig(ladder, mergedSettings({ user, repo }));
 const ctxFor = (model, cfg = config()) => textOf(mods('profile').profileContext(cfg, model));
 const settings = (manager) => ({ enabled: true, manager });
+const asking = (ask) => config(undefined, { enabled: true, decisions: { ask } });
+const askSentence = (level) => `decisions.ask is ${level}: ask the owner by docs/project-state.md § Who decides.`;
 
 describe('manager-profile: injection by session tier', () => {
   test('frontier session injects the profile with the advisor-redundant clause', () => {
@@ -45,10 +47,13 @@ describe('manager-profile: injection by session tier', () => {
 });
 
 describe('manager-profile: the injection is the delegation core only', () => {
-  test('the injection stays under 1800 characters on both rungs', () => {
+  test('the injection says each level of decisions.ask in under 1800 characters on both rungs', () => {
     for (const rung of ['fable', 'opus']) {
-      const ctx = ctxFor(MODELS[rung]);
-      assert.ok(ctx.length < 1800, `${rung} injection is ${ctx.length} chars`);
+      for (const level of ['all', 'some', 'few']) {
+        const ctx = ctxFor(MODELS[rung], asking(level));
+        assert.ok(ctx.includes(askSentence(level)), `${rung} injection lacks the ${level} sentence`);
+        assert.ok(ctx.length < 1800, `${rung} injection at ${level} is ${ctx.length} chars`);
+      }
     }
   });
   test('the watching clause names docs/agents.md § Watching a run on both rungs', () => {
@@ -87,6 +92,22 @@ describe('manager-profile: the injection is the delegation core only', () => {
     const clause = 'findings.file is on. A one-time problem';
     assert.ok(ctxFor(MODELS.fable).includes(clause), 'frontier session lacks the one-time clause');
     assert.ok(ctxFor(MODELS.opus).includes(clause), 'workhorse session lacks the one-time clause');
+  });
+});
+
+describe('manager-profile: how often the owner is asked (decisions.ask)', () => {
+  test('nothing set: the some sentence on both rungs', () => {
+    for (const rung of ['fable', 'opus']) {
+      assert.ok(ctxFor(MODELS[rung]).includes(askSentence('some')), `${rung} injection lacks the some sentence`);
+    }
+  });
+  test('a value that is none of the three: its own sentence in the level\'s place and the rest of the instruction whole, on both rungs', () => {
+    const refused = 'decisions.ask must be all, some or few (got "often"), so ask the owner every choice and tell him (docs/project-state.md § Who decides).';
+    for (const rung of ['fable', 'opus']) {
+      const ctx = ctxFor(MODELS[rung], asking('often'));
+      assert.ok(ctx.includes(refused), `${rung} injection lacks the refusal, got: ${ctx}`);
+      assert.strictEqual(ctx.replace(refused, askSentence('some')), ctxFor(MODELS[rung]), `${rung}: the rest of the instruction`);
+    }
   });
 });
 

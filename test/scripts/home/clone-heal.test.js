@@ -12,19 +12,21 @@ const {
   SYSTEM_PATH, which, stubToolJs, joinPath,
 } = require('../../lib/platform');
 const { recordArgvJs, readArgv, fmtCalls } = require('../../lib/argv-log');
+const { ISSUE_FORMAT } = require('../../lib/hooks-reach');
 const {
-  WORKFLOW_DIR, cleanup, git, mkRemote, mkWorld, runHomeSteps, mkKitCopy, kitCommitted,
+  WORKFLOW_DIR, cleanup, git, mkRemote, mkWorld, runHomeSteps, mkKitCopy,
 } = require('./helpers');
 
 describe('workflow/home: the clone’s own heal', () => {
   // No session ever opens in the clone, so its heal is invoked here instead,
   // scoped to what makes a repo fileable into: labels and issue forms.
-  const cloned = () => {
+  // `seed` is committed on the remote beside its package.json.
+  const cloned = (seed = {}) => {
     const world = mkWorld({
       login: 'owner',
       settings: { site: { repo: 'owner/workkit', publish: false, url: null } },
     });
-    world.env.WORKKIT_HOME_REMOTE = mkRemote(world.root, { seed: { 'package.json': '{}\n' } });
+    world.env.WORKKIT_HOME_REMOTE = mkRemote(world.root, { seed: { 'package.json': '{}\n', ...seed } });
     runHomeSteps(world, [['repo', 'clone', ['owner/workkit']]]);
     return world;
   };
@@ -58,6 +60,18 @@ describe('workflow/home: the clone’s own heal', () => {
     assert.ok(fs.existsSync(path.join(check, '.github', 'ISSUE_TEMPLATE', 'idea.md')), 'the push landed the forms');
     const subject = spawnSync('git', ['-C', world.tower, 'log', '-1', '--pretty=%s'], { encoding: 'utf8' }).stdout.trim();
     assert.strictEqual(subject, 'chore(home): install the issue templates', 'in a commit that says what it is');
+    cleanup(world.root);
+  });
+
+  test('case 34: a home repo with an old form gets the new one, committed and pushed', () => {
+    const rel = '.github/ISSUE_TEMPLATE/bug.md';
+    const old = '---\nname: Bug\nlabels: status:inbox, type:bug\n---\n\n## Description\n\n## Spec\n\nNone needed: small item.\n';
+    const world = cloned({ [rel]: old });
+    const { code, out, err } = heal(world);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    const pushed = git(world.env.WORKKIT_HOME_REMOTE, 'show', `main:${rel}`).stdout;
+    assert.deepStrictEqual(pushed.split('\n').filter((line) => line.startsWith('## ')), ['## Problem', '## Reproduce', '## Solution', '## Done', '## Decisions'], 'the remote holds the new form');
+    assert.strictEqual(fs.readFileSync(path.join(world.tower, ...rel.split('/')), 'utf8'), pushed, 'as the clone does');
     cleanup(world.root);
   });
 
@@ -101,7 +115,7 @@ describe('workflow/home: the clone’s own heal', () => {
     assert.match(traced, /built-in: git /, 'the trace recorded the run');
     assert.doesNotMatch(traced, /built-in: git (commit|push)\b/, `nothing was committed or pushed: ${traced.split('\n').filter((l) => /git (commit|push)/.test(l)).join(' | ')}`);
     assert.strictEqual(spawnSync('git', ['-C', world.tower, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout, head, 'the clone is exactly where the first run left it');
-    assert.strictEqual(fs.readFileSync(path.join(world.tower, '.github', 'ISSUE_TEMPLATE', 'bug.md'), 'utf8'), body, 'and an existing form is never rewritten');
+    assert.strictEqual(fs.readFileSync(path.join(world.tower, '.github', 'ISSUE_TEMPLATE', 'bug.md'), 'utf8'), body, 'and the kit’s own form stands as it was');
 
     const second = world.ghCalls().slice(before).map((c) => c.join(' '));
     assert.ok(second.some((c) => c.startsWith('label list')), `it still diffs the labels: ${fmtCalls(world.ghCalls())}`);
@@ -157,30 +171,32 @@ describe('workflow/home: the clone’s own heal', () => {
     cleanup(world.root);
   });
 
-  // The forms come from the world's kit, read the way the runner is: HEAD's
-  // copy when a repo tracks the kit, the folder itself when none does.
-  const FORM = 'workflow/templates/issue-forms/bug.md';
-  const EDIT = '# an edit to the bug form not yet committed\n';
-  const healedBug = (world) => path.join(world.tower, '.github', 'ISSUE_TEMPLATE', 'bug.md');
+  // The forms are built from the definition of the world's kit, read the way the
+  // runner is: HEAD's copy when a repo tracks the kit, the folder itself when none does.
+  const headingsOf = (world) => fs.readFileSync(path.join(world.tower, '.github', 'ISSUE_TEMPLATE', 'bug.md'), 'utf8')
+    .split('\n').filter((line) => line.startsWith('## '));
+  /** Renames ## Done in the definition of the world's kit folder, committing nothing. */
+  const renameDone = (world) => {
+    const file = path.join(world.env.WORKKIT_KIT_DIR, ISSUE_FORMAT);
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replaceAll('## Done', '## Finished'));
+  };
 
-  test('a git-backed kit: an uncommitted form edit is not healed in, the committed form is', () => {
+  test('a git-backed kit: a heading renamed in the definition and not committed is not healed in, the committed one is', () => {
     const world = cloned();
-    fs.appendFileSync(path.join(world.env.WORKKIT_KIT_DIR, ...FORM.split('/')), EDIT);
+    renameDone(world);
     const { code, out } = heal(world);
     assert.strictEqual(code, 0, `exit 0: ${out}`);
-    const body = fs.readFileSync(healedBug(world), 'utf8');
-    assert.strictEqual(body, kitCommitted(world, FORM), 'the clone holds the kit’s committed bug form, byte for byte');
-    assert.ok(!body.includes('not yet committed'), 'and the edit stayed in the kit folder');
+    assert.deepStrictEqual(headingsOf(world), ['## Problem', '## Reproduce', '## Solution', '## Done', '## Decisions']);
     cleanup(world.root);
   });
 
-  test('a kit copy no repo tracks: the folder is the source, its edit is healed in', () => {
+  test('a kit copy no repo tracks: the folder is the source, and one heading renamed in its definition changes the forms', () => {
     const world = cloned();
     world.env.WORKKIT_KIT_DIR = mkKitCopy(world.root);
-    fs.appendFileSync(path.join(world.env.WORKKIT_KIT_DIR, ...FORM.split('/')), EDIT);
+    renameDone(world);
     const { code, out } = heal(world);
     assert.strictEqual(code, 0, `exit 0: ${out}`);
-    assert.ok(fs.readFileSync(healedBug(world), 'utf8').includes('not yet committed'), 'the folder’s bug form, edit included, reached the clone');
+    assert.deepStrictEqual(headingsOf(world), ['## Problem', '## Reproduce', '## Solution', '## Finished', '## Decisions']);
     cleanup(world.root);
   });
 

@@ -42,15 +42,15 @@ workkit triage mark
 ## Route each entry to exactly ONE home
 
 1. **Search first**, open AND closed, on the repo the entry lands in: `gh issue list --state all --search "<key words>" --limit 1000`, with `--repo <owner/name>` for another repo.
-2. **Filing litmus test**: *would closing an OPEN issue automatically mean this entry is done too?* Yes: it goes on THAT issue, as a Spec checklist line or a comment. Only a no earns a new issue (spec § How big is one issue). Then route by the table.
+2. **Filing litmus test**: *would closing an OPEN issue automatically mean this entry is done too?* Yes: it goes on THAT issue, as a checklist line in its `### Plan` or a comment. Only a no earns a new issue (spec § How big is one issue). Then route by the table.
 
 | Entry is... | Route |
 |---|---|
 | Already covered by an existing issue | `gh issue comment <N>` on that issue, never a duplicate; on another repo's issue, `workkit issue comment <owner/name> <N>` |
 | Already rejected (a closed **not planned** issue) | Cite the rejection in the Filed trail; do NOT re-file |
-| Actionable, spec written with its `### Contract` (or a small item: Spec is `None needed: small item.`) | Relabel `status:specced` (+ `type:`, + `priority:` if clearly high/low). The flip authorizes nothing (spec § Queue semantics, the Batches bullet) |
-| Actionable, but still needs design or detail | Stays `status:inbox`; the draft of its `## Spec` is the spec pass (`skills/feature/SKILL.md` § 0a). QUEUE the interview and say so. Never flip a drafted spec to specced for the go to rubber-stamp (spec § Specs, the collaborative rule). Its Spec written, its `### Contract` included, earns `status:specced` |
-| A polish nit, docs nit, or cosmetic finding | A checklist line in the `## Spec` of the surface's open `polish: <surface>` issue. None open: open one (`status:inbox` + `type:enhancement`). Mechanics, the freeze rule and "bugs never batch" included: spec § How big is one issue. An agent's own finding lands here only once filed: `findings.file` on, or the owner's "file" |
+| Actionable, its Spec written, or a small item | In the issue format whole, rewritten by you first when it is not (spec § Issue anatomy, the rewrite), then relabel `status:specced` (+ `type:`, + `priority:` if clearly high/low). The flip authorizes nothing (spec § Queue semantics, the Batches bullet) |
+| Actionable, but still needs design or detail | Stays `status:inbox`; the draft of its `## Spec` is the spec pass (`skills/feature/SKILL.md` § 0a). QUEUE the spec pass and say so. Never flip a drafted Spec that holds an open question of the owner's (spec § Specs). The finished draft on the issue earns `status:specced` |
+| A polish nit, docs nit, or cosmetic finding | A checklist line in the `### Plan` of the surface's open `polish: <surface>` issue. None open: open one (`status:inbox` + `type:enhancement`). Mechanics, the freeze rule and "bugs never batch" included: spec § How big is one issue. An agent's own finding lands here only once filed: `findings.file` on, or the owner's "file" |
 | Waiting on the owner's decision, or needs their yes/no before it is worth a Spec | `status:blocked` + a comment naming the question, `agent:claimed` off in the same edit (a block releases the claim). The yes/no case first drafts the proposal into `## Spec` through the spec pass (`skills/feature/SKILL.md` § 0a) |
 | Worth keeping, deliberately not now | `status:backlog` |
 | Big cross-repo work | A parent on the **home repo** (`site.repo`, `docs/project-state.md` § The global layer), a linked sub-issue holding the work in each repo. Asked first in chat, as every new home-repo issue is ("File it on `<site.repo>`?"), then `workkit issue create <site.repo>` after his yes alone, never under `triage`. Last resort: the rows below resolve FIRST |
@@ -75,7 +75,7 @@ workkit triage mark
 
 ## Draining `.workkit/capture.md`
 
-- Each entry becomes an issue: `gh issue create --label status:inbox,type:<kind>` then route it, or file it routed directly.
+- Each entry becomes an issue in the issue format (§ Rules): `gh issue create --label status:inbox,type:<kind>` then route it, or file it routed directly.
 - Delete only the entries that actually landed somewhere; keep the file header.
 - Offline: leave the file untouched and say the queue could not be reached.
 
@@ -122,9 +122,9 @@ workkit triage mark
 3. End with the Filed trail, listing only the numbers named. Nothing else runs: no capture-file drain, no HQ pass, and no marker, since the capture file is never read.
 
 - **The flip follows the written Spec, never a yes.**
-  - A named issue earns `status:specced` only on a `## Spec` with content: a written Spec AND its `### Contract`, or the table's literal small-item line, which passes as is.
-  - An issue that still needs real design takes the table's interview row instead (spec § Specs).
-  - An empty Spec or a `None yet` placeholder: draft one from the body and comments through the spec pass (`skills/feature/SKILL.md` § 0a), its owner decisions asked in chat; it flips once the finished Spec is on the issue.
+  - A named issue earns `status:specced` only in the issue format whole, its Spec written or the small-item line (spec § Issue anatomy).
+  - An issue that still needs real design takes the table's spec pass row instead (spec § Specs).
+  - No Spec, an empty one or a placeholder: draft one from the body and comments through the spec pass (`skills/feature/SKILL.md` § 0a), its owner decisions asked in chat; it flips once the finished Spec is on the issue.
   - No yes is asked for the flip; what authorizes the build is spec § Queue semantics, the Batches bullet.
 
 ## Merge mode (`/workkit:triage merge`)
@@ -142,7 +142,9 @@ workkit triage mark
 - One home per entry (SSOT). If two homes seem right, pick the lowest-owning layer and point from the other.
 - An open `polish: <surface>` issue is a DESTINATION, never a capture to drain. It stays `status:inbox` while it collects and the drain never re-routes it. The state-check announcing it is expected (spec § How big is one issue).
 - Exactly one `status:` label per open issue. Every relabel removes the old one in the same command: `gh issue edit <N> --remove-label status:inbox --add-label status:specced,type:enhancement`.
-- Every issue body you create or route follows the anatomy (spec § Issue anatomy): `## Description` then `## Spec`, both always present. A small item's Spec is the literal `None needed: small item.`
+- Every issue you create is a form of the repo it lands in, filled in: copy the body of `.github/ISSUE_TEMPLATE/<bug|enhancement|idea|dump>.md`, put each heading's text in place of its hidden line, and carry its labels, its `status:` the one you route it to. `safety:spec-guard` refuses one out of the format and prints the form.
+  - The title's rule and the fixed forms for what the entry does not say are spec § Issue anatomy's. Never guess.
+  - One you route to `status:inbox`, `status:backlog` or `status:blocked` keeps the shape it has: its flip to `status:specced` asks for the rewrite.
 - Introduction rule (same section): link an outside project or repo at its first mention, in a body or a comment, with a one-line description.
 - Idempotent: re-running with nothing captured does nothing and says so.
 - Never invent priority. `priority:` is the owner's call unless the entry states urgency.

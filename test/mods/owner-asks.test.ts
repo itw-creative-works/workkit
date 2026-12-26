@@ -12,6 +12,7 @@ import {
 } from '../lib/mod-world.ts'
 import { BATCH_LIST, batchList, heldFolder, planFile } from '../lib/mod-batch.ts'
 import { PASS_FILES, heldLines as held } from '../lib/mod-passes.ts'
+import { FORM, formIn } from '../lib/mod-format.ts'
 
 const prompt = ($: any, text: string) => $.classic.UserPromptSubmit({ prompt: text, session_id: SID, cwd: REPO } as any)
 /** The world after a first owner message: an empty ship pass, and his message before the reply. */
@@ -60,6 +61,18 @@ describe('classic.Stop: what the final reply asks for', () => {
     expect([heads(w, 'ship', 4), w.modelCalls.length]).toEqual([['ask new 1.1 ship'], 0])
     await managerStop($, w, '- **2.1 Ship tomorrow?**')
     expect([heads(w, 'ship', 4).filter((l) => l.startsWith('ask new ')), w.modelCalls.length]).toEqual([['ask new 2.1 ship'], 1])
+  })
+
+  test('case 79: "File it on the field notes repo?" asks for the creation on the repo of the folder field-notes', async ($, on) => {
+    const w = mkChat(on, { files: rostered('field-notes'), reader: () => '{"q1":{"yes":[{"act":"file"},{"act":"create","target":"field notes"}]}}' })
+    await managerStop($, w, '- **1.1 File it on the field notes repo?**')
+    expect(heads(w, 'repos', 5)).toEqual(['ask new 1.1 create acme/field-notes'])
+  })
+
+  test('case 79: "Push acme?" with a folder acme-web, its name cut short, is no push of the plain match: it goes to the model', async ($, on) => {
+    const w = mkChat(on, { files: rostered('acme-web'), reader: () => '{"q1":{"yes":[]}}' })
+    await managerStop($, w, '- **2.1 Push acme?**')
+    expect([held(w, 'ship'), w.modelCalls.length]).toEqual([[], 1])
   })
 
   test('case 91: "Enable workkit in `me/new`?", a repo off the roster, asks to enable it', async ($, on) => {
@@ -691,6 +704,16 @@ describe('classic.UserPromptSubmit: what the agent is told of its asks', () => {
     for (const said of [/git commit/, /not used|unused|nothing used/i, /next message/i]) expect(told).toMatch(said)
   })
 
+  for (const [n, asked, form] of [['43', 'File it on me/there?', FORM], ['44', 'Open a pull request on me/there?', []]] as const) {
+    test(`issue form case ${n}: "yes" to "${asked}" hands over ${form.length > 0 ? 'the form to fill in, once' : 'no form'}`, async ($, on) => {
+      const w = mkChat(on, { model: MODELS.haiku })
+      await managerStop($, w, `- **6.1 ${asked}**`)
+      const told = await prompt($, 'yes')
+      expect(held(w, 'repos')).toEqual(['me/there'])
+      expect(formIn(contextOf(told))).toEqual([...form])
+    })
+  }
+
   test('case 59: nothing open and nothing answered: no entry', async ($, on) => {
     mkChat(on, { model: MODELS.haiku, files: heldFolder(REPO) })
     expect(contextOf(await prompt($, 'hello there'))).toBe('')
@@ -710,7 +733,7 @@ describe('classic.UserPromptSubmit: what the agent is told of its asks', () => {
       const told = await prompt($, message)
       expect(contextOf(told)).toContain('workkit:ship skill')
       expect([named(told), named(await prompt($, 'the header looks good now'))]).toEqual([SKILL, SKILL])
-      w.files.set(PASS_FILES.ship, 'ship:no-deploy\nused deploy 4242-Sun Dec 20 09:14:03 2026')
+      w.files.set(PASS_FILES.ship, 'ship:no-deploy\nused 4242-Sun_Dec_20_09:14:03_2026 - deploy')
       expect(named(await prompt($, 'the footer too'))).toEqual([])
     })
   }

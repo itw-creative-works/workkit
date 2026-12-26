@@ -16,7 +16,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const FOREIGN = {
   names: [
     'PATH', 'PATHEXT', 'HOME', 'USERPROFILE', 'TMPDIR', 'TMP', 'TEMP', 'LOCALAPPDATA', 'APPDATA', 'SYSTEMROOT', 'COMSPEC',
-    'PWD', 'PPID', 'OSTYPE', 'BASH_SOURCE', 'USER', 'TERM', 'TZ', 'LC_ALL', 'DISPLAY', 'WAYLAND_DISPLAY', 'CI', 'NO_COLOR', 'FORCE_COLOR',
+    'PWD', 'PPID', 'RANDOM', 'OSTYPE', 'BASH_SOURCE', 'USER', 'TERM', 'TZ', 'LC_ALL', 'DISPLAY', 'WAYLAND_DISPLAY', 'CI', 'NO_COLOR', 'FORCE_COLOR',
     'NODE_OPTIONS', 'NODE_TEST_CONTEXT', 'NODE_DISABLE_COLORS', 'NODE_DISABLE_COMPILE_CACHE', 'ELECTRON_RUN_AS_NODE', 'HUSKY',
     'MSYS2_ARG_CONV_EXCL', 'GH_TOKEN', 'GH_REPO', 'GH_HOST', 'GH_CONFIG_DIR', 'RUNNER_TEMP',
     'CLAUDECODE', 'CLAUDE_PLUGIN_ROOT', 'NODE_VERSION', 'FOO',
@@ -25,23 +25,22 @@ const FOREIGN = {
 };
 
 // The old names a case under test/ sets to prove they are read nowhere.
-const RETIRED = ['TEST_DEADLINE', 'HOOK_DISABLE', 'QUIET', 'WORKFLOW_HOME', 'LOG_FILE', 'MANUAL', 'WORK_DIR'];
+const RETIRED = ['TEST_DEADLINE', 'HOOK_DISABLE', 'QUIET', 'WORKFLOW_HOME', 'LOG_FILE', 'MANUAL', 'WORK_DIR', 'WORKKIT_DEPLOY'];
 
 // Files the check never reads: written history, and what is not the kit's own.
 const SKIPPED = (rel) => rel === 'CHANGELOG.md' || rel.startsWith('_attic/') || rel.split('/').includes('node_modules');
 
 const FOREIGN_NAMES = new Set(FOREIGN.names.map((name) => name.toUpperCase()));
 
-/** Whether <name> passes in <file>: the kit's prefix, a foreign name, or a retired one under test/. */
-const passes = (name, file) => name.startsWith('WORKKIT_')
-  || FOREIGN_NAMES.has(name.toUpperCase())
-  || FOREIGN.prefixes.some((prefix) => name.startsWith(prefix))
-  || (RETIRED.includes(name) && file.startsWith('test/'));
+/** Whether <name> passes in <file>: a retired one under test/ alone, any other by the kit's prefix or as a foreign name. */
+const passes = (name, file) => (RETIRED.includes(name)
+  ? file.startsWith('test/')
+  : name.startsWith('WORKKIT_') || FOREIGN_NAMES.has(name.toUpperCase()) || FOREIGN.prefixes.some((prefix) => name.startsWith(prefix)));
 
 /** The rule's line for each name in <text> at <file> that does not pass, but <locals>, its sourcers' own names. */
 const offendersIn = (text, file, locals = new Set()) => envNamesIn(text, file)
   .filter(({ name }) => !passes(name, file) && !locals.has(name))
-  .map(({ line, name }) => `${file}:${line}: ${name} is not WORKKIT_-prefixed and not a foreign name`);
+  .map(({ line, name }) => `${file}:${line}: ${name} is ${RETIRED.includes(name) ? 'retired, so nothing outside test/ names it' : 'not WORKKIT_-prefixed and not a foreign name'}`);
 
 // Fixture lines built from a name, so this file's own text reads no variable.
 const NAME = 'FOO_BAR';
@@ -110,7 +109,9 @@ describe('env names', () => {
   });
 
   test('a retired name read in hooks/x.js is named; set in test/x.test.js it passes', () => {
-    assert.deepStrictEqual(offendersIn(read('HOOK_DISABLE'), 'hooks/x.js'), ['hooks/x.js:1: HOOK_DISABLE is not WORKKIT_-prefixed and not a foreign name'], 'outside test/');
+    for (const name of ['HOOK_DISABLE', 'WORKKIT_DEPLOY']) {
+      assert.deepStrictEqual(offendersIn(read(name), 'hooks/x.js'), [`hooks/x.js:1: ${name} is retired, so nothing outside test/ names it`], 'outside test/');
+    }
     assert.deepStrictEqual(offendersIn(spread('HOOK_DISABLE'), 'test/x.test.js'), [], 'under test/');
   });
 });

@@ -1,6 +1,7 @@
 // Tests for the opt-in gate's logic: folderOpted(io, dir) in hooks/mods/guards.js, whether the repo holding a
-// call's real folder opted in, and rosterOf, enabledRoots, repoNames, rosterPath and originless in hooks/mods/optin.js, the one roster
-// read, its enabled folders, the names they are granted by, its lookup, and a work tree outside the pipeline. The folder is the call's
+// call's real folder opted in, and rosterOf, enabledRoots, repoNames, reposNamed, rosterPath and originless in hooks/mods/optin.js,
+// the one roster read, its enabled folders, the names they are granted by, which of them his words fit, its lookup, and a work tree
+// outside the pipeline. The folder is the call's
 // own ($.session.cwd() before a Bash call, the event's cwd after it), never one read off the command's text: the
 // wiring cases, the hooks-log and WORKKIT_HOOKS_OFF ones included, are test/mods/guards-tree-guard.test.ts.
 
@@ -85,6 +86,30 @@ describe('optin.js: repoNames, the names the owner may grant a repo by', () => {
       { name: 'dotfiles', dir: '/w/o/.Dotfiles' },
       { name: 'omega', dir: '/w/o/Omega' },
     ], 'the roster\'s names alone');
+  });
+});
+
+describe('optin.js: reposNamed, the folder names the words he gives a repo by fit', () => {
+  // The entries of repoNames for these folders, and the names of those the words fit.
+  const entries = (...names) => names.map((name) => ({ name, dir: `/w/${name}` }));
+  const NAMES = entries('acme-web', 'field-notes', 'omega', 'omega-docs');
+  const fitting = (given, names = NAMES, options = undefined) => mods('optin').reposNamed(given, names, options).map(({ name }) => name).sort();
+
+  test('a whole name fits in any letter case, its dots, dashes and spaces aside, and wins over a longer one it opens; else a name cut short at the end of a word', () => {
+    const table = [
+      ['field-notes', ['field-notes']], ['Field Notes', ['field-notes']], ['field.notes', ['field-notes']], ['omega', ['omega']], ['omega docs', ['omega-docs']],
+      ['acme', ['acme-web']], ['Field', ['field-notes']],
+    ];
+    for (const [given, wanted] of table) assert.deepStrictEqual(fitting(given), wanted, given);
+  });
+
+  test('two names cut short the same way both fit; a word from the middle or the end of a name, and one cut inside a word, fit none', () => {
+    assert.deepStrictEqual(fitting('acme', [...NAMES, ...entries('acme-app')]), ['acme-app', 'acme-web']);
+    for (const given of ['web', 'notes', 'acm', 'jira']) assert.deepStrictEqual(fitting(given), [], given);
+  });
+
+  test('for a question that names a repo only to tell it from another word, a whole name alone fits', () => {
+    assert.deepStrictEqual([fitting('acme', NAMES, { isWhole: true }), fitting('field notes', NAMES, { isWhole: true })], [[], ['field-notes']]);
   });
 });
 

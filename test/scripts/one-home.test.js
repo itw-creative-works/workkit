@@ -1,16 +1,22 @@
 // Rules the kit keeps in one home each, read against the tree's own text: each case names
 // every file outside the home that spells the rule by hand, a write's temp name
-// (workflow/lib/temp.js, its infix hooks/mods/text.js's), whether a pid runs (workflow/lib/proc-state.js) or a path from a
-// root with `/` (workflow/lib/platform.js); then each check runs over the spellings it must catch.
+// (workflow/lib/temp.js, its infix hooks/mods/text.js's), whether a pid runs (workflow/lib/proc-state.js), a path from a
+// root with `/` (workflow/lib/platform.js) or an issue's headings (the dashboard's github/issue-format.js); then each
+// check runs over the spellings it must catch.
 
 const path = require('path');
 const fs = require('fs');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
+const { ISSUE_FORMAT } = require('../lib/hooks-reach');
 const { treeFiles } = require('../lib/tree-files');
 const { relSlashed } = require('../../workflow/lib/platform');
+const { maskSpans } = require('../../packages/core/test/lib/lexer.js');
 
 const ROOT = path.join(__dirname, '..', '..');
+
+// The headings of the issue format's definition.
+const HEADINGS = require(path.join(ROOT, ISSUE_FORMAT)).FORMAT.map(({ heading }) => heading);
 
 // This suite, whose fixtures spell each rule on purpose.
 const SELF = relSlashed(ROOT, __filename);
@@ -29,6 +35,10 @@ const SLASH_ARG = String.raw`(?:'\/'|"\/"|\x60\/\x60|[\w$.]*\bposix\.sep\b)`;
 // A relative path's parts joined with `/` by hand: split and joined, or the platform's separator
 // replaced. A `\` replaced in a path someone typed (`.replaceAll('\\', '/')`) is another job.
 const SLASH_JOIN = new RegExp(String.raw`\.split\(\s*${SEP_ARG}\s*\)\s*\.join\(\s*${SLASH_ARG}\s*\)|\.replaceAll\(\s*${SEP_NAME}\s*,\s*${SLASH_ARG}\s*\)`);
+
+// One of the issue format's headings in a string, a template or a regex; a comment may name one.
+const HEADING_WORDS = new RegExp(`(?<!#)(?:${HEADINGS.join('|')})\\b`);
+const HEADING = { test: (text) => HEADING_WORDS.test(maskSpans(text, { comment: ' ', literal: null }).code) };
 
 // Every code file in the kit's tree, by its path from the root with `/`.
 const codeFiles = () => treeFiles().filter((rel) => /\.(c|m)?[jt]s$/.test(rel));
@@ -65,6 +75,11 @@ describe('one home per rule', () => {
     const spelled = spelledOutside(codeFiles(), homes, (text) => SLASH_JOIN.test(text));
     assert.deepStrictEqual(spelled, [], `each of these spells a path from a root by hand, where relSlashed belongs: ${spelled.join(', ')}`);
   });
+
+  test('case 35: no kit code file but the issue format\'s definition holds one of its headings in a string: every reader asks the definition', () => {
+    const spelled = spelledOutside(kitCode(), [ISSUE_FORMAT], (text) => HEADING.test(text));
+    assert.deepStrictEqual(spelled, [], `each of these spells a heading of the issue format by hand: ${spelled.join(', ')}`);
+  });
 });
 
 describe('one home per rule: the checks\' own reach', () => {
@@ -85,6 +100,11 @@ describe('one home per rule: the checks\' own reach', () => {
       "rel.split('\\\\').join('/')",
       "rel\n  .split(paths.sep)\n  .join('/')",
     ], ["line.split(',').join('/')", "rel.split('/').join(path.sep)", "p.replace(/\\\\/g, '/')", "typed.replaceAll('\\\\', '/')"]],
+    ['an issue heading', HEADING, [
+      "const at = '## Done';",
+      'const body = `intro\n\n## Problem\n\n${text}`;',
+      'if (/^### Contract\\s*$/.test(line)) return true;',
+    ], ['// the ## Spec of an issue', '/**\n * its ### Plan\n */', "'#### Contract'", "'## Problems'", "'## Unreleased'"]],
   ];
 
   for (const [rule, check, caught, passed] of REACH) {

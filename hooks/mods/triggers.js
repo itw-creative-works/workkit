@@ -1,123 +1,40 @@
 /**
- * hooks/mods/triggers.js: the one home of every owner word that starts a
- * workflow step (docs/hooks.md § Owner words), and of the repo names that
- * grant a new issue or pull request on another repo, each read on one path by `wordsIn`: its bare
- * line counts with no model asked, and any other mention goes to the reader
- * (owner-reader.js) through the seam the caller hands in.
+ * hooks/mods/triggers.js: how the owner's words are read (docs/hooks.md § Owner words): each word he writes (ACTS in
+ * acts.js) and the repo names that grant a new issue or pull request on another repo, on one path, `wordsIn`: its bare
+ * line counts with no model asked, and any other mention goes to the reader (owner-reader.js) through the seam the
+ * caller hands in.
  */
 
 import {
-  ACTS, MAX_ORDERS, NONE, askOf, keepsOffDeploy, letterOf, pushesLive, questionOf, wordOf,
+  ACTS, coveredBy, ordersShip, wordOf,
+} from './acts.js';
+import {
+  MAX_ORDERS, ON_REPO, askOf, isSlug, keepsOffDeploy, letterOf, pushesLive, questionOf,
 } from './asks.js';
 import { unwrapped } from './frame.js';
-import { SHIP_NO_DEPLOY } from './stages.js';
+import { NAME_GAP } from './optin.js';
 import {
   WORD_END, escapeRegex, lowered, wholeWord,
 } from './text.js';
 
-// "release" as the ship word, never right after a whole "no " or "skip ": `no release` is the ship's own opt-out.
-const RELEASE = String.raw`(?<!${wholeWord('no|skip')} )release`;
-
-/**
- * An entry's `alone` pattern: a line holding only one of `words`, maybe with
- * one closing mark of `marks`, and a line opening with one of the slash
- * `commands`, whatever follows it.
- * @param {string[]} words the words whose bare line counts
- * @param {string} marks the closing marks a bare line may take
- * @param {string[]} commands the slash commands, without their `/`
- * @returns {RegExp}
- */
-function aloneLine(words, marks, commands) {
-  const alone = [String.raw`^\s*(?:${words.join('|')})[${marks}]?\s*$`];
-  if (commands.length) alone.push(String.raw`^\s*/(?:${commands.join('|')})(?=\s|$)`);
-  return new RegExp(alone.join('|'), 'm');
+// An entry's patterns: `mention`, its hint, else any spelling of it whole; `alone`, a line holding only one of them, maybe
+// with a closing `.` or `!`, or opening with one of its slash commands; `unheard`, its count for a mention nobody read.
+function triggerOf({
+  words, typos, commands, hint, unheard,
+}) {
+  const spelled = [...words, ...typos].join('|');
+  const alone = [String.raw`^\s*(?:${spelled})[.!]?\s*$`, ...(commands.length ? [String.raw`^\s*/(?:${commands.join('|')})(?=\s|$)`] : [])];
+  return { mention: hint ?? new RegExp(wholeWord(spelled), 'm'), alone: new RegExp(alone.join('|'), 'm'), unheard };
 }
 
-/**
- * An order word from one or more spellings, each a pattern: `ship`'s are
- * "ship" and "release", never "release" right after a whole "no " or "skip "
- * (RELEASE). `mention`, any of them whole
- * anywhere; `alone`, a line holding only one of them, maybe with a closing `.`
- * or `!`, or one of its `commands` first on its line; `unanswered` 0, since an
- * order nobody could read orders nothing.
- * @param {string[]} words its spellings, lowered, each a regex source
- * @param {string[]} [commands] its slash commands, without their `/`
- * @returns {{mention: RegExp, alone: RegExp, unanswered: 0}}
- */
-function orderWord(words, commands = []) {
-  return { mention: new RegExp(wholeWord(words.join('|')), 'm'), alone: aloneLine(words, '.!', commands), unanswered: 0 };
-}
-
-/**
- * A reminder word: `mention` as given; `alone`, a line holding only one of
- * `words`, maybe with one closing mark of `marks`, or one of its `commands`
- * first on its line; `unanswered` 1, since a reminder nobody could read still
- * fires.
- * @param {RegExp} mention the tripwire
- * @param {string[]} words the words whose bare line counts
- * @param {{marks?: string, commands?: string[]}} [shape]
- * @returns {{mention: RegExp, alone: RegExp, unanswered: 1}}
- */
-function reminderWord(mention, words, { marks = '.!?', commands = [] } = {}) {
-  return { mention, alone: aloneLine(words, marks, commands), unanswered: 1 };
-}
-
-/**
- * The owner's own misspellings, by the word they misspell, taken from his past messages: each is one
- * more spelling of its word, a mention where the word is, and alone on its line where the word is.
- */
-export const TYPOS = {
-  ship: ['sihp', 'shuip', 'sghip', 'sphip', 'realease'],
-  commit: ['ocmmit', 'cmmit', 'sommit'],
-  file: ['fiel', 'fiule'],
-  pass: ['apss', 'passs'],
-  compact: ['comapct', 'cpmact', 'comact', 'coapct', 'copact', 'cpmapct', 'comoact', 'checkppint'],
-  continue: ['contnue', 'contonue', 'cotninue', 'contninue', 'contoniue', 'contineu', 'contine', 'conitnue', 'cntinue', 'contiinue', 'contiue', 'cotnineu', 'continnue', 'conrinue', 'cpontinue', 'contnunue', 'comtinue', 'cotnine'],
-  batch: ['bathc', 'abtch', 'batc'],
-};
-
-const PASS = ['pass', ...TYPOS.pass];
-
-/**
- * Every owner word, by name, in the table's order. The order words `file`,
- * `ship`, `commit`, `push`, `deploy` and `triage` open a grant (owner-pass.js); the
- * reminder words `pass` (workflow:pass), `compact` (docs:checkpoint, and the
- * repos pass's `checkpoint`) and `issue` (workflow:feature) hand the agent a reminder.
- */
-export const TRIGGERS = {
-  file: orderWord(['file', ...TYPOS.file]),
-  // "release" is read as "ship": the whole flow, as the workflow:next line names its steps.
-  ship: orderWord(['ship', RELEASE, ...TYPOS.ship], ['workkit:ship', 'ship']),
-  commit: orderWord(['commit', ...TYPOS.commit]),
-  push: orderWord(['push']),
-  // Any form of the word is a mention, a substring on purpose ("deployment", "redeploy", "no-deploy"): a ship runs the
-  // deploy, so a no in a form nobody read would deploy against him (shutsDeploy).
-  deploy: { ...orderWord(['deploy']), mention: new RegExp(ACTS.deploy.words.join('|'), 'm') },
-  triage: orderWord(['triage'], ['workkit:triage', 'triage']),
-  // "pass?" by itself is a question, so it goes to the reader.
-  pass: reminderWord(new RegExp(wholeWord(PASS.join('|')), 'm'), PASS, { marks: '.!' }),
-  // `compact` is a substring on purpose (`compaction`, `/compact`), `checkpoint` a whole word; `context`
-  // fires only beside a follower on its own line, each bounded by a non-letter.
-  compact: reminderWord(new RegExp(String.raw`compact|${TYPOS.compact.join('|')}|${wholeWord('checkpoint')}|(clear|close|leave) (the|this) chat|new chat|fresh session|start over|context.*(^|[^a-z\n])(full|low|running out|window)([^a-z]|$)|(running out of|out of|low on) context`, 'm'), ['compact', 'checkpoint', ...TYPOS.compact], { commands: ['compact', 'workkit:checkpoint', 'checkpoint'] }),
-  // `#N`, a whole-word queue phrase (`presume` is not `resume`), or a bare 2 to 4 digits. `go` and `batch`
-  // are wide on purpose: the reader judges them. A go line (`go`, `go 2 3`) is a bare line, so a batch's go
-  // loads the feature skill.
-  issue: reminderWord(new RegExp(String.raw`#[0-9]+|(^|[^a-z])(work on|work the|do issue|the issues|next issue|continue|resume|${TYPOS.continue.join('|')}|keep going|next one|go|batch|${TYPOS.batch.join('|')}|lets do|let's do|finish up|task list|the queue|open items|the board)([^a-z]|$)|(^|[^a-z0-9])[0-9]{2,4}([^a-z0-9]|$)`, 'm'), ['continue', 'resume', ...TYPOS.continue, 'go(?: +[0-9]+)*']),
-};
-
-/** The order words, the entries an unread message orders nothing of, in the table's order: each opens a grant (owner-pass.js). */
-export const ORDER_WORDS = Object.keys(TRIGGERS).filter((name) => TRIGGERS[name].unanswered === 0);
-
-/** The order words one message orders at most once: each whose act names what its one order covers (`once` in ACTS). */
-export const ONCE = ORDER_WORDS.filter((word) => ACTS[word].once !== null);
+/** Every word of his own, by the name the reader counts it under, in the table's order. */
+export const TRIGGERS = Object.fromEntries(Object.values(ACTS).filter(({ ordered }) => ordered).map((entry) => [entry.counts, triggerOf(entry)]));
 
 /**
  * A count of 0 for every word of the table, in its order.
  * @returns {Record<string, number>}
  */
-export function zeroCounts() {
-  return Object.fromEntries(Object.keys(TRIGGERS).map((word) => [word, 0]));
-}
+export const zeroCounts = () => Object.fromEntries(Object.keys(TRIGGERS).map((word) => [word, 0]));
 
 // A read's lists with nothing in them, fresh each call: no word refused, no repo granted, no line answered or guessed, and
 // the deploy left as it is.
@@ -125,18 +42,9 @@ const nothingSaid = () => ({
   noes: [], repos: [], approved: [], refused: [], guessed: [], noDeploy: false,
 });
 
-// The owner's own text, every wrapped block taken out (unwrapped in frame.js); null where that leaves nothing (an
-// empty prompt, a paste alone).
-function ownText(prompt) {
-  const own = unwrapped(prompt);
-  return own.trim() === '' ? null : own;
-}
-
 // The owner's text as every pattern reads it: ASCII letters lowered and a
 // curly apostrophe as a straight one.
-function readable(own) {
-  return lowered(own.replaceAll('’', "'"));
-}
+const readable = (own) => lowered(own.replaceAll('’', "'"));
 
 // Words beside an order that leave it as it is ("ok ship it now", "commit and push").
 const FILLERS = ['', 'and', 'then', 'ok', 'okay', 'please', "let's", 'lets', 'it', 'this', 'that', 'all', 'everything', 'now'];
@@ -144,28 +52,50 @@ const FILLERS = ['', 'and', 'then', 'ok', 'okay', 'please', "let's", 'lets', 'it
 // A line of the ship pass's words, with nothing beside them but FILLERS, as one line for each; any other line as it is.
 function stepLines(line) {
   const steps = line.trim().replace(/[.!]$/, '').split(/[\s,]+/).filter((word) => !FILLERS.includes(word));
-  const isStep = (word) => ['commit', 'push', 'ship', 'deploy'].some((name) => TRIGGERS[name].alone.test(word));
+  const isStep = (word) => ON_REPO.some((name) => TRIGGERS[name].alone.test(word));
   return steps.length > 0 && steps.every((word) => !word.startsWith('/') && isStep(word)) ? steps : [line];
 }
 
 /**
- * The repo names a line can grant (docs/hooks.md § Owner words): `bare`, each
- * name only one entry holds, as a whole word; `slug`, any `owner/<name>` of
- * every entry's name, so a name two entries share still grants in slug form.
+ * Whether a message may order a new issue or pull request, so the reader is asked for the repos: it mentions `file`, a repo
+ * of the roster, or a word that makes one beside "issue" or "pull request" (`hint` of `create` in ACTS).
+ * @param {string} own the owner's own text
+ * @param {string[]} words the owner words it mentions
+ * @param {string[]} repoNames the roster's names it mentions
+ * @returns {boolean}
+ */
+export const asksRepos = (own, words, repoNames) => words.includes('file') || repoNames.length > 0 || ACTS.create.hint.test(readable(own));
+
+// A repo name the reader gave, as the owner's text holds it, letter case and the marks between its words aside: the name where
+// it stands alone, the whole `owner/name` he wrote where it stands only after an owner's `/`, null where it is no more than a
+// part of a longer name (`omega` in `omega-docs`). An `owner/name` may stand in a url.
+function writtenAs(own, name) {
+  const words = lowered(name).split(NAME_GAP).filter(Boolean).map(escapeRegex);
+  if (words.length === 0) return null;
+  const found = (before) => new RegExp(String.raw`${before}${words.join(`(?:${NAME_GAP.source})?`)}(?![a-z0-9]|[._-][a-z0-9])`).exec(readable(own));
+  if (found(String.raw`(?<![a-z0-9]|[a-z0-9][._-]${name.includes('/') ? '' : '|/'})`)) return name;
+  return found(String.raw`(?<![\w.-])[a-z0-9][\w-]*/`)?.[0] ?? null;
+}
+
+/**
+ * The repo names a line can order an item in (docs/hooks.md § Owner words): each
+ * roster name as a whole word, and any `owner/<name>` of one. A name two entries
+ * share opens neither, and the agent is told of both (saidFor in ask-hook.js).
  * @param {Array<{name: string}>} names repoNames' entries (optin.js)
- * @returns {{mention: function(string): string[], only: function(string): string[]|null}}
+ * @param {string[]} asked the slugs open asks name, lowered, each a name on the roster or not
+ * @param {function(string): boolean|Promise<boolean>} isListed whether the roster holds an `owner/name`: a listed `app` makes
+ *   no `src/app` a repo
+ * @returns {{mention: function(string): string[], only: function(string): Promise<string[]|null>}}
  *   the names a line mentions, as written (lowered), and those of a line holding only names, else null
  */
-function repoMatcher(names) {
-  const all = [...new Set(names.map(({ name }) => name))];
-  const bare = all.filter((name) => names.filter((entry) => entry.name === name).length === 1);
-  const slug = all.length ? String.raw`(?<![a-z0-9._/-])[a-z0-9-]+/(?:${all.map(escapeRegex).join('|')})${WORD_END}` : null;
-  const word = bare.length ? wholeWord(bare.map(escapeRegex).join('|')) : null;
-  const found = new RegExp([slug, word].filter(Boolean).join('|') || '(?!)', 'g');
+function repoMatcher(names, asked, isListed) {
+  const all = names.map(({ name }) => escapeRegex(name)).join('|');
+  const found = names.length > 0 ? new RegExp(String.raw`(?<![a-z0-9._/-])[a-z0-9-]+/(?:${all})${WORD_END}|${wholeWord(all)}`, 'g') : /(?!)/g;
   const mention = (line) => [...line.matchAll(found)].map((m) => m[0]);
-  const only = (line) => {
+  const isRepo = async (t) => asked.includes(t) || (mention(t).join('') === t && (!t.includes('/') || isListed(t)));
+  const only = async (line) => {
     const tokens = line.trim().replace(/[.!]$/, '').split(/[\s,]+/).filter((t) => t !== '' && t !== 'and');
-    return tokens.length > 0 && tokens.every((t) => mention(t).join('') === t) ? tokens : null;
+    return tokens.length > 0 && (await Promise.all(tokens.map(isRepo))).every(Boolean) ? tokens : null;
   };
   return { mention, only };
 }
@@ -187,6 +117,10 @@ function askedCounts(asks) {
   }
   return counts;
 }
+
+// The words whose act runs the deploy too, as his ship does.
+const RUNS_DEPLOY = coveredBy('deploy').filter((word) => word !== 'deploy');
+const runsDeploy = ({ act }) => RUNS_DEPLOY.includes(wordOf(act));
 
 /**
  * Whether a message shuts the deploy (docs/hooks.md § safety:owner-pass, his no to a deploy): he keeps it off (`stay`), or
@@ -210,54 +144,57 @@ function shutsDeploy({
   const deploys = left.filter(({ act }) => act === 'deploy');
   if (hasText && deploys.some(({ line }) => refused.includes(line))) return true;
   // A ship said in order words alone runs the deploy, whatever ask waits.
-  if (counts.ship === 0 || !hasText) return false;
+  if (!hasText || !RUNS_DEPLOY.some((word) => counts[word] > 0)) return false;
   // The asks to ship it answers: each he approved, and each of the newest reply that stands.
   const standing = left.filter(({ when, line }) => when === 'new' && !refused.includes(line));
-  const answered = [...yeses, ...standing].filter(({ act }) => wordOf(act) === 'ship');
-  const leavesOut = (ship) => ship.act === SHIP_NO_DEPLOY
+  const answered = [...yeses, ...standing].filter(runsDeploy);
+  const leavesOut = (ship) => ACTS[ship.act].never.includes('deploy')
     || deploys.some((ask) => !ask.isGrant && (yeses.includes(ship) || questionOf(ask) === questionOf(ship)));
   return keepsOffDeploy(noes) || answered.some(leavesOut);
 }
 
 /**
- * What the owner's own text (wrapped blocks out) asks for: each word's count, the order words it says no to, and
- * the repo names it grants (`repos`, as written, lowered, one for each new issue there). A bare line (`alone`, or names only) counts its word or
- * grants its names with no model; any other mention, and any text while a line is `open`, goes to `read` once, whole.
- * An answer joins the bare counts (the higher), a no zeroing its word, its repos the bare names neither they nor an approved ask cover; no answer gives each
- * asked word its `unanswered` count at least (`guessed`, those counted for that alone). A `skip` word is 0. An approved ask
- * counts its word too (askedCounts), whatever word he says no to. `noDeploy`: it shuts the deploy (shutsDeploy).
+ * What the owner's own text (wrapped blocks out) asks for: each word's count, the order words it says no to, and the repo names it
+ * grants (`repos`, as written, lowered, one for each new issue there). A bare line (`alone`, or names only) counts its word or grants
+ * its names with no model; any other mention, and any text while a line is `open`, goes to `read` once, whole. An answer joins the
+ * bare counts (the higher), a no zeroing its word, its repos, those that stand in his text, the bare names neither they nor an approved
+ * ask cover; no answer gives each asked word its `unheard` count at least (`guessed`). A `skip` word is 0. An approved ask counts
+ * its word too (askedCounts), whatever word he says no to. `noDeploy`: it shuts the deploy (shutsDeploy).
  * @param {string} prompt the owner's prompt, '' for one that is not his (promptWords in register.js judges whose it is)
  * @param {function} read the reader's seam (ownerReader), `(prompt, words, repoNames, open)`; `skip` the words left out
- * @param {Array<{name: string, dir: string}>} [names] the repo names (repoNames in optin.js), `open` openLines' (owner-pass.js)
+ * @param {object[]} [names] repoNames' (optin.js); `open` openLines' (owner-pass.js); `isListed` isRostered (ask-hook.js)
  * @returns {Promise<{counts: Record<string, number>, noes: string[], repos: string[], approved: string[], refused: string[], guessed: string[], noDeploy: boolean, outcome: string, why?: string}>}
  */
-export async function wordsIn(prompt, read, skip = [], names = [], open = []) {
+export async function wordsIn(prompt, read, skip = [], names = [], open = [], isListed) {
   const counts = zeroCounts();
   const nothing = nothingSaid();
-  const own = ownText(prompt);
-  if (own === null) return { ...nothing, counts, outcome: 'none' };
+  const own = unwrapped(prompt);
+  if (own.trim() === '') return { ...nothing, counts, outcome: 'none' };
   const live = Object.keys(TRIGGERS).filter((word) => !skip.includes(word));
-  const repo = repoMatcher(names);
+  // The repos the agent asked him for by their `owner/name`: each alone on its line opens, on the roster or not.
+  const sought = open.filter(({ act, isGrant }) => !isGrant && ACTS[act].per === 'issue').map(({ target }) => lowered(target)).filter(isSlug);
+  const repo = repoMatcher(names, sought, isListed);
+  // Any other lone `a/b` (`n/a`, `24/7`, `src/app`) holds no word to ask about but one a whole side of it is (`commit/push`).
+  const lone = readable(own).trim().replace(/[.!]$/, '');
+  const isSaid = (word, line) => (isSlug(lone) ? lone.split('/').some((side) => TRIGGERS[word].alone.test(side)) : TRIGGERS[word].mention.test(line));
   const mentioned = new Set();
   const named = new Set();
   const granted = new Set();
-  let bare = false;
   let hasText = false;
   for (const line of readable(own).split(/\r?\n/).flatMap(stepLines)) {
     const alone = live.find((word) => TRIGGERS[word].alone.test(line));
-    const only = alone ? null : repo.only(line);
+    const only = alone ? null : await repo.only(line);
     if (alone) counts[alone] = Math.min(counts[alone] + 1, MAX_ORDERS);
     else if (only) for (const name of only) granted.add(name);
     else {
-      for (const word of live) if (TRIGGERS[word].mention.test(line)) mentioned.add(word);
-      for (const name of repo.mention(line)) named.add(name);
+      for (const word of live) if (isSaid(word, line)) mentioned.add(word);
+      if (!isSlug(lone)) for (const name of repo.mention(line)) named.add(name);
     }
-    bare ||= Boolean(alone || only);
     // What follows a command on its line is text of his too ("/ship keep it off prod").
     hasText ||= alone ? /^\s*\/\S+\s+\S/.test(line) : !only && line.trim() !== '';
   }
   // A ship runs the deploy, so any text beside one, said, held or asked for, is read for what it says of the deploy.
-  const isShipping = counts.ship + counts.deploy > 0 || mentioned.has('ship') || open.some(({ act }) => wordOf(act) === 'ship');
+  const isShipping = counts.deploy > 0 || RUNS_DEPLOY.some((word) => counts[word] > 0 || mentioned.has(word)) || open.some(runsDeploy);
   if (hasText && isShipping) mentioned.add('deploy');
   const judged = (said, isLost = false) => {
     const noDeploy = shutsDeploy(said, { isLost, hasText }, open);
@@ -265,16 +202,17 @@ export async function wordsIn(prompt, read, skip = [], names = [], open = []) {
     return { ...said, noDeploy };
   };
   const asked = [...new Set([...granted, ...named])];
-  // A `ship` he ordered himself is no line he answers: the word's own no takes it back.
-  const answerable = open.filter(({ line, words }) => line !== 'ship' || words !== '');
-  if (mentioned.size === 0 && named.size === 0 && answerable.length === 0) {
-    return judged({ ...nothing, counts, repos: [...granted], outcome: bare ? 'bare' : 'none' });
-  }
   const words = live.filter((word) => mentioned.has(word));
+  // A `ship` he ordered himself is no line he answers: the word's own no takes it back.
+  const answerable = open.filter(({ act, isGrant, words: said }) => !(isGrant && said === '' && ordersShip(act)));
+  if (words.length === 0 && !asksRepos(own, [], [...named]) && answerable.length === 0) {
+    const isBare = granted.size > 0 || Object.values(counts).some((count) => count > 0);
+    return judged({ ...nothing, counts, repos: [...granted], outcome: isBare ? 'bare' : 'none' });
+  }
   const answer = await read(own, words, asked, answerable);
   if ('why' in answer) {
-    const guessed = words.filter((word) => counts[word] < TRIGGERS[word].unanswered);
-    for (const word of guessed) counts[word] = TRIGGERS[word].unanswered;
+    const guessed = words.filter((word) => counts[word] < TRIGGERS[word].unheard);
+    for (const word of guessed) counts[word] = TRIGGERS[word].unheard;
     return judged({
       ...nothing, counts, repos: [...granted], guessed, outcome: 'unanswered', why: answer.why,
     }, mentioned.has('deploy'));
@@ -290,9 +228,10 @@ export async function wordsIn(prompt, read, skip = [], names = [], open = []) {
   for (const word of live) counts[word] = Math.min(Math.max(counts[word], askedFor[word] ?? 0), MAX_ORDERS);
   // A repo's name alone on its line orders one there at least, so it adds none where a yes or the reader's count gives one.
   const filed = approved.map(askOf).filter((ask) => ask?.act === 'create').map(({ target }) => target);
-  const alone = [...granted].filter((name) => ![...filed, ...answer.repos].some((repo) => isOneRepo(name, repo)));
+  const repos = asksRepos(own, words, asked) ? answer.repos.map((name) => writtenAs(own, name)).filter((name) => name !== null) : [];
+  const alone = [...granted].filter((name) => ![...filed, ...repos].some((each) => isOneRepo(name, each)));
   return judged({
-    ...nothing, counts, noes, repos: [...alone, ...answer.repos], approved, refused, outcome: 'read',
+    ...nothing, counts, noes, repos: [...alone, ...repos], approved, refused, outcome: 'read',
   });
 }
 

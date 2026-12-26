@@ -23,9 +23,7 @@ const { repoSettingsFile } = require('../hooks/mods/settings.js');
 const { CAPTURE_PATH } = require('../hooks/mods/changed.js');
 const { chomp } = require('../hooks/mods/text.js');
 const { GH_MISSING, readWhy } = require('../hooks/mods/gh.js');
-
-// The longest title an issue gets; a longer note is cut to one less and marked.
-const TITLE_MAX = 72;
+const { captured } = require('../tower/app/targets/web/src/assets/js/libs/tower/github/issue-format.js');
 
 // U+FFFD, what Node reads in process.argv for bytes that are not UTF-8.
 const REPLACEMENT = 0xfffd;
@@ -94,16 +92,14 @@ const appendNote = (kit, file, note) => {
 };
 
 /**
- * The note's title: cut by whole characters past TITLE_MAX, and with the
- * stand-in Node reads for bytes that are not UTF-8 dropped, unless that
- * leaves nothing.
+ * The words the note's title is made of (captured): the note with the stand-in
+ * Node reads for bytes that are not UTF-8 dropped, unless that leaves nothing.
  * @param {string} note
  * @returns {string}
  */
 const titleOf = (note) => {
-  const chars = Array.from(note);
-  const title = chars.length > TITLE_MAX ? `${chars.slice(0, TITLE_MAX - 1).join('')}…` : note;
-  return title.replaceAll(String.fromCharCode(REPLACEMENT), '') || title;
+  const words = note.replaceAll(String.fromCharCode(REPLACEMENT), '');
+  return words.trim() ? words : note;
 };
 
 /** `gh issue create` with <args>, spun with no one line: `url` its answer, '' when it failed or said nothing, `why` then gh's cause (readWhy). */
@@ -116,7 +112,7 @@ const ghCreate = (kit, message, args) => {
 };
 
 /**
- * The note filed on the home repo in the spec's issue anatomy. A fresh home
+ * The note filed on the home repo in the issue format (captured). A fresh home
  * repo may lack the labels, so a failed try is made once more without them;
  * both failing print the note back.
  * @param {object} kit
@@ -131,12 +127,12 @@ const homeIssue = (kit, note) => {
   const named = homeRun(kit, ['slug']);
   if (named.code !== 0) return named.code;
   const slug = chomp(named.stdout);
-  const fields = ['--repo', slug, '--title', titleOf(note)];
-  const body = ['--body', `## Description\n\n${note}\n\n## Spec\n\nNone needed: small item.`];
-  let made = ghCreate(kit, `filing the note on ${slug}`, [...fields, '--label', 'status:inbox,type:idea', ...body]);
+  const { title, body } = captured(titleOf(note), note);
+  const fields = ['--repo', slug, '--title', title, '--body', body];
+  let made = ghCreate(kit, `filing the note on ${slug}`, [...fields, '--label', 'status:inbox,type:idea']);
   if (made.url === '') {
     const unlabelled = made.why;
-    made = ghCreate(kit, 'filing the note without labels', [...fields, ...body]);
+    made = ghCreate(kit, 'filing the note without labels', fields);
     if (made.url === '') {
       error(`\`gh issue create\` on ${slug} did not finish (${made.why}), so the note was not filed: ${note}`);
       return 1;

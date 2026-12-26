@@ -3,6 +3,7 @@
 // repo, a recording `gh` stand-in first on PATH: the one gh call each verb makes
 // from its fixed arguments, its body or closing comment carried from stdin byte
 // for byte, its own lines, every refusal made before any gh call, and a create refused while its chat holds no work folder.
+// An edit of an issue's title and body, and `workkit issue check`: ./issue-rewrite.test.js.
 
 const fs = require('fs');
 const path = require('path');
@@ -24,13 +25,15 @@ const CLI = path.join(__dirname, '..', '..', 'workflow', 'workkit.js');
 
 // A body with several lines, quotes, backticks and a `$` a shell would expand.
 const BODY = 'First line, with "double" and \'single\' quotes.\nA `backtick` span, $HOME and $(echo hi).\n\nThe last line.\n';
+// The time an issue was read, as gh gives its updatedAt.
+const READ_AT = '2026-10-29T00:00:00Z';
 const OUT_OF_REACH = 'not in reach: not this repo, an opted-in repo on this machine\'s workkit roster, or the home repo';
 
 // Each verb's usage line and its undone words.
 const USAGE = {
   comment: 'usage: workkit issue comment <owner/name> <N>, the body on stdin',
   create: 'usage: workkit issue create <owner/name> --title <title> [--label <labels>], the body on stdin',
-  edit: 'usage: workkit issue edit <owner/name> <N>... [--add-label <labels>] [--remove-label <labels>] [--body], the body on stdin with --body',
+  edit: 'usage: workkit issue edit <owner/name> <N>...',
   close: 'usage: workkit issue close <owner/name> <N> [--reason "not planned"|duplicate] [--duplicate-of <M>], the closing comment on stdin',
   transfer: 'usage: workkit issue transfer <owner/name> <N> <owner/name>',
 };
@@ -154,14 +157,6 @@ describe('workkit issue: the gh call', () => {
     assert.strictEqual(ended.status, 0, `exit 0, got: ${started.output()}`);
     assert.deepStrictEqual(world.calls(), [['issue', 'edit', '7', '8', '--repo', 'acme/app', '--add-label', 'status:complete', '--remove-label', 'status:qa']], 'the one call');
     assert.strictEqual(lastLine(started.stderr()), 'issue-edit: edited acme/app#7, #8', 'the last line');
-  });
-
-  test('case 10: edit --body is one call ending --body-file -, gh reading the body', () => {
-    const world = mkWorld();
-    const res = world.verb(['edit', 'acme/app', '7', '--body'], { input: BODY });
-    assert.strictEqual(res.code, 0, said(res));
-    assert.deepStrictEqual(world.calls(), [['issue', 'edit', '7', '--repo', 'acme/app', '--body-file', '-']], 'the one call');
-    assert.deepStrictEqual(world.stdins(), [BODY], 'gh read the body');
   });
 
   test('case 11: close hands the closing comment over as one argument, byte for byte, then --reason not planned when given', () => {
@@ -319,6 +314,16 @@ describe('workkit issue: the refusals, each before any gh call', () => {
     noCall(world, 'every misuse');
   });
 
+  test('case 25: edit --body with no --read-at, or on two issues, is its usage line, exit 2, no gh run', () => {
+    const world = mkWorld();
+    for (const args of [['7', '--body'], ['7', '8', '--body', '--read-at', READ_AT]]) {
+      const res = world.verb(['edit', 'acme/app', ...args], { input: BODY });
+      assert.strictEqual(res.code, 2, `[${args.join(' ')}]: ${said(res)}`);
+      assert.ok(res.err.includes(USAGE.edit), `[${args.join(' ')}]: the usage line, got: ${res.err}`);
+    }
+    noCall(world, 'each body edit');
+  });
+
   test('an empty or blank body or closing comment on stdin that is no terminal is the stdin line, exit 2', () => {
     const world = mkWorld();
     const readers = [
@@ -326,7 +331,7 @@ describe('workkit issue: the refusals, each before any gh call', () => {
       ['close', ['close', 'acme/app', '7', '--reason', 'not planned'], 'the closing comment'],
       ['comment', ['comment', 'acme/app', '7'], 'the body'],
       ['create', ['create', 'acme/app', '--title', 'A title'], 'the body'],
-      ['edit', ['edit', 'acme/app', '7', '--body'], 'the body'],
+      ['edit', ['edit', 'acme/app', '7', '--body', '--read-at', READ_AT], 'the body'],
     ];
     for (const [name, args, what] of readers) {
       for (const input of ['', ' \n\t\n']) {

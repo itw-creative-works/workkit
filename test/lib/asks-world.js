@@ -7,7 +7,9 @@
 
 const fs = require('fs');
 const path = require('path');
-const { mods, movingClock, PASS_HOME } = require('./mods-inputs');
+const {
+  mods, heard, movingClock, shippingLine, PASS_HOME,
+} = require('./mods-inputs');
 const { readerReply } = require('./mod-fixtures.mjs');
 
 const KIT = path.join(__dirname, '..', '..');
@@ -154,7 +156,7 @@ const chatted = async ({ ship = '', reply = '', message }, reader) => {
 };
 
 /** Whether the passes' ship covers its publish, and whether they open a deploy, in a repo whose ship has not ended. */
-const shipOpens = (passes) => ['publish', 'deploy'].map((stage) => mods('owner-pass').coveringWord(passes.ship, stage, '/w/repo') !== null);
+const shipOpens = (passes) => ['publish', 'deploy'].map((stage) => mods('owner-pass').opening(passes.ship, stage, { root: '/w/repo' }) !== null);
 
 /** The passes after a first owner message that ordered nothing, `held` laid over them. */
 const passesOf = (held = {}) => ({
@@ -163,15 +165,11 @@ const passesOf = (held = {}) => ({
 
 const linesOf = (text) => (text ?? '').split('\n').filter(Boolean);
 
-// Each edit made on the pass its path names; the stamp's is left out.
-const edited = (passes, edits) => {
-  const next = { ...passes };
-  for (const { path: file, edit } of edits) {
-    const name = PASS_FILE.exec(file)?.[1];
-    if (name) next[name] = edit(next[name] ?? null);
-  }
-  return next;
-};
+// Each edit made on the pass its path names.
+const edited = (passes, edits) => edits.reduce((next, { path: file, edit }) => {
+  const [, name] = PASS_FILE.exec(file);
+  return { ...next, [name]: edit(next[name] ?? null) };
+}, passes);
 
 /** One ask as the stop hands the pass program it, its target resolved; `-` where it has none. */
 const ask = (at, act, {
@@ -279,17 +277,17 @@ const answered = async (passes, message, { reader = null, agent = '', names = []
     return reader === null ? { isAnswered: false, reason: 'api-error' } : { isAnswered: true, text: readerReply(request, reader) };
   };
   const read = mods('owner-reader').ownerReader(complete, () => {}, agent, movingClock());
-  const got = await mods('triggers').wordsIn(message, read, [], names, await openIn(passes));
+  const got = await heard(message, read, { names, open: await openIn(passes) });
   return { passes: edited(passes, mods('owner-pass').promptEdits(SESSION, PASS_HOME, got)), calls };
 };
 
-// The repos pass's lines for the step a commit, a push or a ship and a checkpoint word open beside their own grants.
-const STEP_LINES = ['ship', 'checkpoint'];
-
-/** Every grant the passes hold, sorted. */
-const grantsOf = (passes) => Object.entries(passes)
-  .flatMap(([name, text]) => linesOf(text).filter((line) => !line.startsWith('ask ') && !(name === 'repos' && STEP_LINES.includes(line))))
-  .sort();
+/** Every grant the passes hold, sorted, but the repos pass's line for the step a ship, its parts or a checkpoint word open beside their own. */
+const grantsOf = (passes) => {
+  const steps = [shippingLine, 'checkpoint'];
+  return Object.entries(passes)
+    .flatMap(([name, text]) => linesOf(text).filter((line) => !line.startsWith('ask ') && !(name === 'repos' && steps.includes(line))))
+    .sort();
+};
 
 /** Every ask the passes hold, as `<act> <at> <when>`, sorted. */
 const asksOf = (passes) => Object.values(passes).flatMap(linesOf).filter((line) => line.startsWith('ask ')).map((line) => {

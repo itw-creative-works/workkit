@@ -3,8 +3,9 @@
  * found in (read in asks.js): each block's indent, its text on one line, and whether it is a heading and whether a list's.
  */
 
+import { fenceAfter } from './text.js';
+
 const MARKER = String.raw`(?:[-*+]|\d+[.)])\s+`;
-const FENCE = new RegExp(String.raw`^\s*(?:${MARKER})?(\`{3,}|~{3,})(.*)$`);
 const QUOTE = new RegExp(String.raw`^\s*(?:${MARKER})?>`);
 const TABLE_ROW = /^\s*\|/;
 const LETTERED = String.raw`\(?[a-zA-Z][.)]`;
@@ -23,22 +24,20 @@ const LISTED_LINE = new RegExp(String.raw`^\s*(?:${MARKER}|\*\*(?:\d|${LETTERED}
 export function blocksOf(text) {
   const blocks = [];
   const lists = [];
-  let fence = null;
+  let fence = '';
   let open = null;
   let quoted = false;
   for (const raw of String(text ?? '').split(/\r?\n/)) {
     const line = raw.replaceAll('\t', '    ');
-    const mark = FENCE.exec(line);
+    const was = fence;
+    fence = fenceAfter(line, was);
     const opens = OPENS.exec(line);
     const indent = line.search(/\S/);
     while (indent !== -1 && (opens || open === null) && lists.length > 0 && indent < lists.at(-1)) lists.pop();
     const isCode = open === null && !CHOICE_LINE.test(line) && indent >= (lists.at(-1) ?? 0) + 4;
-    if (fence !== null) {
-      if (mark && mark[1].startsWith(fence) && mark[2].trim() === '') fence = null;
-    } else if (mark && !(mark[1].startsWith('`') && mark[2].includes('`'))) {
-      [, fence] = mark;
-      open = null;
-    } else if (indent === -1 || isCode || QUOTE.test(line) || TABLE_ROW.test(line)) {
+    // A fence's lines, its opener and its closer among them, are no block, and end the one before them.
+    if (was || fence) open = null;
+    else if (indent === -1 || isCode || QUOTE.test(line) || TABLE_ROW.test(line)) {
       open = null;
       quoted = QUOTE.test(line);
     } else if (opens || (open === null && !quoted)) {

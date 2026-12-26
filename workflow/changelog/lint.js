@@ -12,7 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('../lib/run');
-const { wordsOf } = require('../../hooks/mods/text.js');
+const { fenceAfter, wordsOf } = require('../../hooks/mods/text.js');
 
 const RULES = {
   maxWords: 50,
@@ -20,7 +20,6 @@ const RULES = {
 
 const SECTION_RE = /^##\s+\[([^\]]+)\]/;
 const HEADING_RE = /^#{1,2}(?!#)\s/;
-const FENCE_RE = /^\s*(?:```|~~~)/;
 const BULLET_RE = /^[-*+]\s+(.*)$/;
 // Links are written short (`../../issues/4`, `../../commit/<sha>`, `[@who]`);
 // an absolute URL still parses, so a repo migrating in keeps working.
@@ -67,14 +66,12 @@ const parseEntries = (text) => {
   const entries = [];
   let section = null;
   let kind = null;
-  let fenced = false;
+  let fence = '';
 
   for (let i = 0; i < lines.length; i++) {
-    if (FENCE_RE.test(lines[i])) {
-      fenced = !fenced;
-      continue;
-    }
-    if (fenced) continue;
+    const was = fence;
+    fence = fenceAfter(lines[i], was);
+    if (was || fence) continue;
 
     const heading = SECTION_RE.exec(lines[i]);
     if (heading) {

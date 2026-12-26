@@ -1,7 +1,7 @@
 /**
  * hooks/mods/proof.js: the issue view's two answers (the proof and the stage),
- * an issue's label test, the `agent:ok` read, the stage lists' read, and the `Proof:` line pattern. Plain functions
- * over gh's JSON text; the gh calls are gh.js's.
+ * an issue's label test, the status words among its labels, what an edit adds to them, the `agent:ok` read, the stage
+ * lists' read, and the `Proof:` line pattern. Plain functions over gh's JSON text; the gh calls are gh.js's.
  */
 
 import { parseJson } from './settings.js';
@@ -37,6 +37,13 @@ export function viewHasProof(view) {
 export const viewStage = (view) => issueStage(parseJson(view));
 
 /**
+ * Whether an address is a pull request's, which gh answers by number as it does an issue's.
+ * @param {*} url the `url` gh's JSON gives
+ * @returns {boolean}
+ */
+export const isPull = (url) => /\/pull\/\d+$/.test(String(url ?? ''));
+
+/**
  * The stage of an issue read with `url`, `state` and `labels`: `pull` for a
  * pull request, which gh answers by number too but is no work item; `closed`
  * for anything not OPEN; else its status: label, else `none`.
@@ -45,7 +52,7 @@ export const viewStage = (view) => issueStage(parseJson(view));
  */
 export function issueStage(issue) {
   if (!issue || typeof issue !== 'object') return null;
-  if (/\/pull\/[0-9]+$/.test(String(issue.url ?? ''))) return 'pull';
+  if (isPull(issue.url)) return 'pull';
   if (issue.state !== 'OPEN') return 'closed';
   const label = listOf(issue.labels).map((l) => l?.name ?? '').find((name) => String(name).startsWith('status:'));
   return label ?? 'none';
@@ -73,6 +80,40 @@ export function unpassedOf(n, stage) {
  */
 export const hasLabel = (issue, name) => listOf(issue?.labels).some((l) => l?.name === name);
 
+// What every status label opens with; the word after it is the status.
+const STATUS = 'status:';
+
+/**
+ * The statuses among some labels, each as its word alone, as the issue format's stages and a batch's line name one.
+ * @param {Array<string|{name: string}>|null|undefined} labels label names, or gh's `labels` field
+ * @returns {string[]} `['qa']` for `status:qa`, in the labels' order
+ */
+export const statusWords = (labels) => (labels ?? []).map((label) => label.name ?? label)
+  .filter((name) => name.startsWith(STATUS)).map((name) => name.slice(STATUS.length));
+
+/**
+ * The labels of gh's view read with `labels`.
+ * @param {string|null} view gh's answer
+ * @returns {string[]|null} their names, null when the view cannot be read
+ */
+export function viewLabels(view) {
+  const labels = parseJson(view)?.labels;
+  return Array.isArray(labels) ? labels.map(({ name }) => name) : null;
+}
+
+/**
+ * What one edit of an issue adds to its labels and takes off them. A whole list (`replaces`) adds what the issue does not
+ * carry and takes off what the list leaves out; a plain edit adds each label it names, one the issue carries too, since a
+ * chat's claim of an issue moved elsewhere is a claim still.
+ * @param {{add: string[], remove: string[], replaces?: boolean}} step
+ * @param {string[]|null} held the labels the issue carries, null where nobody read them: a list then adds all it names
+ * @returns {{add: string[], remove: string[]}}
+ */
+export function labelsMoved({ add, remove, replaces }, held) {
+  if (!replaces || held === null) return { add, remove };
+  return { add: add.filter((label) => !held.includes(label)), remove: held.filter((label) => !add.includes(label)) };
+}
+
 /**
  * Whether `agent:ok`, the owner's `ship` word given in advance, covers a commit: every issue the `Fixes` lines name,
  * one at least, read and carrying it. The one reader the ship guard and the ship's preflight share.
@@ -90,25 +131,25 @@ export const allAgentOk = (issues) => issues.length > 0 && issues.every((issue) 
 export const agentOkUnread = (n, why) => `could not read issue #${n} (${why}), so its agent:ok label could not be checked`;
 
 /**
- * The open issues at a status: label, from gh's `issue list --json number,labels[,body]` answer (stageListArgv in
- * gh.js), each `{ number, body }`. Never agent:claimed: an agent:ok item keeps that claim through the park, so it would
- * hold the ship's own run.
+ * The open issues carrying a label, a status: one or any other, from gh's `issue list --json number,labels[,body]`
+ * answer (stageListArgv in gh.js), each `{ number, body }`. Never agent:claimed: an agent:ok item keeps that claim
+ * through the park, so it would hold the ship's own run.
  * @param {string|null} list gh's answer
- * @param {string} stage the status: label (`status:building`)
+ * @param {string} label the label (`status:building`, `priority:high`)
  * @returns {Array<{number: number, body: string}>|null} null when the list cannot be read
  */
-export function stageIssues(list, stage) {
+export function stageIssues(list, label) {
   const issues = parseJson(list);
   if (!Array.isArray(issues)) return null;
   return issues
-    .filter((issue) => hasLabel(issue, stage))
+    .filter((issue) => hasLabel(issue, label))
     .map((issue) => ({ number: issue.number, body: issue.body }));
 }
 
 /**
- * The numbers of the open issues at a status: label (stageIssues).
+ * The numbers of the open issues carrying a label (stageIssues).
  * @param {string|null} list gh's answer
- * @param {string} stage the status: label (`status:qa`)
+ * @param {string} label the label (`status:qa`, `priority:high`)
  * @returns {number[]|null} null when the list cannot be read
  */
-export const issuesAt = (list, stage) => stageIssues(list, stage)?.map(({ number }) => number) ?? null;
+export const issuesAt = (list, label) => stageIssues(list, label)?.map(({ number }) => number) ?? null;

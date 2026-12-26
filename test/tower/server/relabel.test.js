@@ -9,9 +9,8 @@ const { execError } = require('../../lib/gh');
 const {
   MOVE_STATUSES, cleanup, SLUG, mkWorld, start, getJson, postJson, raw, ghCalls,
 } = require('./helpers');
-const {
-  WITH_CONTRACT, WITHOUT_CONTRACT, SMALL_ITEM, SMALL_ITEM_PADDED, NO_SPEC, contractReason, noSpecReason,
-} = require('../spec-bodies');
+const { load, mkFetch, jsonResponse } = require('../app/helpers');
+const { TITLE, SMALL_ITEM, MOVES, missesNamed } = require('../spec-bodies');
 
 describe('tower/api/server: the board’s relabel write path', () => {
   const MOVE = '/api/issues/status';
@@ -37,12 +36,13 @@ describe('tower/api/server: the board’s relabel write path', () => {
 
   test('a move into status:building is a valid move - in-flight work is a column like any other', async (t) => {
     const w = mkWorld();
+    w.viewResult = JSON.stringify({ title: TITLE, body: SMALL_ITEM });
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, { ...validMove, to: 'building' });
     assert.strictEqual(status, 200, 'ok');
     assert.strictEqual(body.status, 'building', 'the status it now carries');
-    const [call] = ghCalls(w, 'issue');
+    const call = ghCalls(w, 'issue').at(-1);
     assert.deepStrictEqual(call, ['gh', 'issue', 'edit', '17', '--repo', SLUG, '--remove-label', 'status:specced', '--add-label', 'status:building'], 'the flip that starts the work is one call, like every other move');
     cleanup(w.root);
   });
@@ -223,99 +223,72 @@ describe('tower/api/server: the board’s relabel write path', () => {
     cleanup(w.root);
   });
 
-  test('a move to any column but Complete or Specced reads nothing at all', async (t) => {
+  test('a move no gate judges reads nothing at all, out of building too', async (t) => {
     const w = mkWorld();
     const c = await start(w);
     t.after(() => c.stop());
-    for (const to of ['building', 'qa', 'blocked', 'backlog']) {
-      const { body } = await postJson(c, MOVE, { ...validMove, from: 'inbox', to });
-      assert.strictEqual(body.ok, true, `a move to ${to} is not a gated one`);
+    const moves = [['inbox', 'qa'], ['inbox', 'blocked'], ['inbox', 'backlog'], ['building', 'specced']];
+    for (const [from, to] of moves) {
+      const { body } = await postJson(c, MOVE, { ...validMove, from, to });
+      assert.strictEqual(body.ok, true, `a move from ${from} to ${to} is not a gated one`);
     }
-    assert.strictEqual(moveCalls(w, 'view').length, 0, 'only the two gated flips pay for a read - no comments, no body');
-    assert.strictEqual(moveCalls(w, 'edit').length, 4, 'and every one of them was written');
+    assert.strictEqual(moveCalls(w, 'view').length, 0, 'only the gated flips pay for a read - no comments, no body');
+    assert.strictEqual(moveCalls(w, 'edit').length, moves.length, 'and every one of them was written');
     cleanup(w.root);
   });
 
-  // ── The Spec gate on the drag ────────────────────────────────────────────
-  // The board's door into status:specced holds the rule safety:spec-guard holds
-  // on the shell path: a written `## Spec` carries a `### Contract`, or is the
-  // small-item line, and an issue with no Spec has nothing to be specced on.
+  // ── The format gate on the drag ──────────────────────────────────────────
+  // The board's door into status:specced and status:building holds the rule
+  // safety:spec-guard holds on the shell path: the issue is in the issue format.
 
-  /** An issue body as `gh issue view --json body` answers it. */
-  const bodyView = (text) => JSON.stringify({ body: text });
   const toSpecced = { ...validMove, from: 'inbox', to: 'specced' };
 
-  const CONTRACT_REASON = contractReason(17);
-  const NO_SPEC_REASON = noSpecReason(17);
-
-  test('a move to Specced whose Spec holds a ### Contract reads the body once, then writes the move', async (t) => {
+  test('a move to Specced on an issue in the format reads the issue once, then writes the move', async (t) => {
     const w = mkWorld();
-    w.viewResult = bodyView(WITH_CONTRACT);
+    w.viewResult = JSON.stringify({ title: TITLE, body: SMALL_ITEM });
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, toSpecced);
     assert.strictEqual(status, 200, 'ok');
-    assert.strictEqual(body.ok, true, 'the Spec carries its Contract, past a fenced ## line');
-    assert.strictEqual(body.status, 'specced', 'and the card lands');
-    const views = moveCalls(w, 'view');
-    assert.strictEqual(views.length, 1, 'one read');
-    assert.deepStrictEqual(views[0], ['gh', 'issue', 'view', '17', '--repo', SLUG, '--json', 'body'], 'of the issue’s own body, the same read safety:spec-guard makes');
+    assert.strictEqual(body.status, 'specced', `the card lands, got: ${body.reason}`);
+    assert.strictEqual(moveCalls(w, 'view').length, 1, 'one read');
     const [edit] = moveCalls(w, 'edit');
     assert.deepStrictEqual(edit, ['gh', 'issue', 'edit', '17', '--repo', SLUG, '--remove-label', 'status:inbox', '--add-label', 'status:specced'], 'the ordinary move, after the gate said yes');
     cleanup(w.root);
   });
 
-  test('a move to Specced whose Spec is exactly the small-item line goes through', async (t) => {
+  test('case 21: the endpoint and the published copy answer each body alike, at Specced and at Building, and write only what they let through', async (t) => {
     const w = mkWorld();
-    w.viewResult = bodyView(SMALL_ITEM);
     const c = await start(w);
     t.after(() => c.stop());
-    const { status, body } = await postJson(c, MOVE, toSpecced);
-    assert.strictEqual(status, 200, 'ok');
-    assert.strictEqual(body.ok, true, 'None needed: small item. is a whole Spec');
-    assert.strictEqual(moveCalls(w, 'edit').length, 1, 'and the move was written');
+    const github = await load('github.js');
+    for (const [from, to] of [['inbox', 'specced'], ['specced', 'building']]) {
+      for (const { name, title, body, misses } of MOVES) {
+        const what = `${name}, to ${to}`;
+        const written = moveCalls(w, 'edit').length;
+        w.viewResult = JSON.stringify({ title, body });
+        const { status, body: endpoint } = await postJson(c, MOVE, { ...validMove, from, to });
+        assert.strictEqual(status, 200, `${what}: soft, like the proof refusal - the page reverts the card on the body`);
+        const page = mkFetch((url, options) => (options?.method === 'PATCH'
+          ? jsonResponse(200, { number: 17 })
+          : jsonResponse(200, { number: 17, labels: [{ name: `status:${from}` }], title, body })));
+        const published = await github.moveIssueStatus({ repo: 'o/r', number: 17, from, to }, { token: 't', fetch: page });
+
+        const moves = misses.length === 0;
+        assert.deepStrictEqual([endpoint.ok, published.ok], [moves, moves], `${what}, got: ${endpoint.reason} / ${published.reason}`);
+        assert.strictEqual(endpoint.reason, moves ? undefined : published.reason, `${what}: one reason`);
+        assert.strictEqual(moveCalls(w, 'edit').length - written, moves ? 1 : 0, `${what}: the endpoint's write`);
+        if (moves) continue;
+        assert.ok(endpoint.reason.startsWith('issue #17 is not in the issue format: '), `${what}: ${endpoint.reason}`);
+        assert.ok(endpoint.reason.endsWith(`, so it cannot move to status:${to}.`), `${what}: ${endpoint.reason}`);
+        const named = missesNamed(endpoint.reason);
+        assert.deepStrictEqual(misses.filter((miss) => !named.includes(miss)), [], `${what}: every miss named, got: ${endpoint.reason}`);
+      }
+    }
     cleanup(w.root);
   });
 
-  test('a small-item Spec saved with CRLF line ends and a padded line goes through', async (t) => {
-    const w = mkWorld();
-    w.viewResult = bodyView(SMALL_ITEM_PADDED);
-    const c = await start(w);
-    t.after(() => c.stop());
-    const { body } = await postJson(c, MOVE, toSpecced);
-    assert.strictEqual(body.ok, true, 'the line is judged trimmed, CRLF read as LF');
-    assert.strictEqual(moveCalls(w, 'edit').length, 1, 'and the move was written');
-    cleanup(w.root);
-  });
-
-  test('a move to Specced whose Spec is prose with no ### Contract is refused, and nothing is written', async (t) => {
-    const w = mkWorld();
-    w.viewResult = bodyView(WITHOUT_CONTRACT);
-    const c = await start(w);
-    t.after(() => c.stop());
-    const { status, body } = await postJson(c, MOVE, toSpecced);
-    assert.strictEqual(status, 200, 'soft, like the proof refusal - the page reverts the card on the body');
-    assert.strictEqual(body.ok, false, 'the gate refused it - a Contract outside the Spec does not count');
-    assert.strictEqual(body.reason, CONTRACT_REASON, 'the reason names what is missing and the fix');
-    assert.strictEqual(moveCalls(w, 'view').length, 1, 'the body was read');
-    assert.strictEqual(moveCalls(w, 'edit').length, 0, 'the drag is not a door around safety:spec-guard');
-    cleanup(w.root);
-  });
-
-  test('a move to Specced on an issue with no ## Spec is refused, and nothing is written', async (t) => {
-    const w = mkWorld();
-    w.viewResult = bodyView(NO_SPEC);
-    const c = await start(w);
-    t.after(() => c.stop());
-    const { status, body } = await postJson(c, MOVE, toSpecced);
-    assert.strictEqual(status, 200, 'soft, like the proof refusal - the page reverts the card on the body');
-    assert.strictEqual(body.ok, false, 'nothing to be specced on');
-    assert.strictEqual(body.reason, NO_SPEC_REASON, 'and the reason says so');
-    assert.strictEqual(moveCalls(w, 'edit').length, 0, 'nothing was written');
-    cleanup(w.root);
-  });
-
-  test('a Spec that cannot be READ refuses the move to Specced - the gate never fails open', async (t) => {
+  test('case 20: an issue that cannot be READ refuses the move to Specced - the gate never fails open', async (t) => {
     const w = mkWorld();
     w.viewResult = execError('Command failed: gh issue view', { stderr: 'gh: could not resolve to an Issue\n' });
     const c = await start(w);

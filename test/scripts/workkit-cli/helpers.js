@@ -49,7 +49,7 @@ const COMMAND_TABLE = [
   ['test', 'none'],
   ['tools', 'allow'],
   ['public', 'allow', { verbs: ['intake', 'mirror', 'close'], event: 'Public', writes: ['intake', 'mirror', 'close'] }],
-  ['issue', 'allow', { verbs: ['comment', 'create', 'edit', 'close', 'transfer'], event: 'Issue', writes: ['comment', 'create', 'edit', 'close', 'transfer'] }],
+  ['issue', 'allow', { verbs: ['comment', 'create', 'edit', 'close', 'transfer', 'check'], event: 'Issue', writes: ['comment', 'create', 'edit', 'close', 'transfer'] }],
   ['ship', 'allow', { stages: SHIP_STAGES, event: 'Ship' }], ['ship items', 'allow'], ['ship plan', 'allow'],
   ['review', 'allow', { verbs: ['covers', 'mark'] }], ['triage', 'allow', { verbs: ['mark'] }],
   ['batch', 'allow', { verbs: ['show', 'add', 'edit', 'remove', 'move', 'go'] }],
@@ -635,7 +635,6 @@ const mkCacheKit = (world, version = '0.0.0') => {
   const kit = path.join(world.claudeHome, 'plugins', 'cache', 'workkit', 'workkit', version);
   // hooks/ beside workflow/, as the plugin ships it: the engine's settings read loads hooks/mods/settings.js.
   const engine = mkPluginCopy(kit, { version, dirs: ['workflow', 'hooks'] });
-  copyHooksReach(kit);
   writeKitFile(path.join(kit, 'jobs', 'install.js'), ['process.exit(0);']);
   writeKitFile(path.join(kit, 'tower', 'start.js'), ['process.exit(0);']);
   return { kit, script: path.join(engine, 'workkit.js') };

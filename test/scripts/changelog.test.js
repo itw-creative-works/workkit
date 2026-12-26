@@ -248,6 +248,22 @@ describe('changelog: shapes a real CHANGELOG contains', () => {
     assert.strictEqual(lintText(text).length, 0, `the fenced example is not judged, got: ${JSON.stringify(lintText(text))}`);
   });
 
+  test('a ~~~ line inside a backtick block closes nothing: a bullet after it is still the example, and the real entry below is judged', () => {
+    const text = [
+      '## [Unreleased]',
+      '',
+      '### Added',
+      '```markdown',
+      '~~~',
+      '- not an entry',
+      '```',
+      '',
+      '- A real entry with no link.',
+    ].join('\n');
+    assert.deepStrictEqual(parseEntries(text).map((entry) => entry.line), [9], 'the entry below the block alone');
+    assert.deepStrictEqual(rules(lintText(text)), ['issue-link', 'separator']);
+  });
+
   test('a bracketed prose heading with a digit is not a released section', () => {
     // A label with a digit is not a version: `## [Plans for 2026]` is prose,
     // and its bullets demand no commit links.

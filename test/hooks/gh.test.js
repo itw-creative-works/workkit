@@ -2,11 +2,14 @@
 // buildingList(run, { repo }), over a recording `run`: the argv it builds, with
 // and without --repo, and the answer handed back, gh's text on success, else no
 // text and why; stageList with no stage, one list of every open issue; stageListArgv, the one argv of the open issues
-// at a stage; the issues at a stage read off gh's answer (stageIssues in hooks/mods/proof.js); the issues read's argv (issuesReadArgv),
+// at a stage; the issues at a stage read off gh's answer (stageIssues in hooks/mods/proof.js); changedIssuesArgv, the read of the
+// open issues changed last, its --jq run by the real jq; the issues read's argv (issuesReadArgv),
 // each issue's answer from its run (issuesAnswered) and its one reader (readIssues, issueViews).
 
 const assert = require('node:assert/strict');
-const { describe, test } = require('../lib/harness');
+const {
+  describe, test, needs, run: runProgram,
+} = require('../lib/harness');
 const { mods, runResult } = require('../lib/mods-inputs');
 
 const { OFFLINE, NO_ISSUE, RETURNED_NOTHING } = require('../lib/gh-stub-answers');
@@ -95,6 +98,33 @@ describe('gh.js: the open issues at a stage', () => {
   });
 });
 
+describe('gh.js: the open issues changed last', () => {
+  test('changedIssuesArgv asks gh api for one page of the repo\'s open issues, the folder\'s own with none given, newest change first, and hands back each issue\'s number, title, body and label names, no pull request', { skip: needs('jq') }, () => {
+    const args = argsOf({ argv: mods('gh').changedIssuesArgv('acme/widgets') });
+    assert.strictEqual(args[0], 'api', `gh api, got: ${args.join(' ')}`);
+    const routeIn = (argv) => new URL(argv.find((arg) => /^\/?repos\//.test(arg)), 'https://api.github.com');
+    const { pathname, searchParams } = routeIn(args);
+    assert.strictEqual(pathname, '/repos/acme/widgets/issues');
+    assert.strictEqual(decodeURIComponent(routeIn(argsOf({ argv: mods('gh').changedIssuesArgv() })).pathname), '/repos/{owner}/{repo}/issues', 'gh fills in the folder\'s repo');
+    assert.deepStrictEqual(['state', 'sort', 'direction', 'per_page'].map((name) => searchParams.get(name)), ['open', 'updated', 'desc', '100']);
+    assert.ok(!args.includes('--paginate'), 'one page');
+
+    // Two issues and a pull request, as GitHub's REST answers them, an empty body null.
+    const labels = [{ id: 1, name: 'status:inbox', color: 'ffffff' }];
+    const rows = [
+      { number: 31, title: 'a: b', body: '## Problem', labels, user: { login: 'octocat' }, state: 'open' },
+      { number: 30, title: 'a fix', body: 'x', labels: [], pull_request: { url: 'https://api.github.com/repos/o/n/pulls/30' } },
+      { number: 12, title: 'c', body: null, labels: [], comments: 2 },
+    ];
+    const read = runProgram('jq', ['-c', flag(args, '--jq') ?? flag(args, '-q')], { input: JSON.stringify(rows) });
+    const issues = JSON.parse(read.stdout);
+    assert.deepStrictEqual(issues.map((issue) => ({ ...issue, body: issue.body ?? '' })), [
+      { number: 31, title: 'a: b', body: '## Problem', labels: [{ name: 'status:inbox' }] },
+      { number: 12, title: 'c', body: '', labels: [] },
+    ]);
+  });
+});
+
 describe('gh.js: the issues read', () => {
   const APP_12 = { repo: 'acme/app', number: 12 };
   const APP_13 = { repo: 'acme/app', number: 13 };
@@ -132,9 +162,18 @@ describe('gh.js: the issues read', () => {
     const { issuesReadArgv, issuesQueryOf } = mods('gh');
     const query = issuesReadArgv([12, 0, 14], 'url,state,labels', 'acme/app')[4].slice('query='.length);
     assert.deepStrictEqual(issuesQueryOf(query), { numbers: [12, 0, 14], fields: 'url,state,labels' });
-    assert.strictEqual(issuesQueryOf(query.replace('state', 'state title')), null, 'a field it does not serve');
+    assert.strictEqual(issuesQueryOf(query.replace('state', 'state milestone')), null, 'a field it does not serve');
     assert.strictEqual(issuesQueryOf(query.replace('{ ...seen }', '{ ...seen } x: viewer { login }')), null, 'anything beside the issues');
     assert.strictEqual(issuesQueryOf('query { viewer { login } }'), null, 'another query');
+  });
+
+  test('the title is a field the issues read serves: asked, answered, and read back out of the query, which is how a cloud session answers it', () => {
+    const { issuesReadArgv, issuesAnswered, issuesQueryOf } = mods('gh');
+    const query = issuesReadArgv([12], 'title,body', 'acme/app')[4].slice('query='.length);
+    assert.strictEqual(query, queryOf('i0: issueOrPullRequest(number: 12) { ...seen }', 'title body'));
+    assert.deepStrictEqual(issuesQueryOf(query), { numbers: [12], fields: 'title,body' });
+    const stdout = JSON.stringify({ data: { repository: { i0: { title: 'desktop: the window flickers', body: 'x' } } } });
+    assert.deepStrictEqual(issuesAnswered({ ok: true, stdout, stderr: '' }, [APP_12], 'title,body'), [{ ...APP_12, title: 'desktop: the window flickers', body: 'x' }]);
   });
 
   test('issuesAnswered reads the JSON whatever the exit: a found issue its state and labels, a missing one its own error', () => {

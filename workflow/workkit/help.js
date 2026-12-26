@@ -101,9 +101,13 @@ usage: workkit <command> [args]
                        and print its URL; a repo other than the session's own
                        only on the owner's word; its gate refuses a chat
                        holding no work folder before gh runs
-  issue edit <owner/name> <N>... [--add-label <labels>] [--remove-label <labels>] [--body]
-                       change the labels of issues on such a repo, or with
-                       --body the body, read from stdin
+  issue edit <owner/name> <N>... [--add-label <labels>] [--remove-label <labels>] [--title <title>] [--body --read-at <time>]
+                       change the labels of issues on such a repo, or the
+                       title and the body of one, the body read from stdin and
+                       --read-at the updatedAt it had when it was read. A title
+                       that does not fit is refused; a body is when the issue
+                       changed since, when it is not in the issue format, or
+                       when it drops a fact of an old one that was not
   issue close <owner/name> <N> [--reason "not planned"|duplicate] [--duplicate-of <M>]
                        close an issue on such a repo with the closing comment
                        read from stdin; a close with no reason needs the issue's
@@ -111,6 +115,11 @@ usage: workkit <command> [args]
   issue transfer <owner/name> <N> <owner/name>
                        move an issue between two such repos; into a repo other
                        than the session's own only on the owner's word
+  issue check <owner/name> [<N>...]
+                       list the open issues on such a repo, or those named,
+                       that are not in the issue format, each with what it
+                       misses; changes nothing, exit 1 when it lists any or
+                       could not read one
   ship [commit|push|merge|release|publish|deploy] [--version <x.y.z>] [--keep N,M] [--close N,M] [--add <path>]... [--no-release] [--branch <name>]
                        ship the work through the stage named, the repo's
                        last when none (deploy where it has a deploy script,

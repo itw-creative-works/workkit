@@ -16,10 +16,10 @@ const HOOKS_JSON = path.join(HOOKS_DIR, 'hooks.json');
 // gh shim's gate and git's own hooks, tree-guard in the git shim.
 const MIGRATED = ['docs:change-tracker', 'safety:capture-guard', 'safety:vendor-guard', 'workflow:snapshot'];
 
-// The guards that run outside the module, which its files never name.
+// The guards that run outside the module alone, which its files never name; safety:spec-guard runs in both.
 const OUTSIDE = [
   'safety:commit-attribution', 'safety:commit-gate', 'safety:commit-language', 'safety:findings-guard', 'safety:issue-guard',
-  'safety:proof-guard', 'safety:reach-guard', 'safety:release-taken', 'safety:ship-guard', 'safety:spec-guard', 'safety:tree-guard',
+  'safety:proof-guard', 'safety:reach-guard', 'safety:release-taken', 'safety:ship-guard', 'safety:tree-guard',
 ];
 
 // A hook's name as the module logs it, `<group>:<name>` in single quotes.

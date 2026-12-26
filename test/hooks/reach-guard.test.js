@@ -1,22 +1,25 @@
 // Tests for safety:reach-guard's reachVerdict({ call, facts }) in hooks/mods/reach-guard.js: a call that makes a new
-// issue or pull request on a repo other than the session's own passes only when the session's grants cover it, one on a
-// slug line answering the repos it spends, a graphql one judged on its Repository ids alone and one creation to a call;
-// every other write there passes untouched, the call read by the gate's classify from its argv and the repo the shim
-// resolved. `facts` are the session's own slug, the cwd's slug, the repos pass text, the ship pass text, the cwd's repo
-// root, the reach test and the home repo's slug, which only a slug line opens. And spendReachPass, a grant used; one held
-// again once the call failed: giveBackPass in ./owner-pass.test.js. The GraphQL document reading: ./graphql.test.js. The
-// wiring, a real gh call through the shim with a crew record and the pass files on disk: test/scripts/identity/gh-shim.test.js.
+// issue or pull request on a repo other than the session's own passes only when the session's grants cover it, a graphql
+// one judged on its Repository ids alone and one creation to a call; every other write there passes untouched, the call
+// read by the gate's classify from its argv and the repo the shim resolved. `facts` are the session's own slug, the cwd's,
+// the passes' text, the cwd's repo root, the reach test and the home repo's slug, which only a slug line opens. And the
+// grant a creation takes on its way through the gate (gated), the refusal of one another call used first in
+// ./owner-pass.test.js. The GraphQL document reading: ./graphql.test.js.
+// The wiring, a real gh call through the shim with the pass files on disk: test/scripts/identity/gh-shim.test.js.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
-const { mods, chainFacts, passFacts } = require('../lib/mods-inputs');
-const { mkOriginRepo, OPT_IN_SHAPES } = require('../lib/git-repo');
-const { underEnv } = require('../lib/under-env');
-const { isUnrecorded, OPENS } = require('../lib/ship-pass');
+const { mods, shippingLine, chainFacts } = require('../lib/mods-inputs');
+const { mkOriginRepo } = require('../lib/git-repo');
+const { makeGhStub } = require('../lib/gh-stub');
+const {
+  grantLines, usedLine, keptLine, OPENS,
+} = require('../lib/ship-pass');
+const { TITLE, AS_FILED } = require('../tower/spec-bodies');
 
-const { classify, sessionGates } = require(path.join(__dirname, '..', '..', 'workflow', 'identity', 'gate.js'));
+const { classify, judge } = require(path.join(__dirname, '..', '..', 'workflow', 'identity', 'gate.js'));
 
 // The session's own repo, the folder the call runs from, and its root.
 const OWN = 'me/here';
@@ -39,6 +42,26 @@ const verdict = (argv, repo, {
 
 const denyOf = (r) => (r && typeof r.deny === 'string' ? r.deny : null);
 
+/**
+ * `argv` on `slug` through the gate (judge), from a folder whose origin is OWN, the repos pass on disk holding `held` and
+ * the ship pass `ship` (null: no file): its code, and what the repos pass still grants after it. `home` is the machine's
+ * home repo, `env` laid over the call's.
+ */
+const gated = async (argv, slug, held, { home = null, ship = null, env = {} } = {}) => {
+  const { facts, root, file } = chainFacts('repos', held);
+  if (ship !== null) {
+    const at = file.replace('claude-repos-pass', 'claude-ship-pass');
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    fs.writeFileSync(at, ship);
+  }
+  mkOriginRepo(root, `https://github.com/${OWN}.git`);
+  if (home !== null) fs.writeFileSync(path.join(root, '.workkit', 'settings.json'), JSON.stringify({ site: { repo: home } }));
+  const { code } = await judge([root, ...argv], {
+    ...facts.env, WORKKIT_GATE_JUDGES: '1', WORKKIT_GATE_REPO: slug, ...env,
+  });
+  return { code, grants: grantLines(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null) };
+};
+
 /** The call passes the guard. */
 const passes = async (pending, what) => assert.strictEqual(denyOf(await pending), null, `${what} passes`);
 
@@ -49,7 +72,7 @@ const refused = async (pending, slug, what) => {
   assert.ok(deny.includes(slug), `${what}: the refusal names ${slug}, got: ${deny}`);
 };
 
-const CREATE = ['issue', 'create', '--title', 'A thing to build', '--body', 'x'];
+const CREATE = ['issue', 'create', '--title', TITLE, '--body', AS_FILED];
 
 describe('reach-guard: a creation on another repo waits for the owner\'s word', () => {
   test('gh issue create --repo o/n with no grant is refused; with the repos pass holding o/n it runs', async () => {
@@ -153,8 +176,8 @@ describe('reach-guard: the grants that cover another repo', () => {
     const from = { here: 'me/shipped', reach: ['me/shipped', 'me/third'] };
     await passes(verdict(CREATE, 'me/shipped', { ...from, ship: 'ship' }), 'a create on the shipped repo under ship');
     await refused(verdict(CREATE, 'me/shipped', { ...from, ship: `ship\nshipped ${ROOT}` }), 'me/shipped', 'the same create after the cut');
-    await passes(verdict(CREATE, 'me/shipped', { ...from, ship: `ship\nshipped ${ROOT}`, repos: 'ship' }), 'the same create under the repos pass\'s ship');
-    await refused(verdict(CREATE, 'me/third', { ...from, ship: 'ship', repos: 'ship' }), 'me/third', 'a create from that folder on a third repo');
+    await passes(verdict(CREATE, 'me/shipped', { ...from, ship: `ship\nshipped ${ROOT}`, repos: shippingLine }), 'the same create under the repos pass\'s ship');
+    await refused(verdict(CREATE, 'me/third', { ...from, ship: 'ship', repos: shippingLine }), 'me/third', 'a create from that folder on a third repo');
   });
 
   test('the public repo paired with the session\'s repo counts as its own: its create passes with an empty pass, any letter case, and another repo\'s is still refused', async () => {
@@ -168,7 +191,7 @@ describe('reach-guard: the grants that cover another repo', () => {
     await refused(verdict(CREATE, 'me/app-public', from), 'me/app-public', 'a create on the cwd\'s pair with no ship');
     await refused(verdict(CREATE, 'me/app-public', { ...from, ship: `ship\nshipped ${ROOT}` }), 'me/app-public', 'the same create after the cut');
     await passes(verdict(CREATE, 'me/app-public', { ...from, ship: 'ship' }), 'the same create while the ship pass covers the cwd\'s repo');
-    await passes(verdict(CREATE, 'me/app-public', { ...from, repos: 'ship' }), 'the same create under the repos pass\'s ship');
+    await passes(verdict(CREATE, 'me/app-public', { ...from, repos: shippingLine }), 'the same create under the repos pass\'s ship');
   });
 
   test('an ask line in the repos pass grants nothing by itself: the create stays refused until the owner\'s yes turns it into the slug', async () => {
@@ -178,66 +201,19 @@ describe('reach-guard: the grants that cover another repo', () => {
 });
 
 describe('reach-guard: one grant opens one creation', () => {
-  test('a create the repos pass\'s slug covers, in any letter case, passes carrying that repo to spend', async () => {
-    assert.deepStrictEqual(await verdict(CREATE, 'me/there', { repos: 'Me/There' }), { spends: ['me/there'] }, 'the granted create');
+  test('a create or a POST the pass\'s slug covers, in any letter case, uses that one line up; one on the session\'s own repo uses none', async () => {
     const post = ['api', '-X', 'POST', 'repos/o/n/issues', '-f', 'title=A thing'];
-    assert.deepStrictEqual(await verdict(post, OWN, { repos: 'o/n' }), { spends: ['o/n'] }, 'the granted POST');
+    assert.deepStrictEqual(await gated(CREATE, 'me/there', 'Me/There\nme/web\nme/there'), { code: 0, grants: ['me/web', 'me/there'] }, 'the granted create');
+    assert.deepStrictEqual(await gated(post, OWN, 'o/n'), { code: 0, grants: [] }, 'the granted POST');
+    assert.deepStrictEqual(await gated(CREATE, OWN, OWN), { code: 0, grants: [OWN] }, 'the session\'s own repo');
   });
 
-  /** The repos a create on `repo` passes spending, none when it spends nothing. */
-  const spendsOf = async (repo, given) => {
-    const got = await verdict(CREATE, repo, given);
-    assert.strictEqual(denyOf(got), null, `the create on ${repo} passes`);
-    return got?.spends ?? [];
-  };
-
-  test('a create on the session\'s own repo or its public pair spends nothing, a slug line of it held; nor does one a step word covers with no slug line held', async () => {
-    const free = [
-      [OWN, { repos: OWN }, 'the session\'s own repo'],
-      ['me/public', { pair: 'me/public', repos: 'me/public' }, 'the public pair'],
-      ['me/there', { repos: 'checkpoint\nme/web', reach: ['me/there'] }, 'checkpoint beside another repo\'s slug'],
-      ['me/shipped', { here: 'me/shipped', ship: 'ship' }, 'the ship of the cwd\'s repo'],
-    ];
-    for (const [repo, given, what] of free) assert.deepStrictEqual(await spendsOf(repo, given), [], what);
-  });
-
-  test('a create that triage, checkpoint or a ship covers spends the slug line held for its repo too', async () => {
-    const covered = [
-      ['me/there', { repos: 'triage\nme/there', reach: ['me/there'] }, 'triage'],
-      ['me/there', { repos: 'checkpoint\nme/there', reach: ['me/there'] }, 'checkpoint'],
-      ['me/shipped', { here: 'me/shipped', repos: 'ship\nme/shipped' }, 'the repos pass\'s ship'],
-      ['me/shipped', { here: 'me/shipped', ship: 'ship', repos: 'me/shipped' }, 'the ship pass'],
-    ];
-    for (const [repo, given, what] of covered) assert.deepStrictEqual(await spendsOf(repo, given), [repo], what);
-  });
-
-  test('a create triage covers passes when another call used the slug line between the read and the locked edit', async () => {
-    const { facts, root } = chainFacts('repos', 'triage\nme/there');
-    mkOriginRepo(root, `https://github.com/${OWN}.git`);
-    const there = path.join(root, 'there');
-    fs.mkdirSync(path.join(there, '.workkit'), { recursive: true });
-    mkOriginRepo(there, 'https://github.com/me/there.git');
-    fs.writeFileSync(path.join(there, '.workkit', 'settings.json'), OPT_IN_SHAPES.current);
-    fs.writeFileSync(path.join(root, '.workkit', '.repos.json'), JSON.stringify({ repos: { [there]: 'enabled' } }));
-    // The locked edit finds the pass as the other call left it, the slug line gone.
-    let edits = 0;
-    const used = { ...facts, editMarker: async (p, edit) => { edits += 1; return (await edit('triage')) !== 'triage'; } };
-    const call = classify([...CREATE, '--repo', 'me/there'], 'me/there');
-    const verdicts = await underEnv({ WORKKIT_USER_DIR: path.join(root, '.workkit'), HOME: root, USERPROFILE: root }, () => sessionGates(call, used, null));
-    assert.strictEqual(edits, 1, 'the create went to use the line');
-    assert.deepStrictEqual(verdicts.map(denyOf).filter(Boolean), [], 'and the word still covers it');
-  });
-
-  test('a creation whose repos pass cannot be written is refused with the one refusal of a grant that could not be recorded, naming the creation and its repo', async () => {
-    const { facts } = passFacts({ text: 'o/n', writeFails: true });
-    const line = denyOf(await mods('reach-guard').spendReachPass(facts, classify(CREATE, 'o/n'), ['o/n']));
-    assert.ok(isUnrecorded(line, 'reach-guard', 'gh issue create on o/n'), `the one unrecorded refusal, got: ${line}`);
-  });
-
-  test('a creation on two repos uses the grant of each, and the pass its spend emptied is gone', async () => {
-    const { facts, file } = chainFacts('repos', 'o/n\nme/web');
-    assert.strictEqual(await mods('reach-guard').spendReachPass(facts, classify(CREATE, 'o/n'), ['o/n', 'me/web']), null, 'both grants used');
-    assert.strictEqual(fs.existsSync(file), false, 'the emptied pass removed');
+  test('a creation on two repos uses the grant of each', async () => {
+    const [one, two] = ['R_kgDOJx3Fsw', 'R_kgDOJx3Fsx'];
+    // A pull request, since safety:spec-guard refuses a graphql call that files an issue.
+    const create = ['api', 'graphql', '-f', `query=mutation { createPullRequest(input: {repositoryId: "${one}", baseRefName: "main", headRefName: "fix", title: "${two}"}) { pullRequest { number } } }`];
+    const { binDir } = makeGhStub({ api: { 'POST graphql': { body: { data: { n0: { nameWithOwner: 'o/n' }, n1: { nameWithOwner: 'me/web' } } } } } });
+    assert.deepStrictEqual(await gated(create, OWN, 'o/n\nme/web\no/n', { env: { WORKKIT_REAL_GH: path.join(binDir, 'gh') } }), { code: 0, grants: ['o/n'] });
   });
 });
 
@@ -248,16 +224,6 @@ describe('reach-guard: the refusal', () => {
       'reach-guard: BLOCKED this gh issue create on me/there: it makes a new issue or pull request on a repo other than this session\'s own (me/here), and no unused word of the owner\'s opens one there.',
       OPENS('create', { repo: 'me/there' }),
     ]);
-  });
-
-  test('a creation another call took the grant of first is refused, ending with what opens it, the home repo on his yes alone', async () => {
-    for (const [slug, home] of [['o/n', null], ['me/home', 'me/home']]) {
-      const { facts, root } = chainFacts('repos', '');
-      // The machine's settings, which name the home repo (homeRepoOf), in the facts' own WORKKIT_USER_DIR.
-      if (home !== null) fs.writeFileSync(path.join(root, '.workkit', 'settings.json'), JSON.stringify({ site: { repo: home } }));
-      const line = denyOf(await mods('reach-guard').spendReachPass(facts, classify(CREATE, slug), [slug]));
-      assert.ok(line?.trimEnd().endsWith(OPENS('create', { repo: slug, home: home !== null })), `${slug}: the refusal ends with what opens it, got: ${line}`);
-    }
   });
 });
 
@@ -283,7 +249,7 @@ describe('reach-guard: the home repo opens only on the owner\'s yes to an ask', 
 
   test('from the home repo\'s own folder, the repos pass\'s ship and a ship pass covering it each leave a create there refused', async () => {
     const from = { home: HOME_REPO, here: HOME_REPO, reach: [HOME_REPO] };
-    await homeRefused(verdict(CREATE, HOME_REPO, { ...from, repos: 'ship' }), 'the repos pass\'s ship');
+    await homeRefused(verdict(CREATE, HOME_REPO, { ...from, repos: shippingLine }), 'the repos pass\'s ship');
     await homeRefused(verdict(CREATE, HOME_REPO, { ...from, ship: 'ship' }), 'the ship pass');
   });
 
@@ -291,13 +257,21 @@ describe('reach-guard: the home repo opens only on the owner\'s yes to an ask', 
     await homeRefused(verdict(CREATE, HOME_REPO, { home: HOME_REPO, own: HOME_REPO, here: HOME_REPO }), 'the create on the session\'s own home repo');
   });
 
-  test('a slug line of the home repo passes one create and spends it, triage beside it included; the next create is refused', async () => {
-    const given = { home: HOME_REPO, reach: [HOME_REPO] };
-    assert.deepStrictEqual(await verdict(CREATE, HOME_REPO, { ...given, repos: HOME_REPO }), { spends: [HOME_REPO] }, 'the slug line alone');
-    assert.deepStrictEqual(await verdict(CREATE, HOME_REPO, { ...given, repos: `triage\n${HOME_REPO}` }), { spends: [HOME_REPO] }, 'triage beside the slug line');
-    const { facts, file } = chainFacts('repos', `triage\n${HOME_REPO}`);
-    assert.strictEqual(await mods('reach-guard').spendReachPass(facts, classify(CREATE, HOME_REPO), [HOME_REPO]), null, 'the grant used');
-    await homeRefused(verdict(CREATE, HOME_REPO, { ...given, repos: fs.readFileSync(file, 'utf8') }), 'the second create');
+  test('a slug line of the home repo passes one create and is used up, triage beside it included; the next create is refused', async () => {
+    const once = await gated(CREATE, HOME_REPO, `triage\n${HOME_REPO}`, { home: HOME_REPO });
+    assert.deepStrictEqual(once, { code: 0, grants: ['triage'] }, 'the slug line used');
+    assert.strictEqual((await gated(CREATE, HOME_REPO, once.grants.join('\n'), { home: HOME_REPO })).code, 1, 'the second create');
+  });
+
+  test('inside a run of his commit, push, ship or deploy, a create on another repo goes on the run\'s record, while one on the home repo waits for his yes and uses it up', async () => {
+    // A run marked as a git hook under Git Bash marks one, which no process id can say is over.
+    const run = 'hook-4242-20931';
+    const inside = (slug, held, ship) => gated(CREATE, slug, held, { home: HOME_REPO, ship, env: { WORKKIT_RUN: run } });
+    for (const record of [usedLine(run, 'commit', 'd1~c0ffee1'), usedLine(run, 'push', 'd1~d16e57~refs/heads/main:a11ce00'), keptLine(run, 'ship'), usedLine(run, 'deploy')]) {
+      const codes = [(await inside('me/there', null, record)).code, (await inside(HOME_REPO, null, record)).code];
+      assert.deepStrictEqual(codes, [0, 1], `another repo, then the home repo, inside ${record}`);
+    }
+    assert.deepStrictEqual(await inside(HOME_REPO, HOME_REPO, keptLine(run, 'ship')), { code: 0, grants: [] }, 'under his yes');
   });
 
   test('the home repo\'s refusal is its first line, what the home repo is for, then what opens it, his yes alone; another repo\'s refusal is unchanged', async () => {

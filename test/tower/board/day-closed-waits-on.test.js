@@ -108,9 +108,9 @@ describe('tower/board: what an issue waits on', () => {
 
   test('a Depends on: line under markdown list or bold markers still reads (#103)', () => {
     const res = swept(issue(17, {
-      body: '- Depends on: omegajs-dev/omega#144\n\n**Depends on:** #6\n',
+      body: '- Depends on: omegajs-dev/omega#144\n\n**Depends on:** #6\n\n**Depends on**: #7\n',
     }));
-    assert.deepStrictEqual(waits(res), ['omegajs-dev/omega#144', 'ITW-Creative-Works/workkit#6'], 'issue bodies are markdown - a bullet or bold around the label is the same line');
+    assert.deepStrictEqual(waits(res), ['omegajs-dev/omega#144', 'ITW-Creative-Works/workkit#6', 'ITW-Creative-Works/workkit#7'], 'issue bodies are markdown - a bullet or bold around the label is the same line');
   });
 
   test('an issue depending on nothing carries an empty list, never a missing field', () => {

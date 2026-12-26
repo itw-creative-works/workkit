@@ -33,7 +33,7 @@ export const COMMANDS = [
   {
     command: 'issue',
     permission: 'allow',
-    verbs: ['comment', 'create', 'edit', 'close', 'transfer'],
+    verbs: ['comment', 'create', 'edit', 'close', 'transfer', 'check'],
     event: 'Issue',
     writes: ['comment', 'create', 'edit', 'close', 'transfer'],
   },

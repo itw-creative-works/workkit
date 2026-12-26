@@ -7,11 +7,8 @@
  * (workflow/identity/gate.js, docs/hooks.md § safety:findings-guard).
  */
 
-import { heldPass } from './markers.js';
 import { callIsHere, repoSlug, rosterOf, rosterPath } from './optin.js';
-import {
-  editPass, holds, opensLine, spend, unrecorded,
-} from './owner-pass.js';
+import { opensLine } from './owner-pass.js';
 import { findingsRoute, rootSettings, settingsOf } from './settings.js';
 import { lowered } from './text.js';
 
@@ -23,8 +20,8 @@ const FILING_ROUTE = findingsRoute({ findings: { file: true } });
 /**
  * findings-guard's verdict on a call's steps: the block when a create step's
  * title starts with the phrase while findings.file is off; else null. The
- * gate drops the block on a `file` grant (findingsPassOf), and every create
- * that passes spends one held (spendFindingsPass).
+ * gate drops the block where the owner's word opens a filing (opening in
+ * owner-pass.js), and every create that passes takes one `file` grant held.
  * @param {{steps: object[], cwd: string, repo: ?string, facts: {route: string}}} call
  *   one step per issue, a create's `{ sub: 'create', number: null, add, remove,
  *   title }` with the title as gh receives it, and `facts.route` the
@@ -53,36 +50,4 @@ export async function findingsRouteOf(facts, repo) {
   if (await callIsHere(repo, root, facts)) return findingsRoute(await settingsOf(facts.cwd, facts.env, facts));
   const folder = await rosterPath(repo, await rosterOf(facts.env, facts.read), facts.read, (dir) => repoSlug(dir, facts.run));
   return findingsRoute(await rootSettings(folder, facts.env, facts));
-}
-
-/**
- * Whether the call's session holds a filing grant: the session's findings
- * pass (heldPass) holding a `file` line. No session id is no pass, and reads
- * nothing.
- * @param {{env: object, read: function}} facts the call's facts (facts.js bashFacts)
- * @returns {Promise<boolean>}
- */
-export async function findingsPassOf(facts) {
-  return holds(await heldPass('findings', facts), 'file');
-}
-
-/**
- * Uses one filing grant up once an issue create, of any title, passed every
- * gate while the pass holds `file`: one `file` line out of the session's
- * findings pass (spend, through editPass). The locked edit decides a create
- * the grant let through: one that removed no `file` lets nothing through.
- * @param {{env: object, editMarker: function}} facts the call's facts (facts.js bashFacts)
- * @param {boolean} needed whether the grant dropped findingsVerdict's block for this create
- * @returns {Promise<{deny: string}|{spent: true}|null>} the deny, its own line, when the pass could not be
- *   written, or when a needed grant was already used by another call; `{ spent: true }` when its edit
- *   used a grant up (giveBackPass in owner-pass.js undoes it); else null
- */
-export async function spendFindingsPass(facts, needed) {
-  const { wrote, failed } = await editPass('findings', facts, (held) => spend(held, 'file'));
-  if (failed !== null) {
-    return { deny: unrecorded('findings-guard', 'gh issue create', failed) };
-  }
-  if (wrote) return { spent: true };
-  if (!needed) return null;
-  return { deny: `findings-guard: BLOCKED this gh issue create: another call used the grant first, so no file grant is left for this review notes issue.\n${opensLine('file')}` };
 }

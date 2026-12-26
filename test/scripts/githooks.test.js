@@ -4,17 +4,18 @@
 // a `workkit ship commit|push` its word check refuses before either, in a
 // scratch opted-in repo from test/lib/git-repo.js, its `gh` a stub on PATH, so
 // the hooks see the real staged tree and the real message in every form a
-// commit is typed; the verdicts' own cases are test/hooks/commit-gate/.
+// commit is typed, and a hook of the repo's own pushes for real inside one;
+// the verdicts' own cases are test/hooks/commit-gate/.
 
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, run, mkTmp, WORKKIT_DIR, suiteTimeout,
+  describe, test, run, mkTmp, WORKKIT_DIR, SPAWN_TIMEOUT, suiteTimeout,
 } = require('../lib/harness');
 const {
-  SH, NODE_DIR, shellPath, gitPath, joinPath, systemPathWith, which, stubToolJs, skipWithoutModes,
+  IS_WINDOWS, SH, NODE_DIR, shellPath, gitPath, joinPath, systemPathWith, which, stubToolJs, skipWithoutModes,
 } = require('../lib/platform');
 const { readArgv } = require('../lib/argv-log');
 const { recordingNode } = require('../lib/node-fakes');
@@ -22,8 +23,10 @@ const { mkRepo, commitGh } = require('../lib/git-repo');
 const { runShip } = require('../lib/ship-world');
 const { passesOf, stopped, answered } = require('../lib/asks-world');
 const {
-  SESSION_ID, passFile, plantPass, heldLines, recordLines, lockPass, NOT_WRITTEN, OPENS,
+  SESSION_ID, passFile, plantPass, heldLines, recordLines, recordOf, lockPass, isUnrecorded, NOT_WRITTEN, OPENS,
 } = require('../lib/ship-pass');
+const { said } = require('../lib/mods-inputs');
+const { copyHooksReach } = require('../lib/hooks-reach');
 const { plantRecord, reviewMarkerPath, kitIndexTree } = require('../lib/suite-record');
 const { PREFIX, T, CHANGELOG } = require('../hooks/commit-gate/helpers');
 const { linkedClaudeHome, makeGhStub, runScript } = require('./workflow-standards/helpers');
@@ -154,7 +157,7 @@ const noNodePath = (...dirs) => {
 };
 
 // A copy of the kit holding no workflow/lib/*.sh file: what git's hooks need, with nothing of the
-// repo's own state, its dependencies, the tower or the tests.
+// repo's own state, its dependencies, the tests, or the tower but the issue format's files the hooks load.
 const kitWithoutShellLibs = () => {
   const copy = path.join(mkTmp('githooks-kit-'), 'workkit');
   const skip = new Set(['.git', '.github', '.workkit', '.claude', 'node_modules', 'tower', 'test', 'docs', '_attic', 'fight-samples']);
@@ -168,6 +171,7 @@ const kitWithoutShellLibs = () => {
       return !(parts.length === 3 && parts[0] === 'workflow' && parts[1] === 'lib' && rel.endsWith('.sh'));
     },
   });
+  copyHooksReach(copy);
   return copy;
 };
 
@@ -699,11 +703,11 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     hookAt(path.join(bare, 'hooks', 'pre-receive'), refusesWhile(flag));
     return bare;
   };
+  // The bare remote's branches, each with the commit it is at.
+  const branchesOf = (w, bare) => Object.fromEntries(w.git('--git-dir', bare, 'for-each-ref', '--format=%(refname:lstrip=2) %(objectname)', 'refs/heads')
+    .split('\n').filter(Boolean).map((line) => line.split(' ')));
   // The commit main names on the bare remote, null while it has none.
-  const remoteMain = (w, bare) => {
-    const res = spawnSync('git', ['--git-dir', bare, 'rev-parse', '--verify', '-q', 'refs/heads/main'], { env: w.env, encoding: 'utf8' });
-    return res.status === 0 ? res.stdout.trim() : null;
-  };
+  const remoteMain = (w, bare) => branchesOf(w, bare).main ?? null;
   const push = (w, bare, env = SESSION) => attempt(w, 'git', ['push', '-q', bare, 'main'], { env });
   // An open issue every commit-gate check passes: at status:complete, its Proof: comment there, `agent:ok` as given.
   const issue = (n, agentOk) => ({
@@ -729,7 +733,7 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     landed(commit(w, ['-m', 'docs: note'], { env: SESSION }), 'a pass holding commit');
   });
 
-  test('case 23: a push under an empty ship pass is refused and the remote does not move; under a pass holding push it goes through, and the repo\'s own pre-push runs', () => {
+  test('cases 23 and 58: a push under an empty ship pass is refused, the remote does not move and the repo\'s own pre-push never runs, so no push inside it starts; under a pass holding push it goes through, and that hook runs', () => {
     const w = mkWorld();
     const ran = path.join(w.tmp, 'pre-push-ran');
     hookAt(path.join(w.repo, '.git', 'hooks', 'pre-push'), appends(ran, 'ran'));
@@ -739,6 +743,7 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     assert.notStrictEqual(refused.code, 0, `the push under an empty pass ends non-zero, stderr: ${refused.err}`);
     assert.ok(refused.err.includes('ship'), `stderr names the words that open a push, got: ${refused.err}`);
     assert.strictEqual(remoteMain(w, bare), null, 'the remote holds no main');
+    assert.strictEqual(wrote(ran), '', 'their pre-push never ran');
 
     plantPass(w, 'push');
     const res = push(w, bare);
@@ -882,7 +887,7 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
       twice.git('add', rel);
       landed(commit(twice, ['-m', `docs: add ${rel}`], { env: SESSION }), `the commit of ${rel} under commit twice`);
     }
-    assert.strictEqual(recordLines(twice).length, 1, `the second use replaced the first one's record, got: ${recordLines(twice)}`);
+    assert.deepStrictEqual(recordLines(twice).map((line) => recordOf(line).kind).filter((kind) => kind === 'used'), ['used'], `the second use took the place of the first one's record, got: ${recordLines(twice)}`);
   });
 
   test('case 13: a push the remote refuses, or the repo\'s own pre-push, goes through again on the same yes until it lands; the next push is refused', () => {
@@ -1107,6 +1112,37 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     }
   });
 
+  test('an agent:ok commit under an empty ship pass in such a file is refused, the line saying the pass could not be written, never that another call used the grant', { skip: skipWithoutModes('a pass file that cannot be written') }, () => {
+    const w = mkWorld({ issues: { 1: issue(1, true) } });
+    const message = stageFixes(w, [1]);
+    plantPass(w);
+    const unlock = lockPass(w);
+    try {
+      const res = commit(w, ['-m', message], { env: SESSION });
+      bounced(res, 'pass', 'an agent:ok commit whose ship cannot be opened');
+      const refusal = res.err.slice(res.err.indexOf('ship-guard: ')).trimEnd();
+      assert.ok(isUnrecorded(refusal, 'ship-guard', 'commit'), `the one refusal of a grant not written down, got: ${res.err}`);
+    } finally {
+      unlock();
+    }
+  });
+
+  test('under ship with a commit held beside it, in such a file: the commit lands, one line saying the grant it would use up is still held', { skip: skipWithoutModes('a pass file that cannot be written') }, () => {
+    const w = mkWorld();
+    plantPass(w, 'ship', 'commit');
+    stageReadme(w);
+    const unlock = lockPass(w);
+    try {
+      const res = commit(w, ['-m', 'docs: note'], { env: SESSION });
+      landed(res, 'the commit ship covers');
+      const told = res.err.split('\n').filter((line) => line.startsWith('ship-guard: '));
+      assert.strictEqual(told.length, 1, `one line of the guard, got: ${res.err}`);
+      assert.match(told[0], /^ship-guard: a word of his covers this commit, but .+, so the grant it would use up is still held\.$/);
+    } finally {
+      unlock();
+    }
+  });
+
   test('case 49: a push under a pass holding push in a file that can be read and not written is refused, and the remote does not move', { skip: skipWithoutModes('a pass file that cannot be written') }, () => {
     const w = mkWorld();
     const bare = remoteOf(w);
@@ -1207,6 +1243,139 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     plantPass(other, 'ship', `shipped ${root}`);
     stageReadme(other);
     landed(commit(other, ['-m', 'docs: note'], { env: SESSION }), 'a second repo the ship still covers');
+  });
+
+  describe('his word covers the whole run of what he ordered', () => {
+    // Why a case that needs git's own process as its run skips on Windows, where each hook marks a run of its own.
+    const NO_GIT_PROCESS = IS_WINDOWS && 'Git Bash cannot see git\'s process, so each hook marks a run of its own there (case 69)';
+    const MAIN = 'refs/heads/main';
+    const ownHook = (w, name, source) => hookAt(path.join(w.repo, '.git', 'hooks', name), source);
+    // A hook's lines, in the hook's own process: a push of `refspec` to `bare`, and the owner's next message, `what` read in it,
+    // written by the pass program the hooks module starts.
+    const pushes = (bare, refspec) => `process.exitCode = require('child_process').spawnSync('git', ${JSON.stringify(['push', '-q', bare, refspec])}, { stdio: 'inherit' }).status;`;
+    const hears = (w, what) => {
+      const request = JSON.stringify({ session: SESSION_ID, home: w.workflowHome, said: { ...what, guessed: [] } });
+      return `require('child_process').execFileSync(process.execPath, ${JSON.stringify([path.join(KIT, 'workflow', 'identity', 'pass-write.js'), request])});`;
+    };
+    // The refs a hook reads on its stdin hold main, so a push the hook makes of another branch runs its lines no second time.
+    const onMain = (...lines) => ["if (/ refs\\/heads\\/main\\s/.test(require('fs').readFileSync(0, 'utf8'))) {", ...lines, '}'].join('\n');
+    const SIDE = 'HEAD:refs/heads/side';
+    const blocked = (res, act, what) => {
+      assert.notStrictEqual(res.code, 0, `${what}: it ends non-zero, stderr: ${res.err}`);
+      assert.ok(res.err.includes(`ship-guard: BLOCKED this ${act}`), `${what}: the guard refused it, got: ${res.err}`);
+    };
+
+    test('cases 56 and 57: one push covers the push the repo\'s own pre-push makes inside it, and is used up once; the next push is refused', () => {
+      const w = mkWorld();
+      const bare = remoteOf(w);
+      ownHook(w, 'pre-push', onMain(pushes(bare, SIDE)));
+      plantPass(w, 'push');
+      const res = push(w, bare);
+      assert.strictEqual(res.code, 0, `the push exits 0, stderr: ${res.err}`);
+      const sent = headOf(w);
+      assert.deepStrictEqual(branchesOf(w, bare), { main: sent, side: sent }, 'both branches are on the remote');
+      assert.deepStrictEqual([heldLines(w), recordLines(w).map((line) => recordOf(line).line)], [[], ['push']], `one push used, got: ${recordLines(w)}`);
+
+      commitUnjudged(w, 'next.md');
+      blocked(push(w, bare), 'push', 'the next push');
+      assert.deepStrictEqual(branchesOf(w, bare), { main: sent, side: sent }, 'the remote did not move');
+    });
+
+    test('case 59: one commit covers the push the repo\'s own post-commit makes after it', { skip: NO_GIT_PROCESS }, () => {
+      const w = mkWorld();
+      const bare = remoteOf(w);
+      ownHook(w, 'post-commit', pushes(bare, `HEAD:${MAIN}`));
+      plantPass(w, 'commit');
+      stageReadme(w);
+      landed(commit(w, ['-m', 'docs: note'], { env: SESSION }), 'the commit he ordered');
+      assert.deepStrictEqual(branchesOf(w, bare), { main: headOf(w) }, 'the push went');
+      assert.deepStrictEqual(heldLines(w), [], 'the commit used up');
+    });
+
+    test('case 60: a push taken by a commit\'s own hook opens that push alone: it goes, and the commit is refused for its own word', () => {
+      const w = mkWorld();
+      const bare = remoteOf(w);
+      const before = headOf(w);
+      ownHook(w, 'pre-commit', pushes(bare, `HEAD:${MAIN}`));
+      plantPass(w, 'push');
+      stageReadme(w);
+      bounced(commit(w, ['-m', 'docs: note'], { env: SESSION }), 'ship-guard: BLOCKED this commit', 'the commit no word opened');
+      assert.deepStrictEqual([branchesOf(w, bare), heldLines(w)], [{ main: before }, []], 'the hook\'s push went and used the push up');
+    });
+
+    test('case 61: a message of his that lands while the push\'s hook still runs, one that says nothing of it or "dont push", stops no push inside it', { skip: NO_GIT_PROCESS }, () => {
+      for (const [what, message] of [['a message that says nothing of it', said()], ['"dont push"', said({}, ['push'])]]) {
+        const w = mkWorld();
+        const bare = remoteOf(w);
+        ownHook(w, 'pre-push', onMain(hears(w, message), pushes(bare, SIDE)));
+        plantPass(w, 'push');
+        const res = push(w, bare);
+        assert.strictEqual(res.code, 0, `${what}: the push exits 0, stderr: ${res.err}`);
+        assert.deepStrictEqual(branchesOf(w, bare), { main: headOf(w), side: headOf(w) }, `${what}: both branches are on the remote`);
+      }
+    });
+
+    test('case 63: a program the push\'s hook started, still there once that push has ended, opens no push of its own', { skip: NO_GIT_PROCESS }, async (t) => {
+      const w = mkWorld();
+      const bare = remoteOf(w);
+      const [open, told, later] = ['open', 'told', 'later.js'].map((name) => path.join(w.tmp, name));
+      fs.writeFileSync(later, [
+        "const fs = require('fs');",
+        `const { pause } = require(${JSON.stringify(path.join(KIT, 'workflow', 'lib', 'pause.js'))});`,
+        `const end = Date.now() + ${SPAWN_TIMEOUT};`,
+        `while (!fs.existsSync(${JSON.stringify(open)}) && Date.now() < end) pause(20);`,
+        `const { status, stderr } = require('child_process').spawnSync('git', ${JSON.stringify(['push', '-q', bare, 'HEAD:refs/heads/late'])}, { encoding: 'utf8' });`,
+        `fs.writeFileSync(${JSON.stringify(told)}, \`\${JSON.stringify({ code: status, err: stderr })}\\n\`);`,
+      ].join('\n'));
+      ownHook(w, 'pre-push', onMain(`require('child_process').spawn(process.execPath, ${JSON.stringify([later])}, { detached: true, stdio: 'ignore' }).unref();`));
+      plantPass(w, 'push');
+      const res = push(w, bare);
+      assert.strictEqual(res.code, 0, `the push that started it exits 0, stderr: ${res.err}`);
+      fs.writeFileSync(open, '');
+      await t.waitFor(() => assert.ok(wrote(told).endsWith('\n'), 'the program never told how its push ended'), { timeout: SPAWN_TIMEOUT });
+      blocked(JSON.parse(wrote(told)), 'push', 'its push');
+      assert.deepStrictEqual(Object.keys(branchesOf(w, bare)), ['main'], 'the remote holds no late branch');
+    });
+
+    test('case 64: a push the remote refused goes again on the same word, the push inside it too, and after his next message it is refused', async () => {
+      // A world whose push the remote refused once, its hook's own push of the side branch landed.
+      const refusedOnce = () => {
+        const w = mkWorld();
+        const flag = path.join(w.tmp, 'refuse');
+        fs.writeFileSync(flag, '');
+        const bare = remoteOf(w);
+        hookAt(path.join(bare, 'hooks', 'pre-receive'), onMain(refusesWhile(flag)));
+        ownHook(w, 'pre-push', onMain(pushes(bare, SIDE)));
+        plantPass(w, 'push');
+        const first = push(w, bare);
+        assert.ok(first.code !== 0 && first.err.includes(THEIR_REFUSAL), `the remote refused the first try, got: ${first.err}`);
+        assert.deepStrictEqual(branchesOf(w, bare), { side: headOf(w) }, 'the push inside it went');
+        fs.rmSync(flag);
+        commitUnjudged(w, 'fix.md');
+        return { w, bare };
+      };
+      const { w, bare } = refusedOnce();
+      const again = push(w, bare);
+      assert.strictEqual(again.code, 0, `the same push again exits 0, stderr: ${again.err}`);
+      assert.deepStrictEqual(branchesOf(w, bare), { main: headOf(w), side: headOf(w) }, 'both branches moved');
+
+      const late = refusedOnce();
+      await afterMessage(late.w, 'thanks, looking at it now');
+      blocked(push(late.w, late.bare), 'push', 'the same push after his message');
+    });
+
+    test('case 69: under Git Bash the push inside goes too while no message of his came, and the record ends at his next message, one that lands while the hook still runs among them', {
+      skip: !IS_WINDOWS && 'only Git Bash cannot see git\'s process; elsewhere case 61 holds',
+    }, () => {
+      const w = mkWorld();
+      const bare = remoteOf(w);
+      ownHook(w, 'pre-push', onMain(pushes(bare, SIDE), hears(w, said()), pushes(bare, 'HEAD:refs/heads/later'), 'process.exitCode = 0;'));
+      plantPass(w, 'push');
+      const res = push(w, bare);
+      assert.strictEqual(res.code, 0, `the push exits 0, stderr: ${res.err}`);
+      assert.deepStrictEqual(branchesOf(w, bare), { main: headOf(w), side: headOf(w) }, 'the push before the message went, the one after it did not');
+      assert.deepStrictEqual([heldLines(w), recordLines(w)], [[], []], 'the push used up, its record gone');
+    });
   });
 });
 

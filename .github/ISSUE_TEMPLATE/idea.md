@@ -6,10 +6,22 @@ labels: "status:inbox, type:idea"
 assignees: ""
 ---
 
-## Description
+## Problem
 
-<!-- The thought, as rough as you like. Triage shapes it later. -->
+<!-- What happens now, and why it matters. -->
 
-## Spec
+## Reproduce
 
-None needed: small item.
+<!-- Where to look, what to run, or both. -->
+
+## Solution
+
+<!-- What should happen instead. -->
+
+## Done
+
+<!-- What a person can see or run to know it is done. -->
+
+## Decisions
+
+<!-- Open questions on top, then each choice made and who made it. -->

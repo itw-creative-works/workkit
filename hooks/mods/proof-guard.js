@@ -13,7 +13,7 @@ import { GH_UNPARSED, denyAfter, ghSkipped, issueViews } from './gh.js';
 import { userDirOf } from './log.js';
 import { pkgMarkerPath, suiteMarkerPath } from './markers.js';
 import { callIsHere, repoSlug, rosterOf, rosterPath } from './optin.js';
-import { viewHasProof } from './proof.js';
+import { labelsMoved, viewHasProof, viewLabels } from './proof.js';
 import { runText, started } from './runs.js';
 import { faultsUnder, parseJson, repoSettingsFile, rootFaults, rootSettings } from './settings.js';
 import { LONG_RUN_MS, factOf, hasTestScript, pkgProved, suiteProved, testPackageDir, treeHash } from './suite.js';
@@ -131,14 +131,19 @@ async function checkQa(root, facts) {
   return { context: `proof-guard: every touched test file has a green npm test recorded on this tree: ${proved.join(', ')}.${notes}` };
 }
 
-// The proof check of one repo's steps, every issue read in one issues read: a close, or a flip
-// adding status:complete, whose issue carries no Proof: line answers its deny text;
-// an issue gh could not read adds a notice to `notes`.
+// Whether a step needs the proof: a close, or a flip adding status:complete.
+const needsProof = ({ sub, add }) => sub === 'close' || (sub === 'edit' && add.includes('status:complete'));
+
+// The proof check of one repo's steps, every issue read in one issues read: one that needs the proof, whose issue carries
+// no Proof: line, answers its deny text; an issue gh could not read adds a notice to `notes`. A whole label list that
+// keeps status:complete adds none (labelsMoved), which the same read tells.
 async function proofSteps(steps, repo, facts, notes) {
-  const proving = steps.filter(({ sub, add }) => sub === 'close' || (sub === 'edit' && add.includes('status:complete')));
+  const proving = steps.filter(needsProof);
   const views = await facts.issueViews(proving.map(({ number }) => number), repo);
-  for (const { sub, number: n } of proving) {
+  for (const step of proving) {
+    const { sub, number: n } = step;
     const { text: view, why } = views.get(n);
+    if (!needsProof({ sub, ...labelsMoved(step, viewLabels(view)) })) continue;
     const proved = view === null ? null : viewHasProof(view);
     if (proved === true) continue;
     if (proved === null) notes.push(skipped(n, view === null ? why : GH_UNPARSED));
@@ -165,9 +170,9 @@ async function qaOn(repo, cwd, facts) {
 /**
  * proof-guard's verdict on one gh call's steps: a block (the failed-read lines before it), one notice, or null.
  * A close the gate ignores is never handed in; lazy facts are async functions of the repo root (factOf).
- * @param {{steps: Array<{sub: string, number: string, add: string[], remove: string[]}>, cwd: string, repo: string, facts: object}} call
+ * @param {{steps: Array<{sub: string, number: string, add: string[], remove: string[], replaces?: boolean}>, cwd: string, repo: string, facts: object}} call
  *   the repo is '' for the cwd's; the facts: `root` (cwd's repo root or null); `issueViews(numbers, repo)`
- *   async gh's `--json comments` view of each, a Map of issueViews' `{ text, why }`; `touched` (lazy) the working paths, null when unread; `packages(path,
+ *   async gh's `--json comments,labels` view of each, a Map of issueViews' `{ text, why }`; `touched` (lazy) the working paths, null when unread; `packages(path,
  *   root)` async the owning package, `.` the root, null with no root test script; `notSuite(path, root, pkg)` async true when that package
  *   names workkit-core and the kit's suite rule refuses the path from its folder; `suiteRecord`, `packageRecord`, `treeId` (lazy) text or null; `pkgTree(root, pkg)` async a package's own `{ id, note }` (treeHash); `roster` the parsed .repos.json; `rootOnly`
  *   (lazy) proof.rootOnly from the merged settings, undefined none; `settingsFaults` (lazy) the settingsFaults faults, `[]` none;
@@ -247,7 +252,7 @@ export async function proofFacts(facts) {
     env,
     pluginRoot: facts.pluginRoot,
     toplevel: facts.top,
-    issueViews: (numbers, repo) => issueViews(run, numbers, 'comments', { repo, cwd: facts.cwd, timeoutMs: LONG_RUN_MS }),
+    issueViews: (numbers, repo) => issueViews(run, numbers, 'comments,labels', { repo, cwd: facts.cwd, timeoutMs: LONG_RUN_MS }),
     touched: async (root) => (await touchedAt(root)).paths,
     unread: async (root) => (await touchedAt(root)).unread,
     baseless: async (root) => !(await touchedAt(root)).base,

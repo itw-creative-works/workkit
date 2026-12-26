@@ -13,7 +13,7 @@ const {
   KIT, mkShipWorld, ship, orderOf, dirty, noting, rootOf, headOf, originHas,
 } = require('../lib/ship-world');
 const {
-  passFile, plantPass, heldLines, recordLines, OPENS,
+  passFile, plantPass, heldLines, recordLines, usedLine, recordOf, outerRun, OPENS,
 } = require('../lib/ship-pass');
 const { mods } = require('../lib/mods-inputs');
 const { spawnSync } = require('../lib/platform');
@@ -162,7 +162,7 @@ describe('ship deploy: the owner\'s yes to a deploy alone', () => {
     assert.strictEqual(code, 0, `exit 0, got: ${all}`);
     assert.deepStrictEqual(orderOf(w, 'deploy'), ['deploy'], 'the deploy ran');
     assert.deepStrictEqual(heldLines(w), ['ship', shipped(w)], 'the ship ended');
-    assert.ok(recordLines(w).some((line) => line.startsWith('kept deploy ')), `the run took nothing, got: ${recordLines(w)}`);
+    assert.deepStrictEqual(recordLines(w).map((line) => recordOf(line).kind), ['kept'], `the run took nothing, got: ${recordLines(w)}`);
   });
 
   test('WORKKIT_HOOKS_OFF=1 in a Claude session: the deploy\'s word is still checked before any write, so ship deploy with no pass file is refused, and with deploy held it runs', () => {
@@ -286,9 +286,9 @@ describe('ship: bare ship runs through the repo\'s last stage', () => {
 });
 
 describe('ship deploy: the stage takes the grant, and a failed script gives it back', () => {
-  // A deploy script that notes `deploy <WORKKIT_DEPLOY>` and exits WORKKIT_CASE_DEPLOY_CODE, 0 unless set.
+  // A deploy script that notes `deploy <WORKKIT_RUN>` and exits WORKKIT_CASE_DEPLOY_CODE, 0 unless set.
   const DEPLOY_JS = [
-    "require('fs').appendFileSync(process.env.WORKKIT_CASE_SHIP_ORDER, `deploy ${process.env.WORKKIT_DEPLOY}\\n`);",
+    "require('fs').appendFileSync(process.env.WORKKIT_CASE_SHIP_ORDER, `deploy ${process.env.WORKKIT_RUN}\\n`);",
     'process.exit(Number(process.env.WORKKIT_CASE_DEPLOY_CODE || 0));',
   ].join('\n');
   const deployWorld = (hooks) => {
@@ -299,8 +299,8 @@ describe('ship deploy: the stage takes the grant, and a failed script gives it b
     return w;
   };
   const runDeploy = (w, code = '0') => ship(w, 'deploy', [], { input: '', env: { WORKKIT_CASE_DEPLOY_CODE: code } });
-  // The run id the last deploy script saw in WORKKIT_DEPLOY.
-  const lastRun = (w) => orderOf(w, 'deploy').at(-1).slice('deploy '.length);
+  // The outermost run the last deploy script stood in, the stage's.
+  const lastRun = (w) => outerRun(orderOf(w, 'deploy').at(-1).slice('deploy '.length));
 
   test('case 21: a deploy script that ends 3 holds deploy again, and the rerun takes it, its record naming the run its script saw', () => {
     const w = deployWorld();
@@ -310,7 +310,7 @@ describe('ship deploy: the stage takes the grant, and a failed script gives it b
     const rerun = runDeploy(w);
     assert.strictEqual(rerun.code, 0, `the rerun exits 0, got: ${rerun.all}`);
     assert.deepStrictEqual(heldLines(w), [], 'the rerun took the grant');
-    assert.ok(recordLines(w).includes(`used deploy ${lastRun(w)}`), `the rerun's record, got: ${recordLines(w)}`);
+    assert.ok(recordLines(w).includes(usedLine(lastRun(w), 'deploy')), `the rerun's record, got: ${recordLines(w)}`);
   });
 
   test('case 21: a deploy script that ends 0 and an afterDeploy hook that fails: exit 1, and the grant stays taken', () => {
@@ -318,7 +318,7 @@ describe('ship deploy: the stage takes the grant, and a failed script gives it b
     const { code, all } = runDeploy(w);
     assert.strictEqual(code, 1, `exit 1, got: ${all}`);
     assert.deepStrictEqual(heldLines(w), [], 'the grant stays taken');
-    assert.ok(recordLines(w).includes(`used deploy ${lastRun(w)}`), `the run's record, got: ${recordLines(w)}`);
+    assert.ok(recordLines(w).includes(usedLine(lastRun(w), 'deploy')), `the run's record, got: ${recordLines(w)}`);
   });
 });
 

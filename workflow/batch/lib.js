@@ -1,6 +1,6 @@
 // workflow/batch/lib.js: what the `workkit batch` verbs, the hook's feed program and the work folders' writers share:
 // the plan lock (withPlanLock); the one pipeline every plan edit runs through (changePlan: lock, read, heal, catch up,
-// change, write, healed after each, the session's list saved, unlock), run with GitHub's answers for a verb's call
+// change, write, healed and stamped after each, the session's list saved, unlock), run with GitHub's answers for a verb's call
 // (planCall) and a catch-up alone (catchUpPlan); a printed number blanked in the session's list (blankLine); a work
 // folder's plan read; the issue, batch number (shownBatch) and naming flag arguments; GitHub's answers, read before the
 // lock, again when the plan changed meanwhile (changeAsked). The folder a verb acts on is workflow/work/lib.js's (verbFolder).
@@ -25,7 +25,7 @@ const { batchListPath } = require('../../hooks/mods/markers.js');
 const { batchCap } = require('../../hooks/mods/settings.js');
 const { rootOfFolder } = require('../../hooks/mods/work.js');
 const {
-  placesAgentOk, planPath, planOf, planText, planCaughtUp, planHealed, shortForm, listRead, listedAt, numberBlanked,
+  placesAgentOk, planPath, planOf, planText, planCaughtUp, planHealed, planStamped, shortForm, listRead, listedAt, numberBlanked,
 } = require('../../hooks/mods/batch.js');
 
 /** The session id the verb runs under, or null outside a session. */
@@ -139,17 +139,17 @@ const blankLine = async (folder, session, { n, id }, say) => {
 
 /**
  * The one way a plan is edited, every step under the plan lock (withPlanLock): the plan read, healed (planHealed),
- * caught up to <seen> (planCaughtUp), changed and written, healed again after each, then the session's list saved.
+ * caught up to <seen> (planCaughtUp), changed and written, healed and stamped (planStamped) after each, then the session's list saved.
  * @param {string} folder the plan's work folder
- * @param {function(object): {code: number, plan?: object, list?: function(object): object, lines?: function(object): {said?: string[], out?: string[]}}} change
+ * @param {function(object): {code: number, plan?: object, named?: object[], list?: function(object): object, lines?: function(object): {said?: string[], out?: string[]}}} change
  *   `change(fresh)` of the caught-up plan. With no `plan`, code 0 writes the fresh plan and any other code writes nothing;
- *   `list(landed)` the session's list to save (listOf), whose failure is code 1 and the one line; `lines(landed)` the lines for stderr and stdout
- * @param {{asked: string|null, seen: object[]}} [ahead] GitHub's answers read (`seen`) and the plan's text they were asked for (`asked`), as askAhead gives them
+ *   `named` the issues it puts in by name, stamped though the plan listed them; `list(landed)` the session's list to save (listOf), whose failure is code 1 and the one line; `lines(landed)` the lines for stderr and stdout
+ * @param {{asked: string|null, seen: object[], ms: number}} [ahead] GitHub's answers read (`seen`), the plan's text (`asked`) and the time (`ms`) they were asked for, as askAhead gives them
  * @returns {Promise<{code: number, before: object, landed: object, said: string[], out: string[]}|{code: 1, failed: Error}|{overtaken: true}|null>}
  *   `landed` the plan as written, the fresh one on a refusal; `failed` a plan that did not read or write; `overtaken` a plan
  *   another writer changed since it was asked for, nothing written; null for a lock not taken
  */
-const changePlan = (folder, change, { asked, seen } = { asked: null, seen: [] }) => withPlanLock(() => {
+const changePlan = (folder, change, { asked, seen, ms } = { asked: null, seen: [], ms: Date.now() }) => withPlanLock(() => {
   let before;
   let healed;
   try {
@@ -169,11 +169,12 @@ const changePlan = (folder, change, { asked, seen } = { asked: null, seen: [] })
       code: 1, before, landed: before, said: [bad.message], out: [],
     };
   }
-  const fresh = planHealed(planCaughtUp(healed, seen, cap), randomUUID);
+  // Stamped with the time GitHub was asked, not the write's, so a claim made in between still counts.
+  const fresh = planStamped(healed, planHealed(planCaughtUp(healed, seen, cap), randomUUID), ms);
   const {
-    code, plan = code === 0 ? fresh : null, list = null, lines = () => ({}),
+    code, plan = code === 0 ? fresh : null, named, list = null, lines = () => ({}),
   } = change(fresh);
-  const landed = plan === null ? fresh : planHealed(plan, randomUUID);
+  const landed = plan === null ? fresh : planStamped(fresh, planHealed(plan, randomUUID), Date.now(), named);
   if (plan !== null) {
     try {
       writePlan(folder, landed);
@@ -348,8 +349,9 @@ const sayUnread = (unread, say) => {
  * @param {Array<{repo: string, number: number}>} extra issues asked besides the listed ones (`add`'s)
  * @param {function(object): string[]} refuse `refuse(plan)`: the lines refusing the call
  *   before GitHub is asked, [] for none (`add`'s caps)
- * @returns {Promise<{asked: string, seen: object[], unread: object[], extra: object[]}|{refused: string[]}>} the plan's
- *   text as read, the listed answers read and not read, and <extra>'s answers in order; or <refuse>'s lines, GitHub not asked
+ * @returns {Promise<{asked: string, ms: number, seen: object[], unread: object[], extra: object[]}|{refused: string[]}>} the plan's
+ *   text as read, the time just before GitHub was asked, the listed answers read and not read, and <extra>'s answers in order; or
+ *   <refuse>'s lines, GitHub not asked
  * @throws {Error} a plan file that is not a plan, or is there but cannot be read
  */
 const askAhead = async (folder, extra, refuse) => {
@@ -357,10 +359,11 @@ const askAhead = async (folder, extra, refuse) => {
   const refused = refuse(plan);
   if (refused.length > 0) return { refused };
   const listed = plan.batches.flatMap((batch) => batch.issues);
+  const ms = Date.now();
   const answers = await askIssues([...listed, ...extra], rootOfFolder(folder));
   const read = answers.slice(0, listed.length);
   return {
-    asked: planText(plan), seen: read.filter((answer) => !answer.error), unread: read.filter((answer) => answer.error), extra: answers.slice(listed.length),
+    asked: planText(plan), ms, seen: read.filter((answer) => !answer.error), unread: read.filter((answer) => answer.error), extra: answers.slice(listed.length),
   };
 };
 

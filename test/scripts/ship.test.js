@@ -19,7 +19,7 @@ const {
   rootOf, passedIssue,
 } = require('../lib/ship-world');
 const {
-  heldLines, recordLines, passFile, lockPass, OPENS,
+  heldLines, recordLines, recordOf, passFile, lockPass, OPENS,
 } = require('../lib/ship-pass');
 const { mods } = require('../lib/mods-inputs');
 const { NOT_FOUND } = require('../lib/issues-read-answers');
@@ -545,7 +545,7 @@ describe('ship: the owner\'s word', () => {
     assert.strictEqual(refused.code, 1, `the repo's own hook refused the commit, got: ${refused.all}`);
     assert.strictEqual(headOf(w), before, 'HEAD did not move');
     assert.deepStrictEqual(heldLines(w), [], `the grant was spent at the kit's commit-msg, got: ${heldLines(w)}`);
-    assert.ok(recordLines(w).some((line) => line.startsWith(`used commit ${rootOf(w)} `)), `the used record of the repo, got: ${recordLines(w)}`);
+    assert.deepStrictEqual(recordLines(w).map((line) => [recordOf(line).kind, recordOf(line).line]), [['used', 'commit']], `the one record, the commit's, got: ${recordLines(w)}`);
 
     fs.rmSync(refuse);
     const rerun = ship(w, 'commit', ['--close', '5']);
@@ -560,10 +560,10 @@ describe('ship: the owner\'s word', () => {
     assert.strictEqual(headOf(w), landed, 'HEAD did not move');
   });
 
-  test('case 39: over one list of passes and every stage, the guard and the preflight let through the same acts as coveringWord names', async () => {
+  test('case 39: over one list of passes and every stage, the preflight and a commit\'s or a push\'s guard let through the acts the held word covers, and no other', async () => {
     const { stageCovered } = require(path.join(KIT, 'workflow', 'ship', 'preflight.js'));
-    const { coveringWord } = mods('owner-pass');
-    const { shipGuardVerdict, deployVerdict } = mods('ship-guard');
+    const { opening } = mods('owner-pass');
+    const { shipGuardVerdict } = mods('ship-guard');
     const ROOT = '/w/repo';
     const STAGES = ['commit', 'push', 'merge', 'release', 'publish', 'deploy'];
     // Each pass, and the word that covers each stage under it, in STAGES' order.
@@ -579,37 +579,37 @@ describe('ship: the owner\'s word', () => {
       ['deploy', [null, null, null, null, null, 'deploy']],
       ['', [null, null, null, null, null, null]],
     ];
-    const guardLets = (held, stage) => {
-      if (stage === 'deploy') return deployVerdict({ held, run: '4242-x', root: ROOT }) === null;
-      return !shipGuardVerdict({
-        kind: stage, held, root: ROOT, cloud: false, agentOk: false, deployRun: null, at: 'c0ffee0',
-      })?.deny;
-    };
+    // The word that opens the act, the first of its line.
+    const wordOf = (held, act) => opening(held, act, {
+      runs: [], at: null, root: ROOT, target: null,
+    })?.word.split(' ')[0] ?? null;
+    const guardLets = (held, stage) => !shipGuardVerdict({
+      kind: stage, held, root: ROOT, agentOk: false, runs: [], at: 'd16e57~c0ffee0',
+    })?.deny;
     for (const [held, words] of table) {
       for (const [i, stage] of STAGES.entries()) {
         const label = `${stage} over ${JSON.stringify(held)}`;
-        assert.strictEqual(coveringWord(held, stage, ROOT), words[i], `coveringWord: ${label}`);
+        assert.strictEqual(wordOf(held, stage), words[i], `the word: ${label}`);
         assert.strictEqual(Boolean(await stageCovered(stage, held, ROOT, [])), words[i] !== null, `the preflight: ${label}`);
-        if (['commit', 'push', 'deploy'].includes(stage)) assert.strictEqual(guardLets(held, stage), words[i] !== null, `the guard: ${label}`);
+        if (['commit', 'push'].includes(stage)) assert.strictEqual(guardLets(held, stage), words[i] !== null, `the guard: ${label}`);
       }
     }
   });
 
   test('case 33: no pass lets the preflight and the guard through every stage but the deploy, which a missing pass covers no more than an empty one', async () => {
     const { stageCovered } = require(path.join(KIT, 'workflow', 'ship', 'preflight.js'));
-    const { shipGuardVerdict, deployVerdict } = mods('ship-guard');
+    const { shipGuardVerdict } = mods('ship-guard');
     const ROOT = '/w/repo';
     for (const stage of ['commit', 'push', 'merge', 'release', 'publish']) {
       assert.strictEqual(Boolean(await stageCovered(stage, null, ROOT, [])), true, `the preflight: ${stage}`);
     }
     for (const kind of ['commit', 'push']) {
       const verdict = shipGuardVerdict({
-        kind, held: null, root: ROOT, cloud: false, agentOk: false, deployRun: null, at: 'c0ffee0',
+        kind, held: null, root: ROOT, agentOk: false, runs: [], at: 'd16e57~c0ffee0',
       });
       assert.strictEqual(verdict, null, `the guard: ${kind}`);
     }
     assert.strictEqual(Boolean(await stageCovered('deploy', null, ROOT, [])), false, 'the preflight: deploy');
-    assert.ok(deployVerdict({ held: null, run: '4242-x', root: ROOT })?.deny, 'the guard: deploy');
   });
 });
 

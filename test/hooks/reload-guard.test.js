@@ -27,7 +27,7 @@ describe('reload-guard: a change nags', () => {
 });
 
 describe('reload-guard.js: surfacePaths', () => {
-  test('surfacePaths lists agents/*.md, each SKILL.md, hooks/register.js, the lexer and serial-name files a mod reaches outside hooks/, and every file under hooks/mods at any depth', async () => {
+  test('surfacePaths lists agents/*.md, each SKILL.md, hooks/register.js, the lexer, serial-name and issue-format files a mod reaches outside hooks/, and every file under hooks/mods at any depth', async () => {
     const tree = {
       agents: [{ name: 'worker.md', kind: 'file' }, { name: 'notes.txt', kind: 'file' }],
       skills: [{ name: 'ship', kind: 'dir' }],
@@ -37,7 +37,7 @@ describe('reload-guard.js: surfacePaths', () => {
     };
     const paths = await mods('reload-guard').surfacePaths(async (dir) => tree[dir] ?? []);
     const want = ['agents/worker.md', 'skills/ship/SKILL.md', 'hooks/register.js', 'hooks/engine.js', 'packages/core/test/lib/lexer.js',
-      'packages/core/test/lib/serial-name.js', 'hooks/mods/a.js', 'hooks/mods/commit-gate/checks.js', 'hooks/mods/commit-gate/deep/prompt.md'];
+      'packages/core/test/lib/serial-name.js', 'tower/app/targets/web/src/assets/js/libs/tower/github/issue-format.js', 'hooks/mods/a.js', 'hooks/mods/commit-gate/checks.js', 'hooks/mods/commit-gate/deep/prompt.md'];
     assert.deepStrictEqual([...paths].sort(), [...want].sort(), 'the surfaces, a non-.md agent file left out');
   });
 });

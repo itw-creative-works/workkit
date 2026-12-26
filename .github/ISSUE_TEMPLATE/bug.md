@@ -6,10 +6,22 @@ labels: "status:inbox, type:bug"
 assignees: ""
 ---
 
-## Description
+## Problem
 
-<!-- What happened, what you expected instead, and how to reproduce it: steps, a command, or the smallest case that shows it. -->
+<!-- What happens now, and why it matters. -->
 
-## Spec
+## Reproduce
 
-None needed: small item.
+<!-- Where to look, what to run, or both. -->
+
+## Solution
+
+<!-- What should happen instead. -->
+
+## Done
+
+<!-- What a person can see or run to know it is done. -->
+
+## Decisions
+
+<!-- Open questions on top, then each choice made and who made it. -->

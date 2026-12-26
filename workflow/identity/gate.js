@@ -3,17 +3,19 @@
  * in the shim's process, or `node gate.js <cwd> <gh argv...>` as a program.
  * It reads the call from its real argv: the leak scan (safety:issue-guard) on every call but a send
  * to the secret store; where the shim found the session's gates rule (`WORKKIT_GATE_JUDGES=1`, its
- * `sessionJudges`) the reach, work folder, label and filing gates (safety:reach-guard, work-guard, proof-guard,
- * spec-guard, findings-guard), each through its verdict in hooks/mods; elsewhere the reach gate alone, where the
- * session's own root opted in (`reachJudges`). Code 0 passes, with the journal line of a write (the
- * program prints it on stdout) and the grants its gates used up, which `giveBackSpent` gives back when
- * the call then ends non-zero, into the owner message they were spent from alone; 1 bounces, the hook's text on stderr. The repo is the one the shim
+ * `sessionJudges`) the reach, work folder, label, filing and text gates (safety:reach-guard, work-guard, proof-guard,
+ * spec-guard, findings-guard), each through its verdict in hooks/mods; elsewhere the reach gate and the issue
+ * format's, where the session's own root opted in (`reachJudges`). Code 0 passes, with the journal line of a write (the
+ * program prints it on stdout) and `undo`, which gives back the grants the call took when
+ * it then ends non-zero; 1 bounces, the hook's text on stderr. The repo is the one the shim
  * resolved (`WORKKIT_GATE_REPO`), and every gh read runs the real gh (`WORKKIT_REAL_GH`), never the shim.
  */
 
 const path = require('path');
 const { parseEnv } = require('util');
 const { ioIn } = require('../lib/io');
+const { spawnSync } = require('../lib/run');
+const { ownRun, standingRuns } = require('../lib/run-id');
 const { slugFromGhRepo } = require('../slug');
 const { isCloud } = require('../lib/cloud');
 const {
@@ -48,6 +50,8 @@ const BOOLEANS = {
 };
 
 const ISSUE_PATH = repoRoute('issues/([0-9]+)(/labels(?:/([^/]+))?)?$');
+// A repo's issues route itself, where a POST files an issue.
+const ISSUES_PATH = repoRoute('issues/?$');
 // A repo's issues or pull requests, or any path below them: the owner and name it names.
 const THREADS_PATH = repoRoute(`${THREADS_ROUTE}(?:/|$)`);
 
@@ -79,21 +83,81 @@ function argsOf(rest, verb, key) {
 // A label flag's values, each comma list split and trimmed.
 const labelsOf = (values = []) => values.flatMap((v) => String(v).split(',')).map((v) => v.trim()).filter(Boolean);
 
-// An api field's `key=value` pairs, `-f` and `-F` alike.
-const fieldsOf = (flags) => [...(flags['--field'] ?? []), ...(flags['--raw-field'] ?? [])]
-  .map((pair) => String(pair))
-  .map((pair) => ({ key: pair.slice(0, Math.max(pair.indexOf('='), 0)), value: pair.slice(pair.indexOf('=') + 1) }));
+// An api field's `key=value` pairs, `-f` and `-F` alike, the file a `-F <key>=@<file>` value is read from beside it.
+const fieldsOf = (flags) => ['--field', '--raw-field'].flatMap((flag) => (flags[flag] ?? []).map((given) => {
+  const pair = String(given);
+  const value = pair.slice(pair.indexOf('=') + 1);
+  return { key: pair.slice(0, Math.max(pair.indexOf('='), 0)), value, file: flag === '--field' && value.startsWith('@') ? value.slice(1) : null };
+}));
 
-// The api endpoint as GitHub's path: the host and leading slash off, the
-// query dropped, `{owner}` and `{repo}` filled from the resolved repo.
+// The api endpoint as GitHub's path: the host and leading slash off, the query dropped, gh's placeholders in both its
+// spellings (`{owner}` and `:owner`, `{repo}` and `:repo`) filled from the resolved repo.
 function endpointOf(raw, repo) {
   const [owner = '', name = ''] = repo.split('/');
   return String(raw ?? '').replace(/^https:\/\/api\.github\.com\//, '').replace(/^\/+/, '').replace(/\?.*$/, '')
-    .replace(/\{owner\}/g, owner).replace(/\{repo\}/g, name);
+    .replace(/\{owner\}|:owner\b/g, owner).replace(/\{repo\}|:repo\b/g, name);
 }
 
-// An api call: its method, its write kind, and the issue steps a write to an
-// issue or its labels carries.
+// The marks of an edit's step whose call writes the issue's title or body too.
+const textEdits = (title, body) => ({ ...(title ? { title } : {}), ...(body ? { body } : {}) });
+
+// What an --input JSON sends of an issue, as sentOf answers it. The labels route takes the bare list too.
+function sentIn(text) {
+  const json = mod('settings').parseJson(text);
+  const {
+    title, body, labels, state, state_reason: reason,
+  } = Array.isArray(json) ? { labels: json } : json ?? {};
+  const said = (value) => (value === undefined ? undefined : String(value ?? ''));
+  return {
+    title: said(title),
+    body: said(body),
+    labels: [labels ?? []].flat().map((label) => String(label?.name ?? label)),
+    states: [state],
+    reasons: [reason],
+  };
+}
+
+// What a call sends of an issue: its title and its body, undefined for one it does not send, each from the flag, the file
+// or the api field that carries it, or from the --input JSON, which gh sends as the whole body; its labels and states, the
+// JSON's before the fields' gh then puts in the query, and why it closes. A text the gate could not read is an empty one.
+function sentOf({ input, ...parts }, bodies) {
+  const read = (file) => bodies.find((body) => body.file === file)?.text ?? '';
+  if (input !== null) {
+    const sent = sentIn(read(input));
+    return { ...sent, labels: [...sent.labels, ...parts.labels], states: [...sent.states, ...parts.states] };
+  }
+  const textOf = (part) => (part === null ? undefined : part.file === null ? part.value : read(part.file));
+  return { ...parts, title: textOf(parts.title), body: textOf(parts.body) };
+}
+
+// The steps a write to one issue makes of what it sends (sentOf): its close, then the edit of its labels and its text; a
+// write to its labels route (`isLabels`) takes labels alone. `replaces` marks an edit whose labels are the whole list the
+// issue is left with, those it already carries among them; one that sends a text alone leaves its labels as they are.
+function stepsOf({ number, isLabels, replaces }, sent) {
+  const { title, body, labels, states } = isLabels ? { labels: sent.labels, states: [] } : sent;
+  const text = textEdits(title !== undefined, body !== undefined);
+  const hasLabels = labels.length > 0;
+  return [
+    ...(states.includes('closed') ? [{ sub: 'close', number, add: [], remove: [] }] : []),
+    ...(hasLabels || Object.keys(text).length > 0 ? [{ sub: 'edit', number, add: labels, remove: [], replaces: replaces && hasLabels, ...text }] : []),
+  ];
+}
+
+// What an api call is by its steps: the subcommand they make, `sub` with none, their labels, and whether their close,
+// made of what the call sends, builds nothing.
+const byStepsOf = (steps, sub, { reasons }) => {
+  const closes = steps.some((step) => step.sub === 'close');
+  return {
+    steps,
+    sub: closes ? 'close' : (steps[0]?.sub ?? sub),
+    add: steps.flatMap((step) => step.add),
+    remove: steps.flatMap((step) => step.remove),
+    nothingBuilt: closes && reasons.some((reason) => reason === 'not_planned' || reason === 'duplicate'),
+  };
+};
+
+// An api call: its method, its write kind, the issue steps a write to an
+// issue or its labels carries, and what a POST of a new issue files.
 function apiCall(flags, positionals, repo) {
   const endpoint = endpointOf(positionals[0], repo);
   const fields = fieldsOf(flags);
@@ -104,27 +168,29 @@ function apiCall(flags, positionals, repo) {
   const { nodeIds } = mod('reach-guard');
   const { mutates } = mod('graphql');
   const field = (key) => fields.filter((f) => f.key === key).map((f) => f.value);
+  const last = (key) => fields.findLast((f) => f.key === key) ?? null;
   // A graphql call's document is its `query` field; every other field is a variable.
   const documents = graphql ? field('query') : [];
   const write = graphql ? documents.some(mutates) : method !== 'GET' && method !== 'HEAD';
   const at = endpoint.match(ISSUE_PATH);
   // Every path under a repo's issues or pull requests names that repo, a comment by id's too.
   const under = endpoint.match(THREADS_PATH);
-  const steps = [];
-  let nothingBuilt = false;
-  if (at && write) {
-    const number = at[3];
-    const labels = [...field('labels[]'), ...field('labels')];
-    if (method === 'DELETE') {
-      if (at[5]) steps.push({ sub: 'edit', number, add: [], remove: [decodeURIComponent(at[5])] });
-    } else {
-      if (!at[4] && field('state').includes('closed')) {
-        steps.push({ sub: 'close', number, add: [], remove: [] });
-        nothingBuilt = field('state_reason').some((r) => r === 'not_planned' || r === 'duplicate');
-      }
-      if (labels.length > 0) steps.push({ sub: 'edit', number, add: labels, remove: [] });
-    }
-  }
+  const given = {
+    title: last('title'),
+    body: last('body'),
+    input: flags['--input']?.at(-1) ?? null,
+    labels: [...field('labels[]'), ...field('labels')],
+    states: field('state'),
+    reasons: field('state_reason'),
+  };
+  const filed = method === 'POST' && ISSUES_PATH.test(endpoint) ? given : null;
+  // GitHub's POST to an issue's labels adds to them; a PUT there and any write to the issue itself put a new list in their place.
+  const edited = at && write && method !== 'DELETE' ? {
+    ...given, number: at[3], isLabels: Boolean(at[4]), replaces: !at[4] || method === 'PUT',
+  } : null;
+  const dropped = at?.[5] && method === 'DELETE' ? [{ sub: 'edit', number: at[3], add: [], remove: [decodeURIComponent(at[5])] }] : [];
+  // The --input JSON's part waits for the files' texts (withBodies).
+  const steps = edited ? stepsOf(edited, sentOf({ ...edited, input: null }, [])) : dropped;
   const bodyFiles = [
     ...(flags['--input'] ?? []),
     ...(flags['--field'] ?? []).map(String).filter((pair) => pair.includes('=@')).map((pair) => pair.slice(pair.indexOf('=@') + 2)),
@@ -135,21 +201,19 @@ function apiCall(flags, positionals, repo) {
     ...(flags['--field'] ?? []).map(String).filter((pair) => pair.startsWith('query=@')).map((pair) => pair.slice('query=@'.length)),
   ].map(String);
   return {
-    sub: steps.length > 0 ? (steps.some((s) => s.sub === 'close') ? 'close' : 'edit') : (graphql ? 'graphql' : method.toLowerCase()),
+    ...byStepsOf(steps, graphql ? 'graphql' : method.toLowerCase(), given),
     repo: under ? `${under[1]}/${under[2]}` : repo,
     dest: '',
     ids: graphql ? nodeIds(fields.map((f) => f.value)) : [],
     numbers: at ? [at[3]] : [],
-    add: steps.flatMap((s) => s.add),
-    remove: steps.flatMap((s) => s.remove),
     title: null,
     bodyFiles,
     queryFiles,
     documents,
     method,
     endpoint,
-    steps,
-    nothingBuilt,
+    filed,
+    edited,
     kind: write ? 'write' : 'read',
   };
 }
@@ -160,8 +224,8 @@ function apiCall(flags, positionals, repo) {
  * else `--repo` or an issue or pull request URL), a transfer's `dest` slug (else ''),
  * a graphql call's node ids and `query` field values (`ids`, `documents`), the numbers, labels added and removed, title,
  * body files (an api call's `queryFiles` too), api method and endpoint, one step per issue or pull request named (an api
- * issue write as its `edit` or `close`, a create's one step with its title),
- * whether a close builds nothing (`not planned`, `duplicate`, `--duplicate-of`), and whether it writes.
+ * issue write as its `edit` or `close`, a create's one step with its title), what a filing or an issue edit sends
+ * (`filed`, `edited`; else null), whether a close builds nothing (`not planned`, `duplicate`, `--duplicate-of`), and whether it writes.
  * @param {string[]} argv gh's argv, the verb first
  * @param {string} [repo] the repo the shim resolved, '' for none
  * @returns {object}
@@ -186,16 +250,26 @@ function classify(argv, repo = '') {
   const add = labelsOf(sub === 'create' ? flags['--label'] : flags['--add-label']);
   const remove = labelsOf(flags['--remove-label']);
   const reason = String(flags['--reason']?.at(-1) ?? '').toLowerCase().replace(/[\s_]+/g, ' ').trim();
-  const body = Boolean(flags['--body'] || flags['--body-file']);
   const labeled = sub === 'edit' || sub === 'create';
   const title = flags['--title']?.at(-1) ?? null;
+  const body = flags['--body']?.at(-1) ?? null;
+  const bodyFile = flags['--body-file']?.at(-1) ?? null;
+  const given = {
+    title: title === null ? null : { value: title, file: null },
+    body: (body ?? bodyFile) === null ? null : { value: body, file: bodyFile },
+    input: null,
+    labels: add,
+    states: [],
+    reasons: [],
+  };
   // `gh issue transfer <N> <destination>`: the destination is the positional after the issue.
   const dest = verb === 'issue' && sub === 'transfer' && positionals[1] ? slugFromGhRepo(positionals[1]) ?? '' : '';
   const steps = numbers.map((number) => ({
-    sub, number, add: labeled ? add : [], remove: labeled ? remove : [], ...(body && sub === 'edit' ? { body } : {}),
+    sub, number, add: labeled ? add : [], remove: labeled ? remove : [], ...(sub === 'edit' ? textEdits(given.title !== null, given.body !== null) : {}),
   }));
+  const files = verb === 'issue' && sub === 'create';
   // An issue create names no number yet, so its one step carries the title instead.
-  if (verb === 'issue' && sub === 'create') steps.push({ sub, number: null, add, remove, title });
+  if (files) steps.push({ sub, number: null, add, remove, title });
   return {
     verb,
     sub,
@@ -210,6 +284,8 @@ function classify(argv, repo = '') {
     method: null,
     endpoint: null,
     steps,
+    filed: files ? given : null,
+    edited: verb === 'issue' && sub === 'edit' ? given : null,
     nothingBuilt: sub === 'close' && (reason === 'not planned' || reason === 'duplicate' || Boolean(flags['--duplicate-of'])),
     // `checkout`, which the shim keeps the owner's as a pr subcommand, writes no journal line either.
     kind: JOURNALED.has(verb) && sub && sub !== 'checkout' && !postsNothing(argv) && !help ? 'write' : 'read',
@@ -273,11 +349,38 @@ function documentOf(text) {
   return typeof body?.query === 'string' ? body.query : text;
 }
 
-// A graphql call's body files carry its query too: a query file's document (queryFiles) joins
-// the call's `documents`, a mutation there makes it a write, and each node id in any of them is one it names.
-// A query file that did not read (`unread`) may hold a mutation, so it counts as a write; a creating
-// call's every body file that did not read counts too, since its repository's id may ride in it.
-function withBodies(call, bodies) {
+// The issue a call files (sentOf), a text it does not send an empty one; null for a call that files none.
+function filingOf({ kind, filed }, bodies) {
+  if (kind !== 'write' || !filed) return null;
+  const { title = '', body = '', labels } = sentOf(filed, bodies);
+  return { title, body, labels };
+}
+
+// The title and the body a call gives the issue it edits (sentOf), a part it does not send left out; null for a call that
+// edits neither.
+function editOf({ kind, edited }, bodies) {
+  if (kind !== 'write' || !edited || edited.isLabels) return null;
+  const { title, body } = sentOf(edited, bodies);
+  const edit = { ...(title === undefined ? {} : { title }), ...(body === undefined ? {} : { body }) };
+  return Object.keys(edit).length > 0 ? edit : null;
+}
+
+// What a write to one issue makes once its --input JSON is read, as its fields make it; nothing for any other call.
+function inputSteps({ edited, sub }, bodies) {
+  if (!edited || edited.input === null) return {};
+  const sent = sentOf(edited, bodies);
+  return byStepsOf(stepsOf(edited, sent), sub, sent);
+}
+
+// The call with what its body files hold: the issue it files (`filing`), the text it edits (`edit`), the steps of an
+// --input JSON (inputSteps), and a graphql call's query.
+// A query file's document (queryFiles) joins the call's `documents`, a mutation there makes it a write, and each
+// node id in any of them is one it names. A query file that did not read (`unread`) may hold a mutation, so it counts as a write;
+// a creating call's every body file that did not read counts too, since its repository's id may ride in it.
+function withBodies(classified, bodies) {
+  const call = {
+    ...classified, ...inputSteps(classified, bodies), filing: filingOf(classified, bodies), edit: editOf(classified, bodies),
+  };
   if (call.endpoint !== 'graphql') return call;
   const { nodeIds } = mod('reach-guard');
   const { mutates, createsIn } = mod('graphql');
@@ -300,86 +403,78 @@ async function leakOf(argv, bodies, facts) {
   return leakVerdict({ text: argv.join('\n'), bodies, parseEnv, ...(await leakFacts(facts)) });
 }
 
-// The reach-guard's verdict on a creation it judges (creates).
-async function reachGate(call, facts) {
-  const { reachVerdict, reachFacts } = mod('reach-guard');
-  return reachVerdict({ call, facts: await reachFacts(facts, call) });
+// The reach-guard's verdict on a creation it judges (creates), with the grants it spends as `takes`; null for any other
+// call. One a run started goes on that run's record, but on the home repo.
+async function reachGate(call, facts, words) {
+  const { creates, reachVerdict, reachFacts } = mod('reach-guard');
+  if (!creates(call)) return null;
+  const verdict = reachVerdict({ call, facts: { ...await reachFacts(facts, call), isInRun: words.isInRun('create') } });
+  return verdict?.spends ? { takes: creationTakes(call, verdict) } : verdict;
 }
 
-// The verdicts once a creation passed every gate with a repos grant (the reach verdict's `spends`): that
-// grant used up through the locked edit (spendReachPass), whose answer is the last verdict; else as they are.
-// A refused spend gives back the `file` grant the findings spend used (`spent`), so a refused call uses none.
-async function reachSpent(call, reach, verdicts, facts, stamp) {
-  if (!reach?.spends || verdicts.some((verdict) => verdict?.deny)) return verdicts;
-  const spent = await mod('reach-guard').spendReachPass(facts, call, reach.spends, reach.covered);
-  if (!spent?.deny || !verdicts.some((verdict) => verdict?.spent)) return [...verdicts, spent];
-  const lost = await givenBack({ lines: { findings: ['file'] }, stamp }, facts);
-  return [...verdicts, { deny: [spent.deny, ...lost].join('\n') }];
-}
-
-// The marks a write uses up (marksSpent): a flip to status:building the go on that issue, a flip to status:complete or a
-// close that built something its QA pass, an api issue write as the edit or close it makes.
-function marksOf(call) {
-  if (call.kind !== 'write' || !['issue', 'api'].includes(call.verb) || !call.repo) return [];
-  return call.steps.flatMap(({ sub, number, add }) => [
-    ...(sub === 'edit' && add.includes(mod('gh').BUILDING) ? [`go ${call.repo}#${number}`] : []),
-    ...((sub === 'close' && !call.nothingBuilt) || (sub === 'edit' && add.includes('status:complete')) ? [`pass ${call.repo}#${number}`] : []),
-  ]);
-}
-
-// The marks of a call that passed every gate taken out of the session's marks pass with their open asks (useUp), a repo
-// in any letter case: the lines used, or the notice of a pass that could not be written, which refuses nothing.
-async function marksSpent(call, facts) {
-  const marks = marksOf(call);
-  let used = [];
-  if (marks.length === 0) return { used, context: null };
-  const { linesOf, useUp } = mod('owner-pass');
-  const { failed } = await mod('owner-pass').editPass('marks', facts, (held) => {
-    const lineOf = (mark) => linesOf(held).find((line) => line.toLowerCase() === mark.toLowerCase());
-    used = marks.flatMap((mark) => lineOf(mark) ?? []);
-    return marks.reduce((text, mark) => useUp(text, lineOf(mark) ?? mark), held);
-  });
-  if (failed === null) return { used, context: null };
-  return { used: [], context: `gh: ${failed}, so the owner's word this call used up (${marks.join(', ')}) may still be held.` };
-}
-
-// What a passed call used up, each pass's lines: the `file` grant (spendFindingsPass's `spent`), the repos whose line
-// reachSpent used once every gate passed, all the reach verdict's `spends` but where spendReachPass names those
-// it `used`, and its marks (marksSpent), with the owner message's stamp read before any spend; null for nothing.
-function spentOf(verdicts, marks, stamp) {
-  const used = {
-    findings: verdicts.some((verdict) => verdict?.spent === true) ? ['file'] : [],
-    repos: verdicts.find((verdict) => verdict?.used)?.used ?? verdicts.find((verdict) => verdict?.spends)?.spends ?? [],
-    marks,
+// What the owner's words open for a call (opening), over the session's every pass and the runs the call stands in, whose
+// record any of them may hold; `runs` those, none read for a session with no pass.
+async function wordsOf(facts) {
+  const texts = await Promise.all(Object.keys(mod('acts').PASSES).map((pass) => mod('markers').heldPass(pass, facts)));
+  const held = texts.filter(Boolean).join('\n');
+  const runs = held === '' ? [] : standingRuns(facts.env, spawnSync);
+  const opens = (act) => mod('owner-pass').opening(held, act, { runs });
+  return {
+    runs, opens, isHeld: held !== '', isInRun: (act) => opens(act)?.by === 'run',
   };
-  const lines = Object.fromEntries(Object.entries(used).filter(([, held]) => held.length > 0));
-  return Object.keys(lines).length > 0 ? { lines, stamp } : null;
 }
 
-// Each grant of `spent` as a line names it, by its pass.
-const NAMED = { findings: (line) => `the ${line} grant`, repos: (slug) => `the grant on ${slug}`, marks: (mark) => `the owner's ${mark.replace(' ', ' on ')}` };
-const grantsOf = (lines) => Object.entries(lines).flatMap(([pass, held]) => held.map(NAMED[pass]));
+// The grants of the creation a passed reach verdict spends, one for each repo, each used up in a run too (`runs` none): the
+// verdict names no repo a run opens.
+const creationTakes = (call, { spends, covered = [] }) => spends.map((slug) => ({
+  act: 'create', target: slug, call: `${mod('reach-guard').callName(call)} on ${slug}`, isOpen: covered.includes(slug), runs: [],
+}));
 
-// Each grant of `spent` given back (giveBackPass): the line of each it could not write.
-// Each pass's edit reads the stamp again under that pass's lock, which the owner-pass hook's write takes after
-// its stamp: another stamp than the spend read leaves the pass as it is, and one line names each such grant.
-async function givenBack({ lines, stamp }, facts) {
-  const newer = [];
-  const stamped = (grants) => ({
-    ...facts,
-    editMarker: (at, edit, options) => facts.editMarker(at, async (held) => {
-      if ((await mod('markers').heldPassStamp(facts)) === stamp) return edit(held);
-      newer.push(...grants);
-      return held;
-    }, options),
-  });
-  const lost = [];
-  for (const [pass, held] of Object.entries(lines)) {
-    const line = await mod('owner-pass').giveBackPass(pass, stamped(grantsOf({ [pass]: held })), held);
-    if (line !== null) lost.push(line);
-  }
-  if (newer.length === 0) return lost;
-  return [...lost, `gh: the grants this call used are not given back, since a newer owner message started new passes: ${newer.join(', ')}.`];
+// What the gates read of a call's issues: `held`, the labels of each one some gate read, by its number; `keeping`, a guard's
+// issue read that puts them there; `views`, the issue format's read, made once whichever check asks it first.
+function issueReads(facts) {
+  const held = new Map();
+  const made = new Map();
+  const keeping = (issueViews) => async (numbers, repo) => {
+    const views = await issueViews(numbers, repo);
+    for (const [number, { text }] of views) held.set(number, mod('proof').viewLabels(text));
+    return views;
+  };
+  const read = keeping((numbers, repo) => mod('spec-guard').specFacts(facts).issueViews(numbers, repo));
+  const views = (numbers, repo) => {
+    const key = numbers.join();
+    if (!made.has(key)) made.set(key, read(numbers, repo));
+    return made.get(key);
+  };
+  return { held, keeping, views };
+}
+
+// Some steps, each whole label list as what it adds to its issue and takes off it (labelsMoved), where a gate read the issue;
+// where none did, the list as it was sent.
+const settled = (steps, { held }) => steps.map((step) => {
+  const labels = held.get(step.number) ?? null;
+  return { ...step, ...mod('proof').labelsMoved(step, labels), replaces: labels === null && step.replaces };
+});
+
+// The call as its marks and its journal line take it, once every gate passed: an api issue write's steps settled, and its
+// labels as they move them. No other call sends a whole list.
+function settledCall(call) {
+  if (call.verb !== 'api') return call;
+  const steps = settled(call.steps, call.reads);
+  return { ...call, steps, add: steps.flatMap(({ add }) => add), remove: steps.flatMap(({ remove }) => remove) };
+}
+
+// The go and the QA pass a write uses up, by the label it flips an issue to (`flip` in ACTS), an api issue write as the
+// edit or close it makes; a close that built something flips to status:complete.
+function flipTakes(call) {
+  if (call.kind !== 'write' || !['issue', 'api'].includes(call.verb) || !call.repo) return [];
+  const { ACTS } = mod('acts');
+  const flipsOf = ({ sub, add }) => (sub === 'close' && !call.nothingBuilt ? ['status:complete'] : add);
+  return call.steps.filter(({ sub }) => sub === 'edit' || sub === 'close').flatMap((step) => Object.keys(ACTS)
+    .filter((act) => flipsOf(step).includes(ACTS[act].flip))
+    .map((act) => ({
+      act, target: `${call.repo}#${step.number}`, call: mod('reach-guard').callName(call), isOpen: true,
+    })));
 }
 
 // The work-guard's verdict on a new issue or pull request (workCreateVerdict); null for any other call.
@@ -388,120 +483,169 @@ async function workGate(call, facts) {
   return mod('work-guard').workCreateVerdict(facts, call.verb);
 }
 
-// The Claude session's gates: reach first, so a refused creation reads nothing and uses no `file` grant, then the
-// work folder a creation needs (workGate), then the Bash chain's order: proof, spec, findings; a repos grant used up
-// last (reachSpent), never once another gate refused, so a refused call uses no grant of either kind. `stamp` is the
-// owner message's the call's judge read before any spend (heldPassStamp), null for none.
-async function sessionGates(call, facts, stamp) {
-  const reach = mod('reach-guard').creates(call) ? await reachGate(call, facts) : null;
-  if (reach?.deny) return [reach];
-  const work = await workGate(call, facts);
-  if (work?.deny) return [work];
-  const verdicts = [...(reach ? [reach] : []), ...(await issueGates(call, facts))];
-  return reachSpent(call, reach, verdicts, facts, stamp);
+// Some verdicts, and where none refuses the call, the grants they let it through on (`takes`) taken for this process's run
+// (takeFor), its answer the last. A call some run started goes on that run's record, and uses nothing up.
+async function withTaken(verdicts, facts, words) {
+  const takes = verdicts.flatMap((verdict) => verdict?.takes ?? []).map((take) => ({ runs: words.runs, ...take }))
+    .filter(({ act, runs }) => runs.length === 0 || !words.isInRun(act));
+  if (takes.length === 0 || !words.isHeld || verdicts.some((verdict) => verdict?.deny)) return verdicts;
+  return [...verdicts, await mod('owner-pass').takeFor(facts, takes.map((take) => ({ ...take, run: ownRun(spawnSync) })))];
 }
 
-// The label and filing gates, in the Bash chain's order: proof, spec, findings.
-async function issueGates(call, facts) {
-  const { cwd } = facts;
-  const repo = call.repo;
+// Some gates' verdicts, each gate run once the one before it let the call through.
+async function inOrder(gates) {
   const verdicts = [];
-  // The label gates judge issues alone, an api issue write as the edit or close it makes.
-  const steps = call.verb === 'issue' || call.verb === 'api' ? call.steps : [];
-  const proofSteps = steps.filter((s) => (s.sub === 'close' && !call.nothingBuilt) || s.sub === 'edit');
-  const gated = (labels) => (s) => s.sub === 'edit' && labels.some((label) => s.add.includes(label));
-  if (proofSteps.some((s) => s.sub === 'close' || gated(['status:qa', 'status:complete'])(s))) {
-    const { proofVerdict, proofFacts } = mod('proof-guard');
-    verdicts.push(await proofVerdict({ steps: proofSteps, cwd, repo, facts: await proofFacts(facts) }));
-    if (verdicts.at(-1)?.deny) return verdicts;
+  for (const gate of gates) {
+    verdicts.push(...[await gate()].flat());
+    if (verdicts.some((verdict) => verdict?.deny)) break;
   }
-  if (steps.some(gated(['status:specced']))) {
-    const { specVerdict, specFacts } = mod('spec-guard');
-    verdicts.push(await specVerdict({ steps, cwd, repo, facts: specFacts(facts) }));
-    if (verdicts.at(-1)?.deny) return verdicts;
-  }
-  if (!steps.some((s) => s.sub === 'create')) return verdicts;
-  const { findingsVerdict, findingsRouteOf, findingsPassOf, spendFindingsPass } = mod('findings-guard');
-  const held = await findingsPassOf(facts);
-  let needed = false;
-  if (steps.some((s) => s.sub === 'create' && s.title !== null)) {
-    const verdict = findingsVerdict({ steps, cwd, repo, facts: { route: await findingsRouteOf(facts, repo) } });
-    // A `file` grant drops the block.
-    if (verdict?.deny && !held) return [...verdicts, verdict];
-    needed = Boolean(verdict?.deny);
-  }
-  // Every create that passed every gate uses one held `file` grant up, whatever its title.
-  if (held) verdicts.push(await spendFindingsPass(facts, needed));
   return verdicts;
 }
 
-// Every session gate where the cwd's repo opted in (the shim's WORKKIT_GATE_JUDGES=1); elsewhere
-// the reach-guard alone, where the session's own project root opted in (reachJudges).
-async function gatesOf(call, facts, env, stamp) {
-  if (env.WORKKIT_GATE_JUDGES === '1') return sessionGates(call, facts, stamp);
-  const { creates, reachJudges } = mod('reach-guard');
-  if (!creates(call) || !(await reachJudges(facts))) return [];
-  const reach = await reachGate(call, facts);
-  return reachSpent(call, reach, [reach], facts, stamp);
+// The Claude session's gates: the text no gate can read, then reach, so a refused creation reads nothing, then the work
+// folder a creation needs (workGate), then the Bash chain's order: proof, spec, findings; the grants last, so a refused
+// call uses none.
+const sessionGates = async (call, facts, words) => withTaken(await inOrder([
+  () => graphqlGate(call), () => reachGate(call, facts, words), () => workGate(call, facts), () => issueGates(call, facts, words),
+]), facts, words);
+
+// The gates a call from a folder in no opted-in repo meets where the session's own root opted in (reachJudges): the
+// reach's, and the issue format's, whose own fault never stops it here.
+async function awayGates(call, facts, words) {
+  if (call.kind !== 'write' || !(await mod('reach-guard').reachJudges(facts))) return [];
+  return withTaken(await inOrder([
+    () => graphqlGate(call), () => reachGate(call, facts, words),
+    () => failsOpen(async () => formatGate(call, await labelSteps(call, facts, false))), () => editGate(call, facts, false),
+  ]), facts, words);
 }
+
+// What a call's repo is to a filing, a flip and an edit: whether it takes part in the kit (the repo of the root that opted
+// in, the cwd's (`isHere`) or the session's; an opted-in one on the roster; the home repo), and whether it is the public
+// repo this one or the session's pairs with, whose statuses are the kit's copies, on text a stranger wrote.
+async function targetOf(repo, facts, isHere) {
+  const {
+    own, here, pair, herePair, root, session,
+  } = await mod('own-repos').ownRepos(facts);
+  const isOneOf = (slugs) => slugs.some((slug) => mod('optin').ghRepoIsHere(repo, slug));
+  return {
+    takesPart: require('../lib/reach').inReach(repo, isHere ? root : session) === true,
+    isCopy: isOneOf([pair, herePair]) && !isOneOf([own, here]),
+  };
+}
+
+// Whether a step puts a status on its issue.
+const flips = (step) => step.sub === 'edit' && step.add.some((label) => label.startsWith('status:'));
+
+// Whether a step is one a public copy takes from its private issue, where it was judged: a status, or the close.
+const copied = (step) => flips(step) || step.sub === 'close';
+
+// The steps the label gates judge: an issue's alone, an api issue write as the edit or close it makes, and no copied one of
+// a public copy; and what the call's repo is to them (targetOf), null for a call that files, flips and closes nothing.
+async function labelSteps(call, facts, isHere) {
+  const named = call.verb === 'issue' || call.verb === 'api' ? call.steps : [];
+  const target = call.filing || named.some(copied) ? await targetOf(call.repo, facts, isHere) : null;
+  return { target, steps: target?.isCopy ? named.filter((step) => !copied(step)) : named };
+}
+
+// A check of the words an agent writes, whose own fault never stops the call: it goes ahead on one line saying why.
+async function failsOpen(check) {
+  try {
+    return await check();
+  } catch (err) {
+    return { context: `spec-guard: the spec gate failed (${err.message}), so it did not run on this command.` };
+  }
+}
+
+// The verdict on a graphql mutation that files an issue or edits one, on any repo, before anything is read for it.
+const graphqlGate = (call) => failsOpen(() => (call.endpoint === 'graphql' && call.kind === 'write' ? mod('spec-guard').graphqlVerdict(call.documents) : null));
+
+// The verdict on a filing and on a status flip. Which statuses ask for the issue format is its definition's to say, so
+// every flip is handed over; a repo that takes no part keeps its own shape.
+async function formatGate(call, { target, steps }) {
+  if (!target?.takesPart || !(call.filing || steps.some(flips))) return null;
+  return mod('spec-guard').specVerdict({ steps, filing: call.filing, repo: call.repo, facts: { issueViews: call.reads.views } });
+}
+
+// The verdict on a new title or body, on a repo that takes part and is no public copy.
+const editGate = (call, facts, isHere) => failsOpen(async () => {
+  if (!call.edit) return null;
+  const { takesPart, isCopy } = await targetOf(call.repo, facts, isHere);
+  if (!takesPart || isCopy) return null;
+  return mod('spec-guard').specVerdict({ steps: call.steps, edit: call.edit, repo: call.repo, facts: { issueViews: call.reads.views } });
+});
+
+// The label, filing and text gates, in the Bash chain's order: proof, spec, findings.
+async function issueGates(call, facts, words) {
+  const { cwd } = facts;
+  const repo = call.repo;
+  const verdicts = [];
+  const judged = await labelSteps(call, facts, true);
+  const { steps } = judged;
+  const isProofs = ({ sub, add }) => (sub === 'close' && !call.nothingBuilt)
+    || (sub === 'edit' && ['status:qa', 'status:complete'].some((label) => add.includes(label)));
+  // A list sent beside a new text: the read editGate makes for the text comes first, since it tells which labels the list
+  // keeps. A read that fails is that gate's to say.
+  if (call.edit && judged.target?.takesPart && steps.some((step) => step.replaces && isProofs(step))) {
+    await call.reads.views(steps.filter(({ sub }) => sub === 'edit').map(({ number }) => number), repo).catch(() => null);
+  }
+  const proofSteps = settled(steps, call.reads).filter(isProofs);
+  if (proofSteps.length > 0) {
+    const { proofVerdict, proofFacts } = mod('proof-guard');
+    const proof = await proofFacts(facts);
+    verdicts.push(await proofVerdict({ steps: proofSteps, cwd, repo, facts: { ...proof, issueViews: call.reads.keeping(proof.issueViews) } }));
+    if (verdicts.at(-1)?.deny) return verdicts;
+  }
+  verdicts.push(...(await inOrder([() => formatGate(call, judged), () => editGate(call, facts, true)])));
+  if (verdicts.some((verdict) => verdict?.deny)) return verdicts;
+  if (!steps.some((s) => s.sub === 'create')) return verdicts;
+  const { findingsVerdict, findingsRouteOf } = mod('findings-guard');
+  const isTitled = steps.some((s) => s.sub === 'create' && s.title !== null);
+  const verdict = isTitled ? findingsVerdict({ steps, cwd, repo, facts: { route: await findingsRouteOf(facts, repo) } }) : null;
+  // A `file` grant drops the block, and every create that passes every gate uses one held up, whatever its title.
+  if (verdict !== null && words.opens('file') === null) return [...verdicts, verdict];
+  return [...verdicts, { takes: [{ act: 'file', call: 'gh issue create', isOpen: verdict === null }] }];
+}
+
+// Every session gate where the cwd's repo opted in (the shim's WORKKIT_GATE_JUDGES=1), else awayGates.
+const gatesOf = (call, facts, env, words) => (env.WORKKIT_GATE_JUDGES === '1' ? sessionGates : awayGates)(call, facts, words);
 
 // The call's folder as Node opens it, from the one the shim gave (the process's own for none).
 const folderOf = (given, env, platform) => mod('markers').shellDirOf(given || process.cwd(), env, platform);
 
 /**
  * Judges one gh call: the leak scan (skipped on a send to the secret store), then the session's gates where
- * they rule (gatesOf). A block goes to stderr and answers code 1; a pass writes each verdict's notice on
- * stderr and answers code 0, with the journal line of a write ('' for a read) and what it used up, its marks last (`spent`).
+ * they rule (gatesOf), then the grants they let it through on, and its flips' (flipTakes), taken for this process's run
+ * (takeFor). A block goes to stderr and answers code 1; a pass writes each verdict's notice on stderr and answers code 0,
+ * with the journal line of a write ('' for a read) and `undo`.
  * @param {string[]} args the cwd, then gh's argv
- * @param {object} env the variables: WORKKIT_GATE_JUDGES, WORKKIT_REAL_GH, WORKKIT_GATE_REPO, CLAUDECODE, WORKKIT_HOOKS_OFF, and
- *   CLAUDE_CODE_SESSION_ID, the session whose crew record and passes the guards read and the journal line names
+ * @param {object} env the variables: WORKKIT_GATE_JUDGES, WORKKIT_REAL_GH, WORKKIT_GATE_REPO, WORKKIT_RUN, CLAUDECODE, WORKKIT_HOOKS_OFF,
+ *   and CLAUDE_CODE_SESSION_ID, the session whose crew record and passes the guards read and the journal line names
  * @param {{platform?: string, now?: function}} [opts] the platform and clock
- * @returns {Promise<{code: number, line: string, spent: {lines: Object<string, string[]>, stamp: string|null}|null}>} `spent`:
- *   the lines it used of each pass, by the pass's name, and the stamp of the owner message whose passes it
- *   spent from, read before any spend (heldPassStamp, null for none); null for none and for a block
+ * @returns {Promise<{code: number, line: string, undo: (function(): Promise<string[]>)|null}>} `undo` gives back what the
+ *   call took once it ended non-zero (endRun), answering a line for each grant lost; null for a call that took nothing
  */
 async function judge([given = '', ...argv], env, { platform = process.platform, now = Date.now } = {}) {
   const cwd = folderOf(given, env, platform);
   const classified = classify(argv, env.WORKKIT_GATE_REPO || '');
   const facts = factsIn(cwd, env);
   const bodies = sendsToStore(classified) ? [] : await bodiesOf(classified, facts, platform);
-  const call = withBodies(classified, bodies);
+  const call = { ...withBodies(classified, bodies), reads: issueReads(facts) };
   const verdicts = [sendsToStore(call) ? null : await leakOf(argv, bodies.map(({ text }) => text), facts)];
-  // Read before any spend, so a newer owner message landing during the spend makes its give-back give nothing.
-  const stamp = await mod('markers').heldPassStamp(facts);
-  if (!verdicts[0]?.deny) verdicts.push(...(await gatesOf(call, facts, env, stamp)));
+  const words = await wordsOf(facts);
+  if (!verdicts[0]?.deny) verdicts.push(...(await gatesOf(call, facts, env, words)));
   const denied = verdicts.find((verdict) => verdict?.deny);
   if (denied) {
     process.stderr.write(`${denied.deny}\n`);
-    return { code: 1, line: '', spent: null };
+    return { code: 1, line: '', undo: null };
   }
-  const marks = await marksSpent(call, facts);
-  for (const verdict of [...verdicts, marks]) if (verdict?.context) process.stderr.write(`${verdict.context}\n`);
+  const passed = settledCall(call);
+  verdicts.push(...(await withTaken([{ takes: flipTakes(passed) }], facts, words)));
+  for (const verdict of verdicts) if (verdict?.context) process.stderr.write(`${verdict.context}\n`);
   return {
     code: 0,
-    line: call.kind === 'write' ? journalLine(call, cwd, now(), env.CLAUDE_CODE_SESSION_ID || '') : '',
-    spent: spentOf(verdicts, marks.used, stamp),
+    line: passed.kind === 'write' ? journalLine(passed, cwd, now(), env.CLAUDE_CODE_SESSION_ID || '') : '',
+    undo: verdicts.some((verdict) => verdict?.took) ? () => mod('owner-pass').endRun(facts, ownRun(spawnSync)) : null,
   };
-}
-
-/**
- * Gives back every grant a passed call's gates used up (judge's `spent`) once the call ended non-zero, each through
- * its pass's locked edit, so a creation that made nothing uses no grant; none into a pass whose lock finds a newer
- * owner message's stamp than `spent.stamp`, since a grant goes back only into the message it was spent from.
- * @param {{lines: Object<string, string[]>, stamp: string|null}} spent judge's
- * @param {string} given the call's folder, as judge was given it
- * @param {object} env the variables judge ran under
- * @param {{platform?: string}} [opts] the platform
- * @returns {Promise<string[]>} the line of each grant it could not give back, saying it is lost; one line naming
- *   each grant a newer owner message's passes kept out, and one naming every grant of `spent` when the give-back
- *   threw, since it never throws over the call's own end
- */
-async function giveBackSpent(spent, given, env, { platform = process.platform } = {}) {
-  try {
-    return await givenBack(spent, factsIn(folderOf(given, env, platform), env));
-  } catch (err) {
-    return [`gh: giving back the grants this call used failed (${err?.message ?? err}), so these may be lost: ${grantsOf(spent.lines).join(', ')}.`];
-  }
 }
 
 /**
@@ -534,5 +678,5 @@ if (require.main === module) {
 }
 
 module.exports = {
-  classify, journalLine, sessionGates, judge, giveBackSpent, main, gateFailed,
+  classify, journalLine, judge, main, gateFailed,
 };

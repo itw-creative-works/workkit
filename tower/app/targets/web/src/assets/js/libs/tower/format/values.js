@@ -22,8 +22,16 @@ export const empty = (message, icon = 'fa-regular fa-folder-open') => `<div clas
   <p class="omega-micro mb-0">${esc(message)}</p>
 </div>`;
 
-/** The line a page shows where a section would be when its feed did not answer. */
-export const problem = (message) => `<div class="alert alert-warning mb-0">${esc(message)}</div>`;
+const warning = (message, role = '') => `<div class="alert alert-warning mb-0"${role}>${esc(message)}</div>`;
+
+/**
+ * The line a page shows where a section would be when its feed did not answer.
+ * It has no role: a screen reader would say it again at every repaint.
+ */
+export const problem = (message) => warning(message);
+
+/** The same box for what a person's own act could not do, which a screen reader says when it appears. */
+export const refusal = (message) => warning(message, ' role="alert"');
 
 /**
  * The wait state a body or section shows before its feed answers: Bootstrap's

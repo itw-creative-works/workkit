@@ -8,13 +8,15 @@
 // status:inbox or one GitHub could not read (unspecced) is refused alone, exit 1, the rest started and
 // written with the catch-up; a call that starts nothing for such a refusal writes nothing. A recorded go is used up (usedGo).
 
+const { spawnSync } = require('../lib/run');
+const { ownRun } = require('../lib/run-id');
 const { sayAs } = require('../lib/say');
 const { editSessionPass } = require('../lib/session-pass');
 const {
   planCall, readPlan, refusedCall, isBatchNumber, shownBatch,
 } = require('./lib');
 const { verbFolder } = require('../work/lib');
-const { openLines, useUp } = require('../../hooks/mods/owner-pass.js');
+const { openLines, taken } = require('../../hooks/mods/owner-pass.js');
 const {
   planStarted, shortForm, unlisted, unspecced,
 } = require('../../hooks/mods/batch.js');
@@ -88,8 +90,8 @@ const started = (plan, shown, seen) => {
 };
 
 /**
- * Uses up the owner's go of each batch the call named and the plan holds past waiting, and drops the go of any batch the
- * plan has no more: its line and its open asks in the session's marks pass (safety:owner-pass). A batch the call refused
+ * Uses up the owner's go of each batch the call named and the plan holds past waiting, and the go of any batch the plan
+ * has no more, with their open asks, in the session's marks pass (taken, safety:owner-pass). A batch the call refused
  * keeps its go. A go given with no ask has no line, and nothing is written. A failed write is one line, never a failed go.
  * @param {string} folder the work folder
  * @param {string[]} named the ids of the batches the call named
@@ -110,7 +112,7 @@ const usedGo = async (folder, named) => {
   // An issue's go (`<owner/name>#<n>`) is the issue's flip to use up.
   const over = ({ act, target }) => act === 'go' && !target.includes('#') && isOver(target);
   const failed = await editSessionPass('marks', process.cwd(), (held) => openLines(held).filter(over)
-    .reduce((text, { act, target }) => useUp(text, `${act} ${target}`), held));
+    .reduce((text, { act, target }) => taken(text, act, { run: ownRun(spawnSync), target }), held));
   if (failed !== null) say(`${failed}, so the owner's go this call used up may still be held`);
 };
 

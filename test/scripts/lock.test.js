@@ -2,7 +2,7 @@
 // the mark a run lock's claim names, the retire by that mark, the adopt
 // of a folder with no mark, the judged retire every remover shares, the plain mutex (a stopped holder's lock cleared,
 // an older kit's after the wait), the state lock's path, the removal of a folder's old files, and the
-// locked marker edit (editMarker, its edit's answer awaited), with a ship pass spent through it on the real io. Each yes or no is a boolean,
+// locked marker edit (editMarker); a grant taken through it: identity/gate.test.js. Each yes or no is a boolean,
 // compared exactly. The 7-day sweep is held by its twin in twins.test.js, the sweep of left locks by leftovers.test.js.
 
 const fs = require('fs');
@@ -15,8 +15,7 @@ const {
   handLock, claimNaming, tagOf, deadPid, holding,
 } = require('../lib/supervise');
 const { skipWithoutModes } = require('../lib/platform');
-const { mods, chainFacts } = require('../lib/mods-inputs');
-const { USED_FIRST } = require('../lib/ship-pass');
+const { chainFacts } = require('../lib/mods-inputs');
 const { agedFile } = require('../lib/workflow-home');
 
 const LOCK = path.join(__dirname, '..', '..', 'workflow', 'lib', 'lock.js');
@@ -325,12 +324,6 @@ describe('lock.js: editMarker', () => {
     assert.strictEqual(fs.existsSync(w.lock), false, 'the lock dropped');
   });
 
-  test('an edit answering a promise: the text it resolves is written, true', async () => {
-    const w = passWorld('commit\ncommit');
-    assert.strictEqual(await editMarker(w.file, w.home, async (text) => dropFirstLine(text)), true, 'the resolved text was written');
-    assert.strictEqual(textOf(w.file), 'commit', 'one line spent');
-  });
-
   test('a changed text is a new file put in place whole: the old file, held by a second name, keeps its text, and no temp file is left', async () => {
     const w = passWorld('commit\ncommit');
     const held = path.join(mkTmp('lock-held-'), 'held');
@@ -405,15 +398,6 @@ describe('lock.js: editMarker', () => {
     const old = agedFile(path.join(w.home, 'markers', 'claude-review-marker', 'stale'), 8);
     assert.strictEqual(await editMarker(w.file, w.home, dropFirstLine), true, 'the edit wrote');
     assert.strictEqual(fs.existsSync(old), false, 'the old marker swept');
-  });
-
-  test('case 12: settleShipPass spending a commit over the real chain: null, the ship pass empty; a second spend of the one commit: the deny that another call used the word', async () => {
-    const { facts: g, file, root } = chainFacts('ship', 'commit');
-    const settle = () => mods('ship-guard').settleShipPass(g, 'commit', root, { spend: true });
-    assert.strictEqual(await settle(), null, 'the spend recorded');
-    const second = await settle();
-    assert.match(second?.deny, USED_FIRST, `the second spend is denied, another call named, got: ${JSON.stringify(second)}`);
-    assert.strictEqual(textOf(file), '', 'the one commit spent');
   });
 
   test('create, no file at the path: the edit is handed null, the file is made holding its text, no lock left', async () => {

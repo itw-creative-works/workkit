@@ -1,6 +1,6 @@
 // The kit's own tree as its source checks read it: every file git tracks or
 // would add (untracked and not ignored), so a new file is checked before its
-// commit. The shell-list, one-home, run-home and env-names suites share it.
+// commit. The suites that read the tree share it.
 
 const fs = require('fs');
 const path = require('path');

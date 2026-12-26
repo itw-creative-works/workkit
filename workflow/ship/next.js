@@ -31,7 +31,7 @@ const PLAN_STAGES = ['status:inbox', 'status:specced'];
  * list of every open issue (stageList, no stage) bounded by GH_TIMEOUT_MS; null when no repo
  * is named or gh gave no list, an outside condition that leaves the plan step out of the line.
  * @param {string} root
- * @returns {Promise<Array<{repo: string, number: number}>|null>}
+ * @returns {Promise<Array<{repo: string, number: number, high: boolean}>|null>} `high` for one labelled priority:high
  */
 const planStageIssues = async (root) => {
   const repo = ghRepoSlug(root, process.env);
@@ -40,7 +40,8 @@ const planStageIssues = async (root) => {
   if (text === null) return null;
   const [inbox, specced] = PLAN_STAGES.map((stage) => issuesAt(text, stage));
   if (inbox === null) return null;
-  return [...inbox, ...specced].map((number) => ({ repo, number }));
+  const high = issuesAt(text, 'priority:high');
+  return [...inbox, ...specced].map((number) => ({ repo, number, high: high.includes(number) }));
 };
 
 /**
@@ -72,6 +73,7 @@ const main = async (argv) => {
   const batch = folder ? batchInHand(readPlan(folder)) : null;
   // A batch in hand comes before the plan step, so gh is asked only with none.
   const open = batch ? null : await planStageIssues(root);
+  const held = open && { batches: plansOf(root).flatMap(({ plan }) => plan.batches) };
   const line = nextLine({
     changed: pendingPaths(root, []).length,
     origin: hasOrigin(root),
@@ -80,7 +82,8 @@ const main = async (argv) => {
     version: treeVersion(root) !== null,
     deploy,
     batch,
-    open: open === null ? 0 : unbatchedCount({ batches: plansOf(root).flatMap(({ plan }) => plan.batches) }, open),
+    open: open ? unbatchedCount(held, open) : 0,
+    high: open ? unbatchedCount(held, open.filter((issue) => issue.high)) : 0,
   });
   if (line) writeOut(`${line}\n`);
   return 0;

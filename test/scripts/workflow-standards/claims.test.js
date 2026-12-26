@@ -5,6 +5,7 @@
 const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
 const { isCall, fmtCalls } = require('../../lib/argv-log');
+const { OFFLINE } = require('../../lib/gh-stub-answers');
 const { APP_REFUSAL, SHIM_REFUSAL } = require('../../lib/identity');
 const {
   MANIFEST, desiredLabels, cleanup, makeRepo, makeGhStub, ghCalls, runScript,
@@ -277,6 +278,32 @@ describe('standards.js: the claimed-spec flip', () => {
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
     assert.strictEqual(code, 1, 'an unfinished heal reports itself');
     assert.ok(output.includes(`claims: could not flip #21 to ${BUILDING}, left as it was: ${APP_REFUSAL}\n`), `names the issue and why, got: ${output}`);
+    cleanup(repo); cleanup(stub.dir);
+  });
+
+  test('a flip GitHub never answers, the format gate\'s own notice first on stderr, is no refusal of that gate: the issue left as it was, the day not done', () => {
+    const silent = `spec-guard: could not read issue #21 (${OFFLINE}), so the spec gate did not run on this command.\n${OFFLINE}`;
+    const repo = makeRepo();
+    const stub = speccedStub([claimedSpec(21)], { issueEditFails: silent });
+    const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
+    assert.strictEqual(code, 1, `an unfinished heal reports itself, got: ${output}`);
+    assert.ok(output.includes(`claims: could not flip #21 to ${BUILDING}, left as it was: `), `names the issue, got: ${output}`);
+    cleanup(repo); cleanup(stub.dir);
+  });
+
+  test('case 38: a flip the issue format refuses is one line naming what is missing, the next claimed issue is flipped, and the day is done', () => {
+    const refusal = 'spec-guard: BLOCKED this flip: #21 is not in the issue format: ## Problem is missing. Rewrite it first (docs/project-state.md § Issue anatomy, the rewrite), then flip.';
+    const repo = makeRepo();
+    const stub = speccedStub([claimedSpec(21), claimedSpec(22)], { issueEditFails: { 21: refusal } });
+    const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
+    // The day's mark is written for a heal that exits 0, so the refusal is not met again at each session start.
+    assert.strictEqual(code, 0, `the day is done, got: ${output}`);
+    const said = output.split('\n').filter((line) => line.includes('## Problem is missing'));
+    assert.strictEqual(said.length, 1, `one line for the refusal, got: ${output}`);
+    assert.match(said[0], /#21\b/, 'naming the issue');
+    assert.ok(output.includes('claims: flipped 1'), `the next one is flipped, got: ${output}`);
+    const comments = ghCalls(stub).filter((c) => isCall(c, 'issue', 'comment'));
+    assert.deepStrictEqual(comments.map((c) => c[2]), ['22'], 'and it alone gets the flip\'s comment');
     cleanup(repo); cleanup(stub.dir);
   });
 

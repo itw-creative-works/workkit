@@ -1,19 +1,21 @@
 // Tests for hooks/mods/owner-pass.js: passText(pass, held, said, alive), the text a session's pass file takes after an
-// owner prompt, `said` what wordsIn read in it, `alive(run)` whether a deploy run still goes; the ship pass's reader and
-// edits (shipCovers, coveringWord, hasUsed, isRecord, spend, spendAt, isRetry, endShip, openShip), a deploy run's lines
-// (deployCovers, deployStart, deployKept), opensLine, commandAct and orderCovers; the give-back of a one-time grant, giveBack; what a pass
-// holds open (openLines), an act done clearing its asks (spend, doneAsks), spendRepo, the stamp, nextStamp, and the
-// writes: editPass (the one writer), promptEdits (an owner prompt's) and giveBackPass (a failed call's grants held again).
+// owner prompt, `said` what wordsIn read in it, `alive(run)` whether a run still goes; what opens an act over a pass (opening:
+// its run's record, a retry, a held word), the pass once a run took a word (taken) and once that run failed (givenBack); a
+// ship's start and end (openShip, endShip), opensLine, commandActs and orderCovers; what a pass holds open (openLines,
+// doneAsks); and the writes: editPass, promptEdits (an owner prompt's) and endRun (a failed run's grants held again).
 // What a reply's asks write: ./asks.test.js; what his answer settles: ./answers.test.js; the prompt step:
 // test/mods/user-prompt-submit.test.ts.
 
 const fs = require('fs');
+const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
 const {
-  mods, said: saidOf, chainFacts, passFacts, PASS_HOME,
+  mods, said: saidOf, heard, shippingLine, chainFacts, passFacts, PASS_HOME,
 } = require('../lib/mods-inputs');
-const { OPENS } = require('../lib/ship-pass');
+const {
+  OPENS, NOT_WRITTEN, USED_FIRST, isUnrecorded, grantLines, usedLine, keptLine, recordOf,
+} = require('../lib/ship-pass');
 const {
   answered, passesOf, question, stopped,
 } = require('../lib/asks-world');
@@ -23,12 +25,29 @@ const said = (...args) => ({ ...saidOf(...args), guessed: [] });
 const text = (...lines) => lines.join('\n');
 const sorted = (pass) => (pass ?? '').split('\n').filter(Boolean).sort();
 const after = (pass, held, what, alive) => mods('owner-pass').passText(pass, held, what, alive);
-// A deploy run's id (WORKKIT_DEPLOY), npm's process id and its start, and the ship guard's verdict on a push that run
-// makes over the ship pass `held`.
-const RUN = '4242-Sun Dec 20 09:14:03 2026';
-const runPush = (held) => mods('ship-guard').shipGuardVerdict({
-  kind: 'push', held, root: '/a', cloud: false, agentOk: false, deployRun: RUN, at: null,
+// Two runs' ids, each a process id and its start; the second is a later process.
+const RUN = '4242-Sun_Dec_20_09:14:03_2026';
+const OTHER = '5151-Sun_Dec_20_09:20:41_2026';
+// What opens `act` over a pass's text at /a, in no run, what it would move and its target not known, but for `over`.
+const openingOf = (held, act, over = {}) => mods('owner-pass').opening(held, act, {
+  runs: [], at: null, root: '/a', target: null, ...over,
 });
+const BY_RUN = { by: 'run' };
+const RETRY = { by: 'retry' };
+// The word that opens it, its line's first; null where a record does, or nothing.
+const wordOf = (held, act, root = '/a') => openingOf(held, act, { root })?.word?.split(' ')[0] ?? null;
+// The pass once the run RUN took what opens `act`, but for `over`; and once a run failed.
+const takenBy = (held, act, over = {}) => mods('owner-pass').taken(held, act, {
+  run: RUN, at: null, root: '/a', target: null, dry: false, ...over,
+});
+const failedRun = (held, run = RUN) => mods('owner-pass').givenBack(held, run);
+const recordsIn = (held) => sorted(held).filter((line) => !grantLines(held).includes(line)).map(recordOf);
+// The locked edit of a pass that can be read and not written: an edit that changes nothing writes nothing.
+const cannotWrite = async (at, edit) => {
+  const held = fs.readFileSync(at, 'utf8');
+  if ((await edit(held)) === held) return false;
+  throw new Error(`EACCES: permission denied, open '${at}'`);
+};
 // Whether a run still goes: the run of RUN alone, or none.
 const going = (run) => run === RUN;
 const gone = () => false;
@@ -50,11 +69,10 @@ describe('owner-pass: passText', () => {
     assert.strictEqual(after('ship', null, said()), '', 'the ship pass over no file');
   });
 
-  test('case 3.7: a findings pass its spend removed, then the owner\'s order of one filing: the pass text is file', async () => {
-    const { facts, file } = chainFacts('findings', 'file');
-    assert.deepStrictEqual(await mods('findings-guard').spendFindingsPass(facts, true), { spent: true }, 'the spend passes the create');
-    assert.strictEqual(fs.existsSync(file), false, 'the spend removed the pass');
-    assert.strictEqual(after('findings', await mods('markers').heldPass('findings', facts), said({ file: 1 })), 'file', 'the next order');
+  test('case 3.7: a findings pass whose one grant a create used, then the owner\'s order of one filing: the pass holds that one alone', () => {
+    const used = takenBy('file', 'file');
+    assert.strictEqual(used, usedLine(RUN, 'file'), 'the create took the grant');
+    assert.strictEqual(after('findings', used, said({ file: 1 })), 'file', 'the next order');
   });
 
   test('case 12: the ship pass with nothing held: a line for each commit or push ordered, ship once at most, \'\' when nothing is said or only reminder words are counted', () => {
@@ -94,27 +112,22 @@ describe('owner-pass: passText', () => {
   });
 
   test('"ship it but don\'t deploy" and "ship, no deploy": a ship with a no to its deploy, ship:no-deploy, covers every stage and opens no deploy; his plain ship after it takes its place', async () => {
-    const {
-      coveringWord, deployCovers, deployStart, endShip, heldGrant, orderCovers,
-    } = mods('owner-pass');
+    const { endShip, orderCovers } = mods('owner-pass');
     const read = async (prompt, words, names, open) => mods('owner-reader').readerAnswer('{"ship":1,"deploy":"stay","no":[]}', words, names, open);
     for (const prompt of ["ship it but don't deploy", 'ship, no deploy']) {
-      const got = await mods('triggers').wordsIn(prompt, read);
+      const got = await heard(prompt, read);
       for (const held of [null, '', 'deploy', OPENED, text('ship', 'shipped /a')]) {
         const label = `${prompt} over ${JSON.stringify(held)}`;
         const pass = after('ship', held, got);
         assert.strictEqual(pass, 'ship:no-deploy', label);
-        for (const stage of ['commit', 'push', 'merge', 'release', 'publish']) assert.strictEqual(coveringWord(pass, stage, '/a'), 'ship:no-deploy', `${label}: ${stage}`);
-        assert.strictEqual(coveringWord(pass, 'deploy', '/a'), null, `${label}: the deploy`);
-        assert.strictEqual(Boolean(deployCovers(pass, RUN, '/a')), false, `${label}: a deploy run's event`);
-        assert.strictEqual(deployStart(pass, RUN, '/a', { dry: false }), pass, `${label}: a deploy run takes nothing`);
+        for (const stage of ['commit', 'push', 'merge', 'release', 'publish']) assert.strictEqual(wordOf(pass, stage), 'ship:no-deploy', `${label}: ${stage}`);
+        assert.strictEqual(openingOf(pass, 'deploy', { runs: [RUN] }), null, `${label}: a deploy`);
       }
     }
     assert.strictEqual(orderCovers('ship:no-deploy', ['workkit', 'ship', 'publish']), true, 'ship publish');
     assert.strictEqual(orderCovers('ship:no-deploy', ['workkit', 'ship']), false, 'a bare ship, which runs through the deploy');
-    assert.strictEqual(heldGrant(['ship:no-deploy'], { act: 'ship', target: '-' }), 'ship:no-deploy', 'his yes to a ship ask, held without its deploy');
     assert.strictEqual(endShip('ship:no-deploy', '/a'), text('ship:no-deploy', 'shipped /a'), 'the ship at /a ended');
-    assert.strictEqual(coveringWord(text('ship:no-deploy', 'shipped /a'), 'publish', '/a'), null, 'nothing more at /a once it ended');
+    assert.strictEqual(openingOf(text('ship:no-deploy', 'shipped /a'), 'publish'), null, 'nothing more at /a once it ended');
     assert.strictEqual(after('ship', 'ship:no-deploy', said({ ship: 1 })), 'ship', 'his plain ship after it, the deploy included');
   });
 
@@ -128,11 +141,11 @@ describe('owner-pass: passText', () => {
       [text('commit', 'ship'), ['push', 'deploy'], []],
     ];
     for (const [held, noes, wanted] of table) assert.deepStrictEqual(sorted(after('ship', held, said({}, noes))), wanted, `a no to ${noes} over ${JSON.stringify(held)}`);
-    assert.strictEqual(after('ship', `used deploy ${RUN}`, said({}, ['deploy']), going), `kept deploy ${RUN}`, 'a going run\'s record, so its failure gives no deploy back');
+    assert.strictEqual(after('ship', usedLine(RUN, 'deploy'), said({}, ['deploy']), going), keptLine(RUN, 'deploy'), 'a going run\'s record, so its failure gives no deploy back');
   });
 
   test('an ask to ship without the deploy: a later ask to ship takes its place, and so does it that one\'s; the ship\'s end clears it, and a no to ship drops it', () => {
-    const { asksText, endShip, heldGrant } = mods('owner-pass');
+    const { asksText, endShip } = mods('owner-pass');
     const asking = (act, words) => ({ at: '4.1', act, target: '-', count: 1, words });
     const [whole, left] = [asking('ship', 'Ship it?'), asking('ship:no-deploy', 'Ship it without the deploy?')];
     const NEW = { asked: true, numbers: ['4', '4.1'] };
@@ -142,60 +155,66 @@ describe('owner-pass: passText', () => {
     assert.strictEqual(asksText('ship', 'ask new 4.1 ship - 1 Ship it?', [left], NEW), held, 'a later ask to ship without the deploy');
     assert.strictEqual(endShip(text('ship:no-deploy', held), '/a'), text('ship:no-deploy', 'shipped /a'), 'the ship at /a ended');
     assert.strictEqual(after('ship', held, said({}, ['ship'])), '', 'a no to ship');
-    assert.strictEqual(heldGrant(['ship:no-deploy'], left), 'ship:no-deploy', 'the grant his yes to it writes');
-    assert.strictEqual(heldGrant(['ship', 'shipped /a'], whole), undefined, 'none once the ship ended in a repo');
   });
 
-  test('case 22: any owner message drops the records of a used commit, a used push and a gone run\'s deploy, and keeps the push grant and the open ask', () => {
+  test('case 22: any owner message drops every record of a run that is over, one of another form among them, and keeps the push grant and the open ask', () => {
     const ask = 'ask new 5.1 commit - 1 Commit the 12 files?';
     const held = text(
-      'used commit /w/my repo c0ffee1', 'used push /w/my repo d16e57~refs/heads/main:a11ce00', `used deploy ${RUN}`, `kept deploy ${RUN}`, 'push', ask,
+      usedLine('11-a', 'commit', 'd1~c0ffee1'), usedLine('12-b', 'push', 'd1~d16e57~refs/heads/main:a11ce00'), usedLine(OTHER, 'deploy'), keptLine(OTHER, 'ship'),
+      'used deploy 4242-a', 'kept deploy 4343-b', 'push', ask,
     );
     for (const [what, label] of [[said(), 'a message that says nothing of them'], [said({ issue: 1 }), 'a message naming an issue']]) {
       assert.deepStrictEqual(sorted(after('ship', held, what)), [ask, 'push'], label);
-      assert.deepStrictEqual(sorted(after('ship', held, what, gone)), [ask, 'push'], `${label}, every run gone`);
+      assert.deepStrictEqual(sorted(after('ship', held, what, going)), [ask, 'push'], `${label}, another run still going`);
     }
   });
 
   test('case 23: a deploy run still going keeps its record across an owner message and its push passes on it; once it ended, the next message drops it', () => {
-    const { deployStart } = mods('owner-pass');
-    const taken = deployStart('deploy', RUN, '/a', { dry: false });
-    const kept = after('ship', taken, said(), going);
-    assert.strictEqual(kept, `used deploy ${RUN}`, 'the message while the run goes');
-    assert.strictEqual(runPush(kept), null, 'the run\'s next push');
+    const kept = after('ship', takenBy('deploy', 'deploy'), said(), going);
+    assert.strictEqual(kept, usedLine(RUN, 'deploy'), 'the message while the run goes');
+    assert.deepStrictEqual(openingOf(kept, 'push', { runs: [RUN] }), BY_RUN, 'the run\'s next push');
     assert.strictEqual(after('ship', kept, said(), gone), '', 'the message once the run ended');
-    assert.deepStrictEqual(Object.keys(runPush('') ?? {}), ['deny'], 'a push of that id once the record went');
+    assert.strictEqual(openingOf('', 'push', { runs: [RUN] }), null, 'a push of that id once the record went');
   });
 
-  test('case 24: a record of the same process id with another start covers nothing of the new process, takes nothing from it, and goes at the message', () => {
-    const { deployCovers, deployStart } = mods('owner-pass');
-    const old = 'used deploy 4242-Sat Dec 19 08:00:00 2026';
-    assert.strictEqual(Boolean(deployCovers(old, RUN, '/a')), false, 'the new process\'s event');
-    assert.deepStrictEqual(Object.keys(runPush(old) ?? {}), ['deny'], 'the new process\'s push');
-    assert.strictEqual(deployStart(old, RUN, '/a', { dry: false }), old, 'the new process\'s first event, no deploy held: nothing taken');
+  test('case 24: a record of the same process id with another start covers nothing of the new process, and goes at the message', () => {
+    const old = usedLine('4242-Sat_Dec_19_08:00:00_2026', 'deploy');
+    for (const act of ['deploy', 'push']) assert.strictEqual(openingOf(old, act, { runs: [RUN] }), null, `the new process's ${act}`);
     assert.strictEqual(after('ship', text(old, 'deploy'), said(), going), 'deploy', 'the message while only the new process goes');
   });
 
-  test('case 25: his "dont push" while a run goes turns its used record kept: its later push passes, and a failure then gives nothing back', () => {
-    const { deployCovers, deployKept } = mods('owner-pass');
-    const next = after('ship', text(`used deploy ${RUN}`, 'push'), said({}, ['push']), going);
-    assert.strictEqual(next, `kept deploy ${RUN}`, 'the push grant dropped, the run\'s record kept');
-    assert.strictEqual(runPush(next), null, 'the run\'s later push');
-    assert.strictEqual(Boolean(deployCovers(next, RUN, '/a')), true, 'the run\'s later event');
-    assert.strictEqual(deployKept(next, RUN), `kept deploy ${RUN}`, 'an event that then fails gives no deploy back');
+  test('case 25: his "dont push" while a run goes turns its used record kept: the run goes on, and a failure then gives nothing back, a push\'s own run and its retry among them', () => {
+    const next = after('ship', text(usedLine(RUN, 'deploy'), 'push'), said({}, ['push']), going);
+    assert.strictEqual(next, keptLine(RUN, 'deploy'), 'the push grant dropped, the run\'s record kept');
+    for (const act of ['push', 'deploy']) assert.deepStrictEqual(openingOf(next, act, { runs: [RUN] }), BY_RUN, `the run's later ${act}`);
+    assert.strictEqual(failedRun(next), next, 'an event that then fails gives no deploy back');
+    const at = 'd1~d16e57~refs/heads/main:a11ce00';
+    const pushed = after('ship', usedLine(RUN, 'push', at), said({}, ['push']), going);
+    assert.deepStrictEqual(openingOf(pushed, 'push', { runs: [RUN] }), BY_RUN, 'a push inside the push that goes on');
+    assert.strictEqual(openingOf(pushed, 'push', { runs: [OTHER], at }), null, 'the same push again');
+  });
+
+  test('case 66: a filing still going across an owner message gives its grants back when it fails; after "dont file it" neither the filing nor its repo comes back', () => {
+    for (const [pass, line] of [['findings', 'file'], ['repos', 'me/there']]) {
+      const goes = (what) => failedRun(after(pass, usedLine(RUN, line), what, going));
+      assert.deepStrictEqual(grantLines(goes(said())), [line], `${line}: a message about something else`);
+      assert.deepStrictEqual(grantLines(goes(said({}, ['file']))), [], `${line}: his no to it`);
+    }
   });
 
   test('case 39: the repos pass takes the prompt\'s own grants after the lines that stay: each repo it names, then its triage, checkpoint and ship', () => {
     const granting = (repos, given = {}) => said(given, [], repos);
     const held = text('me/old', 'ask new 3.1 create me/web 1 Move web#7 to me/web?');
-    assert.strictEqual(after('repos', held, granting(['me/new'], { compact: 1, commit: 1 })), text(held, 'me/new', 'checkpoint', 'ship'), 'a slug, a compact count and a commit');
-    assert.strictEqual(after('repos', 'me/old', granting([], { triage: 1, push: 1 })), text('me/old', 'triage', 'ship'), 'a triage order and a push');
+    const both = after('repos', held, granting(['me/new'], { compact: 1, commit: 1 }));
+    assert.ok(both.startsWith(`${text(held, 'me/new')}\n`), `the held lines, then the slug, got: ${both}`);
+    assert.deepStrictEqual(sorted(both.slice(text(held, 'me/new').length)), ['checkpoint', shippingLine], 'a compact count and a commit');
+    assert.deepStrictEqual(sorted(after('repos', 'me/old', granting([], { triage: 1, push: 1 }))), ['me/old', shippingLine, 'triage'], 'a triage order and a push');
   });
 
   test('a reader outage grants nothing in the repos pass: a compact mention it could not read writes no checkpoint line; a bare checkpoint line or an answered read still does', async () => {
     const down = async () => ({ why: 'timeout' });
     const answered = async () => saidOf({ compact: 1 });
-    const reposAfter = async (held, prompt, read) => after('repos', held, await mods('triggers').wordsIn(prompt, read));
+    const reposAfter = async (held, prompt, read) => after('repos', held, await heard(prompt, read));
     assert.strictEqual(await reposAfter(null, 'is the context window ok?', down), null, 'an outage over no pass: no file');
     assert.strictEqual(await reposAfter('me/old', 'is the context window ok?', down), 'me/old', 'an outage over a held grant: it stays');
     assert.strictEqual(await reposAfter(null, 'checkpoint\nis the context window ok?', down), 'checkpoint', 'a bare checkpoint line beside a mention nobody read');
@@ -206,7 +225,7 @@ describe('owner-pass: passText', () => {
     const [guard, docs] = ['ask new 3.1 create me/workkit 1 File the guard bug on me/workkit?', 'ask new 4.1 create me/omega 1 File the docs gap on me/omega?'];
     const held = text(guard, 'me/web', docs);
     const read = async (prompt, words, names, open) => mods('owner-reader').readerAnswer('{"asks":{"k1":"yes","k2":"no"},"no":[]}', words, names, open);
-    const got = await mods('triggers').wordsIn('yes to the guard bug, never mind web', read, [], [], mods('owner-pass').openLines(held));
+    const got = await heard('yes to the guard bug, never mind web', read, { open: mods('owner-pass').openLines(held) });
     assert.strictEqual(after('repos', held, got), text(docs, 'me/workkit'), 'the pass after the answer');
   });
 });
@@ -225,21 +244,17 @@ describe('owner-pass: his "deploy" is the whole process', () => {
     for (const act of ['commit', 'push']) {
       const { ship } = await settled(`${act} and deploy`);
       assert.deepStrictEqual(sorted(ship), [act, 'deploy', 'ship:no-deploy'].sort(), `${act} and deploy`);
-      const byHand = mods('ship-guard').shipGuardVerdict({
-        kind: act, held: ship, root: '/a', cloud: false, agentOk: false, deployRun: null, at: null,
-      });
-      assert.deepStrictEqual(byHand, { spend: true, ship: true }, `a ${act} by hand uses its own line up`);
+      assert.deepStrictEqual(grantLines(takenBy(ship, act, { at: 'd1~c0ffee1' })).sort(), ['deploy', 'ship:no-deploy'], `a ${act} by hand uses its own line up`);
     }
   });
 
   test('case 2: in a repo whose ship has ended his "deploy" covers every step again, and one deploy; a held ship no repo used up stays beside it', async () => {
-    const { coveringWord, deployStart } = mods('owner-pass');
     const opened = (await settled('deploy', { ship: text('ship:no-deploy', 'shipped /a') })).ship;
-    for (const stage of ['commit', 'push', 'merge', 'release', 'publish', 'deploy']) assert.notStrictEqual(coveringWord(opened, stage, '/a'), null, stage);
+    for (const stage of ['commit', 'push', 'merge', 'release', 'publish', 'deploy']) assert.notStrictEqual(openingOf(opened, stage), null, stage);
     assert.deepStrictEqual(sorted((await settled('deploy', { ship: 'ship' })).ship), ['deploy', 'ship'], 'over a ship no repo used up');
     const again = (await settled('deploy', { ship: text('ship', 'shipped /a') })).ship;
     assert.deepStrictEqual(sorted(again), ['deploy', 'ship:no-deploy'], 'over a ship that ended at /a');
-    assert.strictEqual(coveringWord(deployStart(again, 'run-1', '/a'), 'deploy', '/a'), null, 'one deploy used it up');
+    assert.strictEqual(openingOf(takenBy(again, 'deploy'), 'deploy'), null, 'one deploy used it up');
   });
 
   test('case 3: "deploy, but don\'t push", a commit or a ship said no to the same way: the deploy alone is held, whatever was, and no step of a ship opens in the repos pass', () => {
@@ -285,7 +300,7 @@ describe('owner-pass: his "deploy" is the whole process', () => {
   test('case 7: his "deploy" answers an ask to ship that waits, the deploy left out of it or not, and opens a ship\'s step in the repos pass', async () => {
     for (const reply of ['- **4.1 Ship it?**', '- **4.1 Ship it without the deploy?**']) {
       const { ship, repos } = await settled('deploy', { reply });
-      assert.deepStrictEqual([sorted(ship), repos], [['deploy', 'ship:no-deploy'], 'ship'], reply);
+      assert.deepStrictEqual([sorted(ship), repos], [['deploy', 'ship:no-deploy'], shippingLine], reply);
     }
   });
 });
@@ -346,7 +361,7 @@ describe('owner-pass: the repos pass keeps what the owner did not answer', () =>
   });
 
   test('triage, checkpoint and ship beside a slug line and a message with no step word: the slug line alone', () => {
-    assert.strictEqual(answered(text('triage', 'me/there', 'checkpoint', 'ship')), 'me/there');
+    assert.strictEqual(answered(text('triage', 'me/there', 'checkpoint', shippingLine)), 'me/there');
   });
 
   test('an ask recorded after the read, in neither list, stays beside the one the message approves', () => {
@@ -378,7 +393,7 @@ describe('owner-pass: what a pass holds open', () => {
   test('an unused creation, deploy, go or pass grant is open, since only his answer takes it back, and so is a ship that ended in no repo; another word\'s grant, the record of a used one and a mark that ends at his next message are not', () => {
     const grants = (held) => mods('owner-pass').openLines(held).map(({ line, act, isGrant }) => [line, act, isGrant]);
     assert.deepStrictEqual(grants(text('me/there', 'triage', 'checkpoint')), [['me/there', 'create', true]], 'the repos pass');
-    assert.deepStrictEqual(grants(text('commit', 'push', 'ship', 'shipped /a', 'deploy', 'used commit /a c0ffee1', `used deploy ${RUN}`, `kept deploy ${RUN}`)), [['deploy', 'deploy', true]], 'the ship pass');
+    assert.deepStrictEqual(grants(text('commit', 'push', 'ship', 'shipped /a', 'deploy', usedLine('11-a', 'commit', 'd1~c0ffee1'), usedLine(RUN, 'deploy'), keptLine(RUN, 'ship'))), [['deploy', 'deploy', true]], 'the ship pass');
     assert.deepStrictEqual(grants(text('commit', 'ship')), [['ship', 'ship', true]], 'a ship nothing used');
     assert.deepStrictEqual(grants('ship:no-deploy'), [], 'a ship whose deploy is out already');
     assert.deepStrictEqual(grants('file'), [], 'the findings pass');
@@ -386,17 +401,16 @@ describe('owner-pass: what a pass holds open', () => {
     assert.deepStrictEqual(grants(null), [], 'no file');
   });
 
-  test('case 58: a spend of the word clears its open asks with it; one that finds no line of the word leaves the ask', () => {
-    const { spend, doneAsks } = mods('owner-pass');
+  test('case 58: a run that takes a word clears that act\'s open asks and no other\'s, under a wider word too', () => {
     const push = 'ask new 6.1 push - 1 Push main?';
-    assert.strictEqual(spend(text(COMMIT, push, 'commit', 'commit'), 'commit'), text(push, 'commit'), 'a commit used');
-    assert.strictEqual(spend(text(COMMIT, push), 'commit'), text(COMMIT, push), 'no commit held');
-    assert.strictEqual(doneAsks(text('ship', COMMIT, push), 'commit'), text('ship', push), 'a commit made under a ship');
+    const at = { at: 'd1~c0ffee1' };
+    assert.deepStrictEqual(grantLines(takenBy(text(COMMIT, push, 'commit', 'commit'), 'commit', at)), [push, 'commit'], 'a commit used');
+    assert.deepStrictEqual(grantLines(takenBy(text('ship', COMMIT, push), 'commit', at)), ['ship', push], 'a commit made under a ship');
   });
 
   test('a filing used up clears no other filing\'s ask, since each is for its own issue', () => {
     const asked = 'ask new 6.1 file - 1 File the docs gap?';
-    assert.strictEqual(mods('owner-pass').spend(text('file', asked), 'file'), asked);
+    assert.deepStrictEqual(grantLines(takenBy(text('file', asked), 'file')), [asked]);
   });
 
   test('his own order for a word leaves the pass\'s other asks, and a no to a word drops the asks of that word alone', () => {
@@ -407,9 +421,7 @@ describe('owner-pass: what a pass holds open', () => {
 });
 
 describe('owner-pass: the ship pass\'s grant', () => {
-  const covering = (held, act, root) => mods('owner-pass').coveringWord(held, act, root);
-
-  test('coveringWord gives ship where ship covers the act in that repo, the deploy included, else agent:ok where that repo\'s agent:ok line covers it, every act but the deploy, else the act\'s own word where it is held, else null', () => {
+  test('an act in no run opens on ship where ship covers it in that repo, the deploy included, else on agent:ok where that repo\'s agent:ok line covers it, every act but the deploy, else on its own word where it is held, else on nothing', () => {
     const table = [
       ['ship', 'commit', '/a', 'ship'],
       ['ship', 'push', '/a', 'ship'],
@@ -449,47 +461,12 @@ describe('owner-pass: the ship pass\'s grant', () => {
       ['', 'commit', '/a', null],
     ];
     for (const [held, act, root, wanted] of table) {
-      assert.strictEqual(covering(held, act, root), wanted, `a ${act} at ${root} over ${JSON.stringify(held)}`);
+      assert.strictEqual(wordOf(held, act, root), wanted, `a ${act} at ${root} over ${JSON.stringify(held)}`);
     }
   });
 
-  test('shipCovers holds where the pass holds ship and no shipped line for the root, or that root\'s agent:ok line', () => {
-    const covers = (held, root) => Boolean(mods('owner-pass').shipCovers(held, root));
-    const table = [
-      ['ship', '/r', true],
-      [text('ship', 'shipped /r'), '/r', false],
-      [text('ship', 'shipped /r'), '/b', true],
-      ['commit', '/r', false],
-      ['agent:ok /r', '/r', true],
-      ['agent:ok /r', '/b', false],
-      [text('ship', 'shipped /r', 'agent:ok /r'), '/r', true],
-    ];
-    for (const [held, root, wanted] of table) assert.strictEqual(covers(held, root), wanted, `${JSON.stringify(held)} at ${root}`);
-  });
-
-  test('hasUsed reads the used record of that act in that repo alone, its root matched whole', () => {
-    const { hasUsed } = mods('owner-pass');
-    const held = text('used commit /w/my repo c0ffee1', 'commit');
-    assert.strictEqual(Boolean(hasUsed(held, 'commit', '/w/my repo')), true, 'its own repo');
-    assert.strictEqual(Boolean(hasUsed(held, 'commit', '/w/my')), false, 'a root the record\'s root starts with');
-    assert.strictEqual(Boolean(hasUsed(held, 'push', '/w/my repo')), false, 'another act');
-    assert.strictEqual(Boolean(hasUsed(null, 'commit', '/w/my repo')), false, 'no pass');
-  });
-
-  test('isRecord is true for a used commit, push or deploy line and a kept deploy line, and false for a grant, an ask or a shipped line', () => {
-    const { isRecord } = mods('owner-pass');
-    for (const line of ['used commit /a c0ffee1', 'used push /a d16e57~refs/heads/main:a11ce00', `used deploy ${RUN}`, `kept deploy ${RUN}`]) {
-      assert.strictEqual(Boolean(isRecord(line)), true, line);
-    }
-    for (const line of ['commit', 'push', 'deploy', 'ship', 'shipped /a', 'ask new 7.1 deploy - 1 Deploy to production?']) {
-      assert.strictEqual(Boolean(isRecord(line)), false, line);
-    }
-  });
-
-  test('case 35: spend drops one line of the word; endShip adds shipped <root> once under ship, and drops that root\'s agent:ok line; openShip adds that root\'s agent:ok line, never ship, and leaves a shipped line', () => {
+  test('case 35: endShip adds shipped <root> once under ship, and drops that root\'s agent:ok line; openShip adds that root\'s agent:ok line, never ship, and leaves a shipped line', () => {
     const op = mods('owner-pass');
-    assert.strictEqual(op.spend(text('commit', 'push'), 'commit'), 'push', 'commit spent from commit and push');
-    assert.strictEqual(op.spend(text('commit', 'commit'), 'commit'), 'commit', 'one commit spent from two');
     assert.strictEqual(op.endShip('ship', '/a'), text('ship', 'shipped /a'), 'the ship at /a ended');
     assert.strictEqual(op.endShip(op.endShip('ship', '/a'), '/a'), text('ship', 'shipped /a'), 'ended twice at /a');
     assert.strictEqual(op.endShip('commit', '/a'), 'commit', 'no ship held: unchanged');
@@ -500,72 +477,113 @@ describe('owner-pass: the ship pass\'s grant', () => {
     assert.strictEqual(op.openShip('agent:ok /a', '/a'), 'agent:ok /a', 'opened twice at /a');
   });
 
-  test('spendAt in /w/my puts its used line in the place of /w/my\'s own and leaves /w/my repo\'s alone', () => {
-    const other = 'used commit /w/my repo c0ffee1';
-    const held = text('used commit /w/my c0ffee0', other, 'commit');
-    assert.strictEqual(mods('owner-pass').spendAt(held, 'commit', '/w/my', 'c0ffee2'), text(other, 'used commit /w/my c0ffee2'));
-  });
-
-  test('isRetry in /w/my reads its own used line alone, never /w/my repo\'s', () => {
-    const { isRetry } = mods('owner-pass');
-    const held = text('used push /w/my d16e57~refs/heads/main:a11ce00', 'used push /w/my repo d16e57~refs/heads/dev:b0b0000');
-    assert.strictEqual(isRetry(held, 'push', '/w/my', 'd16e57~refs/heads/dev:b0b0000'), false, 'from /w/my, the ref /w/my repo used');
-    assert.strictEqual(isRetry(held, 'push', '/w/my', 'd16e57~refs/heads/main:a11ce00'), true, 'from /w/my, its own push again');
-    assert.strictEqual(isRetry(held, 'push', '/w/my repo', 'd16e57~refs/heads/dev:b0b0000'), true, 'from /w/my repo, its own push again');
-  });
 });
 
-describe('owner-pass: a deploy run\'s lines', () => {
-  const OTHER = '5151-Sun Dec 20 09:20:41 2026';
+describe('owner-pass: one lifetime for every word', () => {
+  // What one push moves, in the repo whose digest is d1 and in the one whose digest is d2.
+  const [MAIN, DEV] = ['d16e57~refs/heads/main:a11ce00', 'd16e57~refs/heads/dev:b0b0000'];
 
-  test('deployCovers: a held deploy covers any run, and so does a ship that covers the repo; a used or kept record covers its own run alone; an agent:ok line covers none', () => {
-    const { deployCovers } = mods('owner-pass');
+  test('the run that takes a word is its record, the line it took whole, and one line of the word goes', () => {
     const table = [
-      ['deploy', RUN, true],
-      [`used deploy ${RUN}`, RUN, true],
-      [`kept deploy ${RUN}`, RUN, true],
-      [`used deploy ${RUN}`, OTHER, false],
-      [`kept deploy ${RUN}`, OTHER, false],
-      [text('push', 'ship'), RUN, true],
-      [text('ship', 'shipped /a'), RUN, false],
-      [text('ship', 'shipped /b'), RUN, true],
-      ['agent:ok /a', RUN, false],
-      ['push', RUN, false],
-      ['ask new 7.1 deploy - 1 Deploy to production?', RUN, false],
-      ['', RUN, false],
+      [text('commit', 'commit', 'push'), 'commit', { at: 'd1~c0ffee1' }, [usedLine(RUN, 'commit', 'd1~c0ffee1'), 'commit', 'push']],
+      [text('push', 'deploy'), 'deploy', {}, [usedLine(RUN, 'deploy'), 'push']],
+      [text('file', 'file'), 'file', {}, [usedLine(RUN, 'file'), 'file']],
+      [text('Me/There', 'triage', 'me/there'), 'create', { target: 'me/there' }, [usedLine(RUN, 'Me/There'), 'triage', 'me/there']],
+      [text('go me/app#3', 'go me/app#4', 'pass me/app#3'), 'go', { target: 'me/app#3' }, [usedLine(RUN, 'go me/app#3'), 'go me/app#4', 'pass me/app#3']],
+      [text('pass me/app#3', 'go me/app#3'), 'pass', { target: 'me/app#3' }, [usedLine(RUN, 'pass me/app#3'), 'go me/app#3']],
     ];
-    for (const [held, run, wanted] of table) assert.strictEqual(Boolean(deployCovers(held, run, '/a')), wanted, `run ${run} at /a over ${JSON.stringify(held)}`);
+    for (const [held, act, over, wanted] of table) assert.deepStrictEqual(sorted(takenBy(held, act, over)), wanted.toSorted(), `a ${act} over ${JSON.stringify(held)}`);
   });
 
-  test('case 20: deployStart turns the held deploy into the run\'s used record, beside the other lines, under a ship too; a run holding a record, or nothing that covers it, leaves the pass as it is', () => {
-    const { deployStart } = mods('owner-pass');
-    assert.deepStrictEqual(sorted(deployStart(text('push', 'deploy'), RUN, '/a', { dry: false })), ['push', `used deploy ${RUN}`].sort(), 'the first event of the run');
-    assert.deepStrictEqual(sorted(deployStart(text('ship', 'deploy'), RUN, '/a', { dry: false })), ['ship', `used deploy ${RUN}`].sort(), 'under a ship, the held deploy used along');
-    for (const held of [`used deploy ${RUN}`, text(`kept deploy ${RUN}`, 'deploy'), text(`kept deploy ${RUN}`, 'ship'), 'push', 'agent:ok /a', text('ship', 'shipped /a'), '']) {
-      assert.strictEqual(deployStart(held, RUN, '/a', { dry: false }), held, `a later event over ${JSON.stringify(held)}`);
+  test('an ask, or a grant on another target, opens no act that names one', () => {
+    for (const [held, act, target] of [
+      ['ask new 3.1 create me/there 1 File it on me/there?', 'create', 'me/there'], ['me/web', 'create', 'me/there'], ['go me/app#4', 'go', 'me/app#3'],
+    ]) assert.strictEqual(openingOf(held, act, { target }), null, `a ${act} on ${target} over ${held}`);
+  });
+
+  test('a run\'s record opens everything the run starts, a run inside it too, and nothing of another run, whatever is held beside it', () => {
+    for (const record of [usedLine(RUN, 'push', `d1~${MAIN}`), usedLine(RUN, 'commit', 'd1~c0ffee1'), usedLine(RUN, 'deploy'), keptLine(RUN, 'deploy'), keptLine(RUN, 'ship')]) {
+      for (const act of ['commit', 'push']) {
+        assert.deepStrictEqual(openingOf(text(record, act), act, { runs: [RUN, OTHER] }), BY_RUN, `a ${act} inside ${record}`);
+        assert.strictEqual(openingOf(record, act, { runs: [OTHER] }), null, `a ${act} outside ${record}`);
+      }
     }
   });
 
-  test('the owner\'s ship covers the deploy run and takes nothing from it: deployStart marks the run kept beside ship, its open deploy asks gone, so a failure gives nothing back and ship still covers the rerun', () => {
-    const { deployCovers, deployKept, deployStart } = mods('owner-pass');
-    const ask = 'ask new 7.1 deploy - 1 Deploy to production?';
-    const taken = deployStart(text('ship', ask), RUN, '/a', { dry: false });
-    assert.deepStrictEqual(sorted(taken), ['ship', `kept deploy ${RUN}`].sort(), 'the run marked kept, ship held, the ask gone');
-    assert.strictEqual(Boolean(deployCovers(taken, RUN, '/a')), true, 'the run\'s later event');
-    assert.deepStrictEqual(sorted(deployKept(taken, RUN)), ['ship', `kept deploy ${RUN}`].sort(), 'a failed event gives no deploy back');
-    assert.strictEqual(Boolean(deployCovers(deployKept(taken, RUN), OTHER, '/a')), true, 'the rerun, a new run, under the same ship');
+  test('a deploy inside a run opens on the record of a deploy or a ship alone: a commit, a push, a ship with no deploy and an agent:ok keep it out', () => {
+    for (const record of [usedLine(RUN, 'deploy'), keptLine(RUN, 'deploy'), keptLine(RUN, 'ship')]) assert.deepStrictEqual(openingOf(record, 'deploy', { runs: [RUN] }), BY_RUN, record);
+    for (const record of [usedLine(RUN, 'commit', 'd1~c0ffee1'), usedLine(RUN, 'push', `d1~${MAIN}`), keptLine(RUN, 'ship:no-deploy'), keptLine(RUN, 'agent:ok /a')]) {
+      assert.strictEqual(openingOf(record, 'deploy', { runs: [RUN] }), null, record);
+    }
+    assert.strictEqual(wordOf(text('push', 'deploy'), 'deploy'), 'deploy', 'a deploy he ordered beside the push');
   });
 
-  test('case 19: npm\'s own dry run takes nothing: deployStart adds the run\'s kept record beside the held deploy, or the ship that covers it', () => {
-    assert.deepStrictEqual(sorted(mods('owner-pass').deployStart('deploy', RUN, '/a', { dry: true })), ['deploy', `kept deploy ${RUN}`]);
-    assert.deepStrictEqual(sorted(mods('owner-pass').deployStart('ship', RUN, '/a', { dry: true })), [`kept deploy ${RUN}`, 'ship']);
+  test('the same push again, nothing it would move moved, is a retry, its word held or not; one of another repo, one with a ref more, and one with no log to tell by are none', () => {
+    const held = text(usedLine('11-a', 'push', `d1~${MAIN}`), usedLine('12-b', 'push', `d2~${DEV}`));
+    const tryAt = (at, pass = held) => openingOf(pass, 'push', { at });
+    assert.deepStrictEqual(tryAt(`d1~${MAIN}`), RETRY, 'its own push again');
+    assert.deepStrictEqual(tryAt(`d1~${MAIN}`, text(held, 'push')), RETRY, 'with a push held beside it');
+    assert.deepStrictEqual(tryAt(`d2~${DEV}`), RETRY, 'the other repo\'s own push again');
+    assert.strictEqual(tryAt(`d1~${DEV}`), null, 'the push the other repo made');
+    assert.strictEqual(tryAt(`d1~${MAIN}~refs/heads/live:0000000`), null, 'a ref more');
+    assert.strictEqual(openingOf(usedLine('11-a', 'commit', 'd1'), 'commit', { at: 'd1' }), null, 'a commit where HEAD keeps no log');
+    assert.strictEqual(openingOf(held, 'commit', { at: `d1~${MAIN}` }), null, 'another act');
   });
 
-  test('case 16: deployKept gives the run\'s grant back, deploy held once at most, and keeps the run as kept', () => {
-    const { deployKept } = mods('owner-pass');
-    assert.deepStrictEqual(sorted(deployKept(text('push', `used deploy ${RUN}`), RUN)), ['deploy', `kept deploy ${RUN}`, 'push'], 'the run that took the grant');
-    assert.deepStrictEqual(sorted(deployKept(text(`used deploy ${RUN}`, 'deploy'), RUN)), ['deploy', `kept deploy ${RUN}`], 'a deploy held again since');
-    assert.deepStrictEqual(sorted(deployKept(text(`used deploy ${OTHER}`, `used deploy ${RUN}`), RUN)), ['deploy', `kept deploy ${RUN}`, `used deploy ${OTHER}`], 'another run\'s record left as it is');
+  test('a retry is a run of its own: what it starts goes on its record, and a grant held beside it stays held', () => {
+    const at = `d1~${MAIN}`;
+    const again = takenBy(text(usedLine('11-a', 'push', at), 'push'), 'push', { at });
+    assert.deepStrictEqual(openingOf(again, 'push', { runs: [RUN] }), BY_RUN, 'a push inside the retry');
+    assert.deepStrictEqual(grantLines(again), ['push'], 'the held push');
+  });
+
+  test('once a repo\'s next commit is taken, the one before it there is no retry any more, while another repo\'s last one still is', () => {
+    const held = text(usedLine('11-a', 'commit', 'd1~c0ffee0'), usedLine('12-b', 'commit', 'd2~c0ffee1'), 'commit');
+    const next = takenBy(held, 'commit', { at: 'd1~c0ffee2' });
+    const opens = ['d1~c0ffee0', 'd1~c0ffee2', 'd2~c0ffee1'].map((at) => openingOf(next, 'commit', { at }));
+    assert.deepStrictEqual(opens, [null, RETRY, RETRY]);
+  });
+
+  test('two pushes at once in one repo: each run took its own, and what either still starts goes through', () => {
+    const first = takenBy(text('push', 'push'), 'push', { at: `d1~${MAIN}` });
+    const both = takenBy(first, 'push', { run: OTHER, at: `d1~${DEV}` });
+    assert.deepStrictEqual(grantLines(both), [], 'both used');
+    for (const run of [RUN, OTHER]) assert.deepStrictEqual(openingOf(both, 'push', { runs: [run] }), BY_RUN, `a push inside ${run}`);
+  });
+
+  test('a wider word alone stays held, the ask for the act gone; its run is marked kept, so a failure gives nothing back and the word covers the rerun', () => {
+    const taken = takenBy(text('ship', 'ask new 7.1 deploy - 1 Deploy to production?'), 'deploy');
+    assert.deepStrictEqual([grantLines(taken), recordsIn(taken).map(({ kind, run }) => [kind, run])], [['ship'], [['kept', RUN]]]);
+    assert.deepStrictEqual(openingOf(taken, 'deploy', { runs: [RUN] }), BY_RUN, 'the run\'s later event');
+    assert.deepStrictEqual(grantLines(failedRun(taken)), ['ship'], 'a failed event gives no deploy back');
+    assert.strictEqual(wordOf(failedRun(taken), 'deploy'), 'ship', 'the rerun, a new run, under the same ship');
+  });
+
+  test('under a wider word a held line of the act\'s own is what its run takes: one that failed goes again once the ship in that repo ended, with no new word', () => {
+    const { endShip } = mods('owner-pass');
+    for (const [act, at] of [['deploy', null], ['commit', 'd1~c0ffee1'], ['push', `d1~${MAIN}`]]) {
+      const taken = takenBy(text('ship', act), act, { at });
+      assert.deepStrictEqual(grantLines(taken), ['ship'], `${act}: its own line used, ship still held`);
+      assert.strictEqual(openingOf(endShip(taken, '/a'), act), null, `a second ${act} there, its ship ended`);
+      assert.deepStrictEqual(openingOf(endShip(failedRun(taken), '/a'), act), { by: 'word', word: act }, `the ${act} again after a failure`);
+      if (at !== null) assert.deepStrictEqual(openingOf(endShip(taken, '/a'), act, { at }), RETRY, `the same ${act} again, not landed`);
+    }
+  });
+
+  test('case 19: npm\'s own dry run takes nothing: its events go on, and the deploy, or the ship that covers it, stays held', () => {
+    for (const word of ['deploy', 'ship']) {
+      const dry = takenBy(word, 'deploy', { dry: true });
+      assert.deepStrictEqual([grantLines(dry), openingOf(dry, 'deploy', { runs: [RUN] })], [[word], BY_RUN], word);
+      assert.deepStrictEqual(grantLines(failedRun(dry)), [word], `${word}: an event that then fails gives no second one`);
+    }
+  });
+
+  test('case 16: a run that failed holds its word again, a deploy once at most and a filing beside any other, and takes nothing more; another run\'s record stays', () => {
+    assert.deepStrictEqual(sorted(failedRun(text('push', usedLine(RUN, 'deploy')))), ['deploy', keptLine(RUN, 'deploy'), 'push'], 'the run that took the deploy');
+    assert.deepStrictEqual(grantLines(failedRun(text(usedLine(RUN, 'deploy'), 'deploy'))), ['deploy'], 'a deploy held again since');
+    assert.deepStrictEqual(grantLines(failedRun(text(usedLine(RUN, 'file'), 'file'))), ['file', 'file'], 'a filing ordered since');
+    const both = failedRun(text(usedLine(OTHER, 'deploy'), usedLine(RUN, 'file')));
+    assert.deepStrictEqual([grantLines(both), sorted(both).includes(usedLine(OTHER, 'deploy'))], [['file'], true], 'beside another run');
   });
 });
 
@@ -578,7 +596,7 @@ describe('owner-pass: what opens a refused act', () => {
     const { opensLine } = mods('owner-pass');
     assert.strictEqual(
       opensLine('create', { repo: 'me/there' }),
-      'The name "me/there" in the owner\'s own message opens it, and the name alone on its line always does. So does his yes, in any words, to a question of yours that asks for it ("File it on me/there?"), which the kit records from your reply.',
+      'The name "me/there" in the owner\'s own message opens it, and the name alone on its line always does (for a repo not on this machine\'s list, once you have asked him for it). So does his yes, in any words, to a question of yours that asks for it ("File it on me/there?"), which the kit records from your reply.',
       'another repo',
     );
     assert.strictEqual(
@@ -647,36 +665,10 @@ describe('owner-pass: commandActs and orderCovers, the acts a command makes and 
   });
 
   test('case 49: a record, an ask, an empty pass or none covers nothing; ship still covers after a repo\'s ship ended, the guard at the act judging the repo', () => {
-    for (const held of ['used push /a refs/heads/main~abc123', `used deploy ${RUN}`, `kept deploy ${RUN}`, 'ask new 5.1 push - 1 Push it?', '', null]) {
+    for (const held of [usedLine('11-a', 'push', 'd1~d16e57~refs/heads/main:abc123'), usedLine(RUN, 'deploy'), keptLine(RUN, 'ship'), 'ask new 5.1 push - 1 Push it?', '', null]) {
       assert.strictEqual(covers(held, 'git', 'push'), false, String(held));
     }
     assert.strictEqual(covers(text('ship', 'shipped /a'), 'git', 'push'), true, 'ship with a shipped line');
-  });
-});
-
-describe('owner-pass: the findings pass\'s give-back', () => {
-  test('giveBack adds one line of the word, beside any held: a spend undone', () => {
-    const op = mods('owner-pass');
-    assert.strictEqual(op.giveBack(null, 'file'), 'file', 'given back over no file');
-    assert.strictEqual(op.giveBack('file', 'file'), text('file', 'file'), 'given back beside a held one');
-  });
-});
-
-describe('owner-pass: the pass stamp', () => {
-  test('nextStamp counts one owner message on from the held stamp; none, or one that is no count, starts at 1', () => {
-    const { nextStamp } = mods('owner-pass');
-    assert.deepStrictEqual([null, '1', '41\n', 'junk'].map(nextStamp), ['1', '2', '42', '1'], 'each held stamp beside the next');
-  });
-});
-
-describe('owner-pass: the repos pass\'s spend', () => {
-  test('spendRepo drops one line of the slug, any letter case, never an ask or a word; a pass holding none is unchanged', () => {
-    const { spendRepo } = mods('owner-pass');
-    assert.strictEqual(spendRepo(text('Me/There', 'triage', 'me/there'), 'me/there'), text('triage', 'me/there'), 'one of two lines used');
-    const asked = text('ask new 3.1 create me/there 1 File it on me/there?', 'triage');
-    assert.strictEqual(spendRepo(asked, 'me/there'), asked, 'an ask is no grant to use');
-    assert.strictEqual(spendRepo('me/there', 'me/there'), '', 'the last line used');
-    assert.strictEqual(spendRepo(null, 'me/there'), '', 'no pass');
   });
 });
 
@@ -735,7 +727,7 @@ describe('owner-pass: promptEdits, an owner prompt\'s edits', () => {
     const held = {
       'claude-findings-pass': 'file', 'claude-ship-pass': 'commit', 'claude-repos-pass': 'o/n', 'claude-marks-pass': 'go b1',
     };
-    const answers = Object.fromEntries(edits.slice(1).map(({ path: at, edit }) => {
+    const answers = Object.fromEntries(edits.map(({ path: at, edit }) => {
       const kind = at.split('/').at(-2);
       return [kind, edit(held[kind])];
     }));
@@ -744,12 +736,16 @@ describe('owner-pass: promptEdits, an owner prompt\'s edits', () => {
     }, 'each pass\'s answer');
   });
 
-  test('case 23: the ship pass\'s edit keeps the record of a run `alive` says still goes, and drops every other; with no `alive` every run reads as gone', () => {
-    const records = 'used deploy 11-a\nkept deploy 12-b\nused deploy 13-c\nused commit /w/repo c0ffee1\npush';
-    const shipEdit = (alive) => mods('owner-pass').promptEdits('sess-1', PASS_HOME, said(), alive)
-      .find(({ path: at }) => at.split('/').at(-2) === 'claude-ship-pass').edit;
-    assert.strictEqual(shipEdit((run) => run === '11-a' || run === '12-b')(records), 'used deploy 11-a\nkept deploy 12-b\npush', 'two runs still going');
-    assert.strictEqual(shipEdit(undefined)(records), 'push', 'no alive handed');
+  test('case 23: each pass\'s edit keeps the record of a run `alive` says still goes, and drops every other; with no `alive` every run reads as gone', () => {
+    const editOf = (pass, alive) => mods('owner-pass').promptEdits('sess-1', PASS_HOME, said(), alive)
+      .find(({ path: at }) => at.split('/').at(-2) === `claude-${pass}-pass`).edit;
+    const goes = (run) => run === '11-a' || run === '12-b';
+    for (const [pass, grant, line] of [['ship', 'push', 'deploy'], ['ship', 'push', 'commit'], ['findings', 'file', 'file'], ['repos', 'me/web', 'me/there'], ['marks', 'go b1', 'go b2']]) {
+      const going = [usedLine('11-a', line), keptLine('12-b', line)];
+      const records = text(...going, usedLine('13-c', line), grant);
+      assert.strictEqual(editOf(pass, goes)(records), text(...going, grant), `${pass}, ${line}: two runs still going`);
+      assert.strictEqual(editOf(pass, undefined)(records), grant, `${pass}, ${line}: no alive handed`);
+    }
   });
 
   test('a go and a pass outlive his next message; each other mark ends at it, whatever it says', () => {
@@ -762,7 +758,7 @@ describe('owner-pass: promptEdits, an owner prompt\'s edits', () => {
   // A grant note's read: one commit granted, its outcome grant.
   const grantEdits = () => mods('owner-pass').promptEdits('sess-1', PASS_HOME, { ...said({ commit: 1 }), outcome: 'grant' });
 
-  test('a grant note\'s read gives the ship pass\'s edit alone: no stamp, no findings or repos pass', () => {
+  test('a grant note\'s read gives the ship pass\'s edit alone: no findings or repos pass', () => {
     assert.deepStrictEqual(grantEdits().map(({ path: at }) => at.split('/').at(-2)), ['claude-ship-pass']);
   });
 
@@ -773,23 +769,106 @@ describe('owner-pass: promptEdits, an owner prompt\'s edits', () => {
   });
 });
 
-describe('owner-pass: giveBackPass, a failed call\'s grants held again', () => {
-  const giveBackOf = (pass, facts, lines) => mods('owner-pass').giveBackPass(pass, facts, lines);
+describe('owner-pass: takeFor, every grant one call needs or none', () => {
+  // What one call takes for each act, as its guard hands it: the guard its refusal names, the call, the pass and the line.
+  const TAKES = {
+    file: { guard: 'findings-guard', call: 'gh issue create', pass: 'findings', line: 'file' },
+    create: { guard: 'reach-guard', call: 'gh issue create on o/n', pass: 'repos', line: 'o/n', target: 'o/n' },
+    commit: { guard: 'ship-guard', call: 'commit', pass: 'ship', line: 'commit', at: 'd1~c0ffee1' },
+    push: { guard: 'ship-guard', call: 'push', pass: 'ship', line: 'push', at: 'd1~d16e57~refs/heads/main:a11ce00' },
+  };
+  const takeOf = (act, over = {}) => {
+    const { call, target, at = null } = TAKES[act];
+    return {
+      act, call, target, at, root: '/a', run: RUN, runs: [RUN], ...over,
+    };
+  };
 
-  test('every pass takes its lines back after what it holds, one its spend emptied made again', async () => {
-    for (const [pass, line] of [['findings', 'file'], ['repos', 'o/n'], ['marks', 'pass me/app#33']]) {
-      const emptied = chainFacts(pass, null);
-      assert.strictEqual(await giveBackOf(pass, emptied.facts, [line]), null, `${pass}: nothing lost`);
-      assert.strictEqual(fs.readFileSync(emptied.file, 'utf8'), line, `${pass}: held again`);
+  /**
+   * The answer to the takes over the real chain, the passes of `acts` holding `held` (each its own line unless given) and,
+   * for the act `lost`, its pass's locked edit made as `edited`; and what each pass still grants after it. `home` is the
+   * machine's home repo.
+   */
+  const taking = async (acts, { held = {}, lost = null, edited = null, over = {}, home = null } = {}) => {
+    const { facts, root, file } = chainFacts('ship', null);
+    const fileOf = (act) => file.replace('claude-ship-pass', `claude-${TAKES[act].pass}-pass`);
+    for (const act of acts) {
+      fs.mkdirSync(path.dirname(fileOf(act)), { recursive: true });
+      fs.writeFileSync(fileOf(act), held[act] ?? TAKES[act].line);
     }
-    const held = chainFacts('repos', 'me/web');
-    await giveBackOf('repos', held.facts, ['o/n', 'o/n']);
-    assert.strictEqual(fs.readFileSync(held.file, 'utf8'), 'me/web\no/n\no/n', 'two lines beside a held one');
+    if (home !== null) fs.writeFileSync(path.join(root, '.workkit', 'settings.json'), JSON.stringify({ site: { repo: home } }));
+    const editMarker = (at, edit) => (lost !== null && at === fileOf(lost) ? edited : facts.editMarker)(at, edit);
+    const answer = await mods('owner-pass').takeFor({ ...facts, editMarker }, acts.map((act) => takeOf(act, over)));
+    return { answer, grants: acts.map((act) => grantLines(fs.readFileSync(fileOf(act), 'utf8'))) };
+  };
+  // The locked edit as a call finds it whose grant another call used since the read.
+  const usedFirst = async (at, edit) => (await edit('')) !== '';
+
+  test('a call takes the grant of each act it needs, and says it took', async () => {
+    const { answer, grants } = await taking(['file', 'create'], { held: { file: 'file\nfile' } });
+    assert.deepStrictEqual([answer, grants], [{ took: true }, [['file'], []]]);
   });
 
-  test('a pass that cannot be written answers the line naming what is lost and the pass\'s path', async () => {
-    const { facts } = passFacts({ text: '', writeFails: true });
-    const lost = await giveBackOf('repos', facts, ['o/n']);
-    for (const part of ['lost', 'o/n', `${PASS_HOME}/markers/claude-repos-pass/sess_1`]) assert.ok(String(lost).includes(part), `the line holds ${part}, got: ${lost}`);
+  test('case 67: a grant another call used first is one refusal, in one wording for every guard, then what opens the act', async () => {
+    for (const [act, { guard, call, line, target }] of Object.entries(TAKES)) {
+      const { answer } = await taking([act], { lost: act, edited: usedFirst });
+      assert.strictEqual(answer?.deny, `${USED_FIRST(guard, call, line)}\n${OPENS(act, { repo: target })}`, act);
+    }
+    const { answer } = await taking(['create'], { lost: 'create', edited: usedFirst, home: 'o/n' });
+    assert.strictEqual(answer?.deny?.split('\n').at(-1), OPENS('create', { repo: 'o/n', home: true }), 'on the home repo his yes alone opens it');
+  });
+
+  test('a grant that cannot be written down is the one refusal of it, naming the call', async () => {
+    for (const [act, { guard, call }] of Object.entries(TAKES)) {
+      const { answer, grants } = await taking([act], { lost: act, edited: cannotWrite });
+      assert.ok(isUnrecorded(answer?.deny, guard, call), `${act}: got ${answer?.deny}`);
+      assert.deepStrictEqual(grants, [[TAKES[act].line]], `${act}: still held`);
+    }
+  });
+
+  test('case 67: a call that needs two grants and cannot take one of them, gone or not written down, whichever it is, holds the other again', async () => {
+    for (const lost of ['file', 'create']) {
+      for (const edited of [usedFirst, cannotWrite]) {
+        const { answer, grants } = await taking(['file', 'create'], { lost, edited });
+        assert.ok(answer?.deny?.startsWith(`${TAKES[lost].guard}: BLOCKED`), `${lost}: refused, got: ${JSON.stringify(answer)}`);
+        assert.deepStrictEqual(grants, [['file'], ['o/n']], `${lost}, ${edited.name}: both held`);
+      }
+    }
+  });
+
+  test('a call a wider word covers goes on where its own grant is gone, and where the pass cannot be written, one line then saying the grant is still held', async () => {
+    const wider = [
+      ['commit', { held: { commit: 'ship\ncommit' } }, async (at, edit) => (await edit('ship')) !== 'ship'],
+      ['create', { over: { isOpen: true } }, usedFirst],
+    ];
+    for (const [act, given, gone] of wider) {
+      const { guard, call } = TAKES[act];
+      assert.strictEqual((await taking([act], { ...given, lost: act, edited: gone })).answer?.deny, undefined, `${act}: its own grant gone`);
+      const { answer } = await taking([act], { ...given, lost: act, edited: cannotWrite });
+      const [head, tail] = [`${guard}: a word of his covers this ${call}, but `, ', so the grant it would use up is still held.'];
+      assert.deepStrictEqual(Object.keys(answer ?? {}), ['context'], `${act}: a notice, never a refusal, got: ${JSON.stringify(answer)}`);
+      assert.ok(answer.context.startsWith(head) && answer.context.endsWith(tail) && NOT_WRITTEN.test(answer.context), `${act}: got ${answer.context}`);
+    }
+  });
+});
+
+describe('owner-pass: endRun, a failed run\'s grants held again', () => {
+  /** What endRun says it could not give back, '' for nothing. */
+  const endOf = async (facts, run = RUN) => [(await mods('owner-pass').endRun(facts, run)) ?? []].flat().join('\n');
+
+  test('each pass holds again what the run took from it, two repos of one call both, and what another run took stays taken', async () => {
+    const TOOK = [['ship', ['deploy']], ['findings', ['file']], ['repos', ['o/n', 'me/web']], ['marks', ['pass me/app#33']]];
+    for (const [pass, lines] of TOOK) {
+      const { facts, file } = chainFacts(pass, text(...lines.map((line) => usedLine(RUN, line)), usedLine(OTHER, lines[0])));
+      assert.strictEqual(await endOf(facts), '', `${pass}: nothing lost`);
+      assert.deepStrictEqual(grantLines(fs.readFileSync(file, 'utf8')).sort(), lines.toSorted(), `${pass}: held again`);
+    }
+  });
+
+  test('a pass that cannot be written is one line naming the grant that is lost, and why', async () => {
+    const { facts, file } = chainFacts('repos', usedLine(RUN, 'o/n'));
+    const lost = await endOf({ ...facts, editMarker: (at, ...rest) => (at === file ? cannotWrite : facts.editMarker)(at, ...rest) });
+    assert.match(lost, /^\S+: the grant this call used \(o\/n\) is lost, since .+\.$/, 'the one line');
+    assert.match(lost, NOT_WRITTEN, `why, got: ${lost}`);
   });
 });

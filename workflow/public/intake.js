@@ -9,6 +9,7 @@ const {
   STATUS, PublicError, runGh, ghJson, ghView, ghWrite, outLine, warnLine, pairing, publicLink, linkLine, statusLabels, main,
 } = require('./lib');
 const { workRefusal } = require('../lib/work-gate');
+const { captured } = require('../../tower/app/targets/web/src/assets/js/libs/tower/github/issue-format.js');
 
 const INBOX = `${STATUS}inbox`;
 // Every capture's labels: triage retypes it.
@@ -19,28 +20,17 @@ const ISSUE_URL = /https:\/\/\S+\/issues\/[0-9]+/;
 const INTAKE_COMMENT = "Thanks for the report. We're tracking this internally. This issue stays open and its label shows where the work is.";
 
 /**
- * The private issue's body: the link line, then the report quoted whole.
+ * The private issue in the issue format (captured), the link line above it and
+ * the report quoted whole in it.
  * @param {{url: string, title: string, body: string, author: {login: string}}} issue the public issue
  * @param {string} repo the public slug
- * @returns {string}
+ * @returns {{title: string, body: string}}
  */
-const intakeBody = (issue, repo) => {
+const intakeIssue = (issue, repo) => {
   const quoted = [`**${issue.title}**`, '', ...String(issue.body || '').replace(/\r\n/g, '\n').split('\n')]
     .map((line) => (line ? `> ${line}` : '>')).join('\n');
-  return [
-    linkLine(issue.url),
-    '',
-    '## Description',
-    '',
-    `Reported by @${issue.author?.login || 'unknown'} on ${repo}#${issue.number}:`,
-    '',
-    quoted,
-    '',
-    '## Spec',
-    '',
-    'None yet.',
-    '',
-  ].join('\n');
+  const { title, body } = captured(issue.title, `Reported by @${issue.author?.login || 'unknown'} on ${repo}#${issue.number}:\n\n${quoted}`);
+  return { title, body: `${linkLine(issue.url)}\n\n${body}` };
 };
 
 // An issue the intake takes: open and no status label.
@@ -89,7 +79,8 @@ const intake = async ({
       let privateUrl = linked.get(issue.url);
       const resumed = Boolean(privateUrl);
       if (!resumed) {
-        const made = ghWrite(gh, ['issue', 'create', '--title', issue.title, '--body', intakeBody(issue, repo), '--label', CAPTURED], root);
+        const { title, body } = intakeIssue(issue, repo);
+        const made = ghWrite(gh, ['issue', 'create', '--title', title, '--body', body, '--label', CAPTURED], root);
         privateUrl = (made.match(ISSUE_URL) || [])[0];
         if (!privateUrl) throw new PublicError(`gh issue create printed no issue URL for ${repo}#${issue.number}`);
       }
@@ -108,6 +99,6 @@ const intake = async ({
   return failed > 0 ? 1 : 0;
 };
 
-module.exports = { intake, intakeBody, INTAKE_COMMENT };
+module.exports = { intake, INTAKE_COMMENT };
 
 if (require.main === module) main(() => intake());

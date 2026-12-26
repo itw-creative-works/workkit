@@ -41,8 +41,12 @@ const answerStandards = (config, argv) => {
     says(Object.hasOwn(config.labeled, want) ? JSON.stringify(config.labeled[want]) : '[]\n');
     return 0;
   }
-  // createFails, editFails, issueEditFails and commentFails are gh's stderr for a refused write.
-  if (command === 'issue edit') return config.issueEditFails ? fails(config.issueEditFails) : 0;
+  // createFails, editFails, issueEditFails and commentFails are gh's stderr for a refused write,
+  // issueEditFails for every issue, or by issue number for those it names.
+  if (command === 'issue edit') {
+    const refused = typeof config.issueEditFails === 'object' ? config.issueEditFails[argv[2]] : config.issueEditFails;
+    return refused ? fails(refused) : 0;
+  }
   if (command === 'issue comment') return config.commentFails ? fails(config.commentFails) : 0;
   if (command === 'label create') return config.createFails ? fails(config.createFails) : 0;
   if (command === 'label edit') return config.editFails ? fails(config.editFails) : 0;

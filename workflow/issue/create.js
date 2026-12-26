@@ -17,7 +17,8 @@ const main = issueVerb({
   plan: ({ slug, words, given }) => (words.length !== 0 || given['--title'] === undefined ? null : {
     reads: 'the body',
     piped: true,
-    gate: workRefusal,
+    // Its second parameter is the verb it names, never the body.
+    gate: (root) => workRefusal(root),
     args: () => [
       'issue', 'create', '--repo', slug, '--title', given['--title'],
       ...(given['--label'] === undefined ? [] : ['--label', given['--label']]),

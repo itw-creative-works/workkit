@@ -6,36 +6,41 @@
  */
 
 import {
-  ACTS, HERE, NONE, ON_REPO, askOf, asksIn, letterOf, numberOf, questionOf, reposIn, unreadQuestions,
+  ACTS, PASSES, actOf, lineOf, ordersShip, wordOf,
+} from './acts.js';
+import {
+  HERE, NONE, askOf, asksIn, isSlug, letterOf, numberOf, questionOf, reposIn, unreadQuestions,
 } from './asks.js';
 import { lostLine } from './ask-reader.js';
 import { batchRoot, planOrNull } from './batch-hook.js';
 import { listRead, listedAt } from './batch.js';
 import { engineDirOf, userDirOf } from './log.js';
 import { batchListPath, passPath } from './markers.js';
-import { configSlug, ghRepoIsHere, repoNames, repoSlug } from './optin.js';
-import { ownedBy, withoutOwn } from './own-repos.js';
-import { heldGrant, isRenumbered, linesOf, openLines } from './owner-pass.js';
+import {
+  configSlug, ghRepoIsHere, homeRepoOf, repoNames, repoSlug, reposNamed,
+} from './optin.js';
+import { ownRepos, ownedBy, withoutOwn } from './own-repos.js';
+import {
+  SHIPPED, isRenumbered, linesOf, openLines,
+} from './owner-pass.js';
 import { TRY_LIMIT_MS, askWords } from './owner-reader.js';
-import { SHIP_NO_DEPLOY } from './stages.js';
 import { andList, lastErrLine, lowered } from './text.js';
 import { grantRead } from './triggers.js';
 import { workFolderAt } from './work-hook.js';
 
 const HOOK = 'safety:owner-pass';
 
-// The acts one repo is named for, a ship that leaves its deploy out among them.
-const REPO_ACTS = [...ON_REPO, SHIP_NO_DEPLOY];
-
-// The passes in the order ACTS names them, the order the open lines are told in.
-const ASK_PASSES = [...new Set(Object.values(ACTS).map(({ pass }) => pass))];
-
-// The text of each of a session's passes, null for none, in the acts' order.
-const passTexts = (read, session, home) => Promise.all(ASK_PASSES.map((pass) => read(passPath(pass, session, home))));
+// The text of each of a session's passes, null for none, in the acts' order (PASSES), the order the open lines are told in.
+const passTexts = (read, session, home) => Promise.all(Object.keys(PASSES).map((pass) => read(passPath(pass, session, home))));
 
 // The open lines of the passes' texts (passTexts), each line only in the pass its act sits in: the repos pass's `ship` is
 // a step word, no ship.
-const openOf = (texts) => texts.flatMap((text, i) => openLines(text).filter(({ act }) => ACTS[act].pass === ASK_PASSES[i]));
+const openOf = (texts) => texts.flatMap((text, i) => openLines(text).filter(({ act }) => ACTS[act].pass === Object.keys(PASSES)[i]));
+
+// The line of the passes a yes to an ask wrote, a ship's with its deploy or without; undefined where nothing holds it any
+// more, a ship once it ended in a repo.
+const grantLine = (lines, { act, target }) => (ACTS[act].lasts === 'ship' && lines.some((line) => line.startsWith(SHIPPED)) ? undefined
+  : lines.find((line) => wordOf(actOf(line)) === wordOf(act) && ghRepoIsHere(line, lineOf(actOf(line), target))));
 
 // The asks he said yes to since the last reply that recorded asks or gave their number to another item, each while nothing
 // used its grant. A grant's line holds no number, so a later no takes the grant back by these.
@@ -53,7 +58,7 @@ export async function openAsks(read, session, home) {
   const texts = await passTexts(read, session, home);
   const lines = texts.flatMap(linesOf);
   const given = lastYeses.map((ask) => ({
-    ...ask, line: heldGrant(lines, ask), when: NONE, isGrant: true,
+    ...ask, line: grantLine(lines, ask), when: NONE, isGrant: true,
   })).filter(({ line }) => line !== undefined);
   // A yes stands for as many lines as its ask was worth, so one more grant of the same text is open beside it.
   const rest = given.flatMap(({ line, count }) => Array(count).fill(line)).reduce((left, line) => {
@@ -75,16 +80,24 @@ const originSlug = (io, dir) => configSlug(dir, io.read, (at) => repoSlug(at, io
 // The session's facts as own-repos.js takes them.
 const factsOf = (io, env, e) => ({ ...io, cwd: e.cwd, env: { ...env, CLAUDE_CODE_SESSION_ID: e.session_id } });
 
-// The slugs a repo's name means, each once, through its checkouts' origins: a bare name its entries', an `owner/name`
-// the entry of that name whose slug it is; none for a name no entry has.
-async function slugsNamed(io, names, given) {
-  const [owner, name] = given.includes('/') ? given.split('/') : [null, given];
-  const slugs = [];
-  for (const entry of names.filter((each) => each.name === lowered(name))) {
-    const slug = await originSlug(io, entry.dir);
-    if (slug && (owner === null || ghRepoIsHere(given, slug)) && !slugs.includes(slug)) slugs.push(slug);
-  }
-  return slugs;
+// The slugs a repo's name means, each once: one whole `owner/name` itself, else those of the repos it fits (reposNamed),
+// each its own `slug`, else its checkout's origin. A url, or a slug with words beside it, fits none.
+async function slugsOf(io, names, given, shape) {
+  if (isSlug(given)) return [given];
+  const slugs = await Promise.all(reposNamed(given, names, shape).map(({ dir, slug }) => slug ?? originSlug(io, dir)));
+  return slugs.filter((slug, i) => slug && slugs.findIndex((each) => ghRepoIsHere(slug, each)) === i);
+}
+
+/**
+ * Whether a word is a repo of the roster, by its whole name, an `owner/name` by that repo's own slug.
+ * @param {object} io the engine calls register.js hands over (`ioOf`)
+ * @param {Array<{name: string, dir: string}>} names repoNames' entries (optin.js)
+ * @param {string} given the word
+ * @returns {Promise<boolean>}
+ */
+export async function isRostered(io, names, given) {
+  const slugs = await slugsOf(io, names, given.split('/').pop(), { isWhole: true });
+  return given.includes('/') ? slugs.some((slug) => ghRepoIsHere(given, slug)) : slugs.length > 0;
 }
 
 // --- the stop ---
@@ -124,7 +137,7 @@ const resolved = (resolve, asks) => Promise.all(asks.map(async ({ known, ...ask 
 // Friday?", "Ship Monday?") was not read for what it says, so none of its asks stands: the question goes to the model
 // (unreadQuestions), which records it, a condition or a time taking nothing away.
 function meant(asks) {
-  const noRepo = asks.filter(({ act, target }) => target === undefined && ['create', ...REPO_ACTS].includes(act));
+  const noRepo = asks.filter(({ act, target }) => target === undefined && ['repo', 'another'].includes(ACTS[act].target?.is));
   return asks.filter((ask) => ask.target !== undefined && !noRepo.some((lost) => isSameText(lost, ask)));
 }
 
@@ -170,10 +183,9 @@ function resolverOf(io, env, e) {
   const names = lazy(() => repoNames(env, io.read));
   const here = lazy(() => hereOf(io, e.cwd));
   const isOwned = lazy(() => ownedBy(factsOf(io, env, e), (root) => originSlug(io, root)));
-  // The one repo a name means: an `owner/name` itself, a name two repos share none.
+  // The one repo a name means, a name two repos fit none.
   const repoOf = async (given) => {
-    if (given.includes('/')) return given;
-    const slugs = await slugsNamed(io, await names(), given);
+    const slugs = await slugsOf(io, await names(), given);
     return slugs.length === 1 ? slugs[0] : undefined;
   };
   const issueOf = async (link) => {
@@ -183,21 +195,21 @@ function resolverOf(io, env, e) {
     return slug && `${slug}#${number}`;
   };
   // The grant is the act's, whatever repo the question names, so the line holds none.
-  const known = async (target) => (target === NONE || (await slugsNamed(io, await names(), target)).length > 0 ? NONE : undefined);
+  const known = async (target) => (target === NONE || await isRostered(io, await names(), target) ? NONE : undefined);
+  // Each kind of target the kit resolves (`target.is` in ACTS); any other stands as written.
   const RESOLVE = {
-    ...Object.fromEntries(REPO_ACTS.map((act) => [act, known])),
-    create: async (target) => {
+    repo: known,
+    another: async (target) => {
       const slug = await repoOf(target);
       return slug && (await isOwned())(slug) ? null : slug;
     },
-    go: (target) => (target.includes('#') ? issueOf(target) : batchIdOf(io, env, e.session_id, Number(target))),
-    pass: issueOf,
-    reply: issueOf,
-    enable: (target) => (target === HERE ? here() : repoOf(target)),
+    work: (target) => (target.includes('#') ? issueOf(target) : batchIdOf(io, env, e.session_id, Number(target))),
+    issue: issueOf,
+    here: (target) => (target === HERE ? here() : repoOf(target)),
   };
   return async ({ act, target }, name) => {
-    if (name !== undefined && (await slugsNamed(io, await names(), name)).length === 0) return undefined;
-    return RESOLVE[act] ? RESOLVE[act](target) : target;
+    if (name !== undefined && !(await isRostered(io, await names(), name))) return undefined;
+    return (RESOLVE[ACTS[act].target?.is] ?? ((given) => given))(target);
   };
 }
 
@@ -251,7 +263,8 @@ const DEPLOY_ALONE = 'His word covers the deploy alone: run the repo\'s own depl
  * his next message, how to run a deploy nothing used yet, and the asks that still wait, each with its words, told as
  * unanswered where no model could read his message; null with nothing open and nothing answered.
  * @param {Array<object>} held the open lines after his message (openAsks)
- * @param {{approved: string[], refused: string[], outcome?: string}} said the message's read (wordsIn), whole lines
+ * @param {{approved: string[], refused: string[], unplaced: Array<{name: string, fits: string[]}>, outcome?: string}} said the
+ *   message's read (wordsIn), whole lines, and the repo names that opened nothing (saidFor)
  * @param {string|null} ship the ship pass's text after his message, null for no file
  * @returns {string|null}
  */
@@ -261,9 +274,9 @@ export function asksContext(held, said, ship) {
   // A yes to one choice is a no to its question's others, which tells the agent nothing more.
   const no = answered(said.refused).filter((ask) => !yes.some((each) => questionOf(each) === questionOf(ask)));
   const told = ({ act, target }) => ACTS[act].means(target);
-  const brief = yes.filter(({ act }) => ACTS[act].ends === 'message');
+  const brief = yes.filter(({ act }) => ACTS[act].lasts === 'message');
   // A ship is told once, at the message that gave it.
-  const earlier = held.filter((line) => line.isGrant && line.act !== 'ship' && !yes.some(({ act, target }) => act === line.act && ghRepoIsHere(target, line.target)));
+  const earlier = held.filter((line) => line.isGrant && !ordersShip(line.act) && !yes.some(({ act, target }) => act === line.act && ghRepoIsHere(target, line.target)));
   const waiting = held.filter(({ isGrant }) => !isGrant);
   const [still, again] = said.outcome === 'unanswered'
     ? ['No model could read his message, so it answered none of these, and none is approved', 'Tell him so, and put each to him again now.']
@@ -272,12 +285,19 @@ export function asksContext(held, said, ship) {
     yes.length > 0 && `His message said yes to: ${yes.map(askWords).join(' | ')}. Nothing used it yet, and it covers what those words ask and no more.`,
     brief.length > 0 && `It ends at his next message: ${brief.map(told).join(', ')}.`,
     no.length > 0 && `His message said no to: ${no.map(askWords).join(' | ')}.`,
+    ...new Set(said.unplaced.map(unplacedLine)),
     earlier.length > 0 && `He said yes earlier, and nothing used it yet: ${earlier.map(told).join(', ')}.`,
-    held.some(({ isGrant, act }) => isGrant && act === 'deploy') && (heldGrant(linesOf(ship), { act: 'ship' }) ? DEPLOY_WHOLE : DEPLOY_ALONE),
+    held.some(({ isGrant, act }) => isGrant && act === 'deploy') && (grantLine(linesOf(ship), { act: 'ship' }) ? DEPLOY_WHOLE : DEPLOY_ALONE),
     waiting.length > 0 && `${still}: ${waiting.map(askWords).join(' | ')}. ${again}`,
   ].filter(Boolean);
   return parts.length === 0 ? null : `[What you asked the owner for: ${parts.join(' ')}]`;
 }
+
+// What stands over the issue form an order to file brings.
+const FORM_LEAD = "A new issue on a repo with workkit is this form, filled in: each heading's text in place of its hidden line. One out of the format is refused.";
+
+// The prompt's entry, then the issue form where his message orders an issue filed and there is a form to give.
+const withForm = (entry, form, said) => (form && said.counts.file > 0 ? [entry, FORM_LEAD, form].filter(Boolean).join('\n\n') : entry);
 
 /**
  * The owner's line under a message whose yes opened a grant: each act and the number he saw it under, once.
@@ -289,25 +309,38 @@ export function openedLine(said) {
   return opened.length === 0 ? null : `${HOOK}: your yes opened ${andList([...new Set(opened)])}`;
 }
 
-// The prompt's read as the pass program takes it: the granted repo names as their slugs, one for each creation, the
-// session's own repos left out. A name that resolves to none grants nothing.
+// The prompt's read as the pass program takes it: the repo names he gave as their slugs, one for each creation, the
+// session's own repos left out, known by their names on the roster or not, and the home repo, which only his yes to an ask
+// opens. A name that fits no repo, or more than one, grants nothing and stands in `unplaced`, with the repos it fits.
 async function saidFor(io, env, e, { said, names }) {
-  const slugs = (await Promise.all(said.repos.map((name) => slugsNamed(io, names, name)))).flat();
-  return withoutOwn({ ...said, repos: slugs }, factsOf(io, env, e), (root) => originSlug(io, root));
+  const facts = factsOf(io, env, e);
+  const slugOf = (root) => originSlug(io, root);
+  const home = await homeRepoOf(facts.env, io.read);
+  const { own, pair } = said.repos.length > 0 ? await ownRepos(facts, slugOf) : {};
+  const known = [...names, ...[own, pair].filter(Boolean).map((slug) => ({ name: lowered(slug.split('/').pop()), slug }))];
+  const found = await Promise.all(said.repos.map(async (name) => ({ name, fits: await slugsOf(io, known, name) })));
+  const repos = found.filter(({ fits }) => fits.length === 1 && !ghRepoIsHere(fits[0], home)).flatMap(({ fits }) => fits);
+  return withoutOwn({ ...said, repos, unplaced: found.filter(({ fits }) => fits.length !== 1) }, facts, slugOf);
 }
 
+// What the agent is told of a repo name that opened nothing.
+const unplacedLine = ({ name, fits }) => (fits.length > 0
+  ? `He ordered a new issue or pull request on "${name}", and ${fits.length} repos fit that name (${fits.join(', ')}), so none opened: ask him which, naming each.`
+  : `He ordered a new issue or pull request on "${name}", and no repo on this machine's list has that name, so none opened: ask him with the repo's owner and name.`);
+
 /**
- * The prompt's step, in every folder: the pass program writes the message's stamp, then each session pass under its lock,
- * for the prompt's read; for a blocked command's grant note, the ship pass alone (grantRead). A run that fails is one owner
- * line; what it opened is another (openedLine). Any other prompt not the owner's, or a payload with no session id, runs
+ * The prompt's step, in every folder: the pass program writes each session pass under its lock, for the prompt's read; for
+ * a blocked command's grant note, the ship pass alone (grantRead). A run that fails is one owner line; what it opened is
+ * another (openedLine). Any other prompt not the owner's, or a payload with no session id, runs
  * nothing; nor does one he stopped, since no program starts after his interrupt, and one line says so.
  * @param {object} io the engine calls register.js hands over (`ioOf`), `env` the variables it read, `e` the event's input
- * @param {{isOwners: boolean, grants: string[]}} whose whether the prompt is the owner's, and the passes a grant note opens
+ * @param {{isOwners: boolean, grants: string[], form: string|null}} whose whether the prompt is the owner's, the passes a grant
+ *   note opens, and the issue form an order to file brings, null outside an opted-in repo
  * @param {{said: object, names: object[]}} read the prompt's read, and the repo names it was read by (promptWords in register.js)
  * @param {AbortSignal} signal the event's, which his interrupt aborts
- * @returns {Promise<string|null>} the prompt's entry (asksContext)
+ * @returns {Promise<string|null>} the prompt's entry (asksContext), the form under it (withForm)
  */
-export async function askPromptGather(io, env, e, { isOwners, grants }, read, signal) {
+export async function askPromptGather(io, env, e, { isOwners, grants, form }, read, signal) {
   if (!e.session_id || (!isOwners && grants.length === 0)) return null;
   if (signal.aborted) {
     io.log(`${HOOK}: you stopped this message before it was read, so nothing in it counts until it is sent again`);
@@ -319,15 +352,15 @@ export async function askPromptGather(io, env, e, { isOwners, grants }, read, si
   if (why !== null) io.log(`${HOOK}: the passes were not all written (${why})`);
   if (!isOwners) return null;
   const held = await passTexts(io.read, e.session_id, home);
-  const ship = held[ASK_PASSES.indexOf(ACTS.ship.pass)];
-  if (why !== null) return asksContext(openOf(held), { ...said, approved: [], refused: [] }, ship);
+  const ship = held[Object.keys(PASSES).indexOf(ACTS.ship.pass)];
+  if (why !== null) return withForm(asksContext(openOf(held), { ...said, approved: [], refused: [] }, ship), form, said);
   // What the passes took of his yes, so neither he nor the agent is told of a grant no pass holds.
   const lines = held.flatMap(linesOf);
-  const isHeld = (ask) => heldGrant(lines, ask) !== undefined;
+  const isHeld = (ask) => grantLine(lines, ask) !== undefined;
   const written = { ...said, approved: said.approved.filter((line) => isHeld(askOf(line))) };
   // A grant that ends at his next message needs no no.
-  lastYeses = [...lastYeses, ...written.approved.map(askOf)].filter((ask) => ACTS[ask.act].ends === 'use' && isHeld(ask));
+  lastYeses = [...lastYeses, ...written.approved.map(askOf)].filter((ask) => ACTS[ask.act].lasts !== 'message' && isHeld(ask));
   const opened = openedLine(written);
   if (opened) io.log(opened);
-  return asksContext(openOf(held), written, ship);
+  return withForm(asksContext(openOf(held), written, ship), form, said);
 }

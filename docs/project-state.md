@@ -161,6 +161,7 @@
   - `proof`, its `rootOnly`: the packages the root run alone proves (§ The proof);
   - `tests`, its `budget`: the minutes a root run may take ([`tests.md`](tests.md) § The budget), and its `check`: the minutes between the supervisor's checks of a run ([`tests.md`](tests.md) § The checks);
   - `commit`, its `attribution`: `true` by default, and `false` refuses a commit whose author or committer identity is Claude or whose message carries a Claude attribution line ([`hooks.md`](hooks.md) § `safety:commit-attribution`), and leaves a Claude author out of the release's thanks (§ CHANGELOG entries);
+  - `decisions`, its `ask`: how often the owner is asked, `all`, `some` (the default) or `few` (§ Who decides);
   - `hooks`, the repo's own commands for the kit's events: `hooks.<event>` is an array of `{ "command": "<shell command>", "local": true|false }` entries, `local` optional.
     - Every event runs by one mechanism, a command's, a ship stage's and CI's alike (`runHooks` in `workflow/lib/hooks.js`):
       - it reads the merged settings above, and runs only where the repo's own file parses and says `"enabled": true`, so a command run outside an opted-in repo fires no hook;
@@ -239,11 +240,11 @@
 | Label | Meaning |
 |---|---|
 | `status:inbox` | Captured, no Spec written yet. Raw notes, half-thoughts, items the owner wants whose Spec is not written, and an issue whose Spec he rejected all sit here. Triage is the ACTION that drains it, not a state. |
-| `status:specced` | The issue's `## Spec` is written, its `### Contract` included (or the literal `None needed: small item.`), and the issue waits for the owner's go. The flip authorizes nothing (§ Queue semantics, the Batches bullet). It is the only stage builds start from. |
+| `status:specced` | The issue is in the format whole (§ Issue anatomy), its Spec written or the small-item line, with no question open, and it waits for the owner's go. The flip authorizes nothing (§ Queue semantics, the Batches bullet). It is the only stage builds start from. |
 | `status:building` | Authorized and in flight. The work has started. Carried through build and verify, then the flip to `status:qa`, on an `agent:ok` issue too, where the agent performs the check itself, moves it to `status:complete` and ships in the same run. |
 | `status:qa` | Built, tests green, review passed. WAITING on the check: the owner's normally, the agent's own on an `agent:ok` issue. The work sits in the working tree; a passing check moves it to `status:complete`, a failing one leaves it here. |
 | `status:complete` | The check PASSED: QA'd, ready to ship. The verdict is the owner's: only their explicit word flips `qa` → `complete`, or the agent's own check on an `agent:ok` issue. The ship reads from this stage, and the ship's close ends it. |
-| `status:blocked` | Waiting on a human decision: the question lives in the issue body or a comment. |
+| `status:blocked` | Waiting on a human decision: the question is an `- Open:` line of the issue's `## Decisions` (§ Issue anatomy) or a comment. |
 | `status:backlog` | Kept on purpose, not now. |
 | `type:bug` · `type:enhancement` · `type:idea` · `type:chore` | What kind of thing it is, exactly one per open issue, like `status:`. Applied by the issue templates at capture (a dump is `type:idea`); a chore is maintenance with no behavior change (a migration, a rename, a cleanup), set by whoever files it; rarely changes. (Native GitHub issue types are org-only, so labels carry this.) |
 | `priority:high` · `priority:low` | Order within the queue. **Absence = normal**. There is no `priority:normal` label. |
@@ -262,22 +263,24 @@
 - **Exactly one `status:` label per open issue.** Every relabel removes the old one in the same command: `gh issue edit <N> --remove-label status:inbox --add-label status:specced`.
 - **A new issue or pull request on a repo other than the session's own waits for the owner's word; every issue write on a repo in reach runs through `workkit issue`**: a comment, a new issue, a label or body change, a close, a move.
   - A new issue is a create, or a move, which lands the issue on its destination as a new one. Every other write there (a comment, a label or body change, a close, a merge) runs without his word.
-  - The word is his yes, in any words, to the agent's ask for that repo; his naming that repo himself for a new one ("file it in workkit"); or a word that runs a cross-repo step, `triage`, a checkpoint, or `ship`, `commit` or `push` for the repo being shipped.
+  - The word is his yes, in any words, to the agent's ask for that repo; his naming that repo himself for a new one ("file it in workkit"); or a word that runs a cross-repo step, `triage`, a checkpoint, or `ship`, `commit`, `push` or a `deploy` that opens the steps before it, for the repo being shipped.
+    - He names a repo by its folder's name, whole or cut short at a word ("acme" for `acme-web`), or by its `owner/name`, on this machine's list or not. A name two repos fit, or none, opens nothing, and the agent asks which he means.
   - A yes or a named repo opens one new issue or pull request and is held until a creation uses it or he takes it back, whatever else he says meanwhile. Two new issues there take two asks, or his order for each: "9 yes file" and a second issue ordered there in the same message open two.
   - A step's word covers every creation its step makes, and lasts until his next message. A creation it covers uses up a yes or a named repo held for that repo too.
-  - The home repo (`site.repo`) opens on his yes to an ask alone, one creation for each ask, from its own session too: no `triage`, checkpoint or ship word, no naming it, and no order to "file" covers it. It is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo's work is filed on that repo.
+  - A creation his push, commit, ship or deploy starts itself is part of that run and needs no word of its own (§ Ship authorization).
+  - The home repo (`site.repo`) opens on his yes to an ask alone, one creation for each ask, from its own session too: no `triage`, checkpoint or ship word, no naming it, no run of his, and no order to "file" covers it. It is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo's work is filed on that repo.
   - An order to comment on, label or close an issue on another repo grants no new one there; those writes need no word. An order to move an issue into it does, since the move lands there as a new one.
   - The ask is the agent's question in chat, naming the act and the repo ("File it on `<owner/name>`?", "Open a pull request on `<owner/name>`?"), one question for each new issue or pull request, or one with its count ("File 3 issues on `<owner/name>`?"). The kit records it from the reply (the **One path for every ask** bullet, below).
     - It takes any GitHub repo, someone else's too, where his yes opens one plain `gh pr create --repo <owner/name>` or `gh issue create --repo <owner/name>`.
     - He never has to type a slug or a line of names.
-    - A yes beside a question counts at once. The creation itself waits until the question is answered.
+    - A yes beside a question counts at once.
   - `file` alone grants no repo; `agent:ok` on another repo's issue grants nothing. The agent never hands him the command or writes the content on its own repo instead.
   - The public repo paired with the session's repo counts as its own.
   - `safety:reach-guard` holds it in the `gh` shim, so a bare `gh issue create --repo <other>` meets it as the verb does (`docs/hooks.md` § `safety:reach-guard`).
   - The call is `cd <session repo root> && workkit issue comment|create|edit|close|transfer <owner/name> ...`, the body on stdin as a quoted here-doc; a ship's writes on the repo it ships run from that repo's root (`cd <shipped root> && workkit issue ...`), where the owner's ship word covers them.
-  - Every rule a bare `gh issue` call meets binds it, judged on the target repo's own settings: the secrets scan, the proof and spec gates, the findings route; and the prose rules, the search first and the litmus run on the target repo.
+  - Every rule a bare `gh issue` call meets binds it, judged on the target repo's own settings: the secrets scan, the proof and issue-format gates, the findings route; and the prose rules, the search first and the litmus run on the target repo.
   - Each verb reaches this repo, an opted-in repo on this machine's roster and the home repo (`site.repo`), and refuses any other before a `gh` call. An unreachable repo's entry stays local, the skip named.
-  - Reads (`gh issue list --repo`, `gh issue view --repo`) and every write on the session's own repo stay bare `gh` calls.
+  - Reads (`gh issue list --repo`, `gh issue view --repo`) and every write on the session's own repo stay bare `gh` calls, but for two: the read `workkit issue check`, and an issue's rewrite, `workkit issue edit` on the session's own repo too (§ Issue anatomy, the rewrite).
 - The four groups are orthogonal and compose: `status:specced` + `priority:high` + `agent:ok` on one issue is legal and means exactly what it says.
 - `area:*` is deliberately NOT bootstrapped. It is project-specific; a repo adds its own if it wants one. Adopt a group deliberately, never speculatively.
 - **A label rename is applied once, at rename time.**
@@ -515,8 +518,9 @@ flowchart TB
   - A deploy runs only on his own word: "ship" or "deploy" ("ship it", "deploy it", "commit and deploy"), his yes to a question that asks for either, or his Allow on a blocked deploy command, which opens that deploy alone.
     - `agent:ok` never covers a deploy, and nor does his "ship" beside a no to the deploy ("ship it, but don't deploy").
     - The kit checks every deploy run (the nod's deploy bullet, above) before its first step, wherever its deploy check rules ([`hooks.md`](hooks.md) § Where every hook stands down). That check is the one permission: nothing asks him again at the call.
-    - An opened deploy runs to its end on that one word: its own commits and pushes go through, and the agent never asks him again for them.
     - A deploy that fails keeps his word, so its rerun needs no new word.
+  - **His word covers the whole run of the act he ordered**, whatever that run starts, and is used up when that run lands: the push a push hook makes itself, a push after a commit in the repo's own hook, the commits and pushes of a deploy. The agent never asks him again for them.
+    - A commit or a push he ordered lets no deploy out, and no run opens the home repo.
   - A passing mention ("we'll ship this later") is not the word.
   - `agent:ok` is the one exception, granted per issue in advance.
   - No agent starts a ship without the owner's word.
@@ -542,9 +546,10 @@ flowchart TB
   - An agent's new issue there is asked first: it opens on the owner's yes to an ask alone (§ Labels).
   - The owner's own `workkit note` from his terminal is never judged: `safety:reach-guard` reads a Claude session's `gh` calls alone.
 
-1. **Issue templates** (`.github/ISSUE_TEMPLATE/`: bug · enhancement · idea · dump): markdown templates that pre-fill the body with the issue anatomy (`## Description` then `## Spec`).
+1. **Issue templates** (`.github/ISSUE_TEMPLATE/`: bug · enhancement · idea · dump): the kit's four forms, which the heal builds from the issue format's one definition (§ Issue anatomy), each heading due at filing over a hidden line saying what goes there.
    - They auto-apply `status:inbox` + the `type:` label.
    - So a first-day teammate files a correctly shaped issue from the web or phone.
+   - The kit owns those four names, as it owns `workkit-checks.yml`: the heal writes again any that differs, an old copy and one a repo changed alike, and says so. A form of a repo's own takes another name, which the heal never touches.
 2. **A dump issue**: one issue holding a wall of mixed notes. The template stamps it `type:idea` (every issue carries exactly one `type:`); triage reads the body and fans it out.
 3. **`.workkit/capture.md`**: the local, gitignored free-form dump for offline moments. Triage drains it into issues the same way.
    - The standards script creates it empty (with its capture header) so dumping is always zero-friction. It never overwrites one that has entries.
@@ -559,6 +564,10 @@ flowchart TB
      - Standing outside every participating repo, it files a `status:inbox` issue on the home repo instead, since there is no capture file out there.
      - With no clone on this machine, or no way to reach GitHub, it writes nothing, hands the note back and names `workkit setup`.
 
+- **A program that files a person's words makes nothing up**: `workkit note`, `workkit public intake`, and the dashboard's filing window.
+  - The words go under `## Problem` whole, and each heading they leave unfilled takes its fixed form (§ Issue anatomy).
+  - So the issue passes at filing, and its open question keeps it from `status:specced` until it is answered.
+
 - **A public issue repo** feeds the same inbox for a project split in two.
   - The public repo is where users file issues and read the published output; the private one holds the code and this pipeline.
   - The private repo's committed `.workkit/settings.json` names it, `"public": "<owner>/<repo>"`.
@@ -572,7 +581,7 @@ flowchart TB
 - **Intake** happens at triage only, never on a schedule: the full drain runs `workkit public intake` beside its other sources.
   - Each open public issue with no `status:` label becomes a private `status:inbox`, `type:idea` issue (triage retypes it).
     - Its first body line is `Public: <url>`, the one link every step reads.
-    - The reporter's title, login and text are quoted below it.
+    - The reporter's title, login and text are quoted whole under `## Problem`.
   - The public issue gets the one intake comment, then `status:inbox`.
     - The comment: "Thanks for the report. We're tracking this internally. This issue stays open and its label shows where the work is."
     - It never names or links the private repo.
@@ -612,15 +621,82 @@ flowchart TB
 
 ## Issue anatomy
 
-- Every issue body has the SAME two sections, always present, always in this order.
-  - One enforced structure, so every issue reads the same:
-
-| Section | Holds |
-|---|---|
-| `## Description` | What the thing is and why, in prose, never restating the title. Background, evidence, links, and success criteria all live here. |
-| `## Spec` | How it will be built: the editable, single-current-version part. Specs are for BIG items; a small item's Spec is the literal line `None needed: small item.` An agent finding real complexity behind "None needed" writes the spec in before building. A written Spec carries a `### Contract` (§ Specs). Writing both earns `status:specced`; the owner's go authorizes the build. |
-
+- **Every issue has ONE format**: a title in one shape, then one flat list of `## ` headings, in one order, each once and no other. Only the Spec holds `### ` headings, its two parts (§ Specs). A heading of the writer's own, inside a section, is `#### ` or lower.
+  - The list lives in one file, `tower/app/targets/web/src/assets/js/libs/tower/github/issue-format.js`: each heading, what it holds, and the stage that asks for it. The gate, the forms, the kit's own filings and the dashboard all read it.
+  - An agent files as a person does, from the form and never from memory. The form comes to it with the owner's order to file, and under a refused filing; everywhere else it copies a kit form from the repo's `.github/ISSUE_TEMPLATE/`.
+  - No doc, skill or brief repeats the list. One that needs a heading names that one.
+- **Filled** means any text but an HTML comment, so a form's hidden line fills nothing. A `## ` line inside a code block or a comment is no heading.
+- Text above the first heading is not judged, so `Public: <url>` stays the first line (§ Capture). A `Depends on:` line stays a line of its own, anywhere, and the check passes over one in the Spec (§ Queue semantics).
 - The body is the current version of the thinking; comments are the trail of how it got there.
+
+- **When it is asked for**:
+
+| What happens | What is asked |
+|---|---|
+| An issue is filed at `status:inbox`, `status:backlog` or `status:blocked`, or with no status | The title, and the headings due at filing |
+| An issue is filed at any later status | The whole format, the Spec included |
+| A flip to `status:specced` or `status:building` | The whole format |
+| That flip on an issue leaving `status:building`, `status:qa` or `status:complete` | Nothing |
+| An agent changes an issue's body | What the issue owes where it stands: the whole format at `status:specced`, the title and the headings due at filing at any other status |
+| An agent changes an issue's title alone | The title's own rule |
+| A person writes on GitHub's own page | Nothing: it always lands |
+| Every other flip, and a close | Nothing |
+
+- So an issue past `status:specced` is never held up, the heal's release of a quiet claim included. One answered at `status:blocked` goes back through `status:specced`, where an old one is rewritten before its work starts again.
+- A question that comes up at `status:specced` flips the issue to `status:blocked` first. Its `- Open:` line goes in after that, since a specced issue may hold none.
+- An agent's filing, edit or flip that misses is refused, each miss named: `safety:spec-guard` holds it on every `gh` call of a Claude session, from any folder ([`hooks.md`](hooks.md) § `safety:spec-guard`).
+  - A GraphQL mutation and a GitHub tool of the agent's own are sent back to `gh`, where the text is read.
+  - It is asked on this repo, on every repo this machine's roster knows as opted in and on the home repo. An issue on any other repo keeps that repo's own shape.
+  - Every issue on the public repo paired with this one (§ Capture), linked to a private issue or not, takes its status, its close and an edit with no question asked: a stranger wrote its text, and the proof is on the private side.
+  - The tower Board holds its own moves of a card to the same table, on the machine and in a published copy alike.
+  - An issue filed or changed outside a session, on GitHub's own page above all, always lands. The look at the next session start in that repo finds it (`docs:state-check`), and its next edit or flip asks.
+
+- **The fixed forms**, the same words every time:
+  - nothing to reproduce: `Nothing to reproduce.`;
+  - a question: a line `- Open: <the question>` at the top of `## Decisions`. Answered, that line is rewritten as the choice made, with the date and who made it: the agent, or a person's login in a code span (`` `@<login>` ``), since a bare one notifies them;
+  - no question open and no choice made yet: `None open.`;
+  - a heading nobody can fill yet: `Open: see Decisions.`, its question in `## Decisions`;
+  - a small item: `## Spec` holds `None needed: small item.` and nothing else but a `Depends on:` line. An agent finding real complexity behind that line writes the Spec before building.
+  - By `status:specced` no line outside a code block starts with `Open:`, in any letter case, behind a list, checkbox or bold mark or none. That covers a question and a heading still waiting on it. A quoted line (`>`) asks nothing: its words are somebody else's.
+
+- **The title** reads `area: problem`, in 10 words or fewer, the area counted: `desktop: the window flickers on wake`.
+  - Code checks the colon and the count wherever it checks the body. That the title states the problem, never the change wanted, is the writer's part.
+  - A program carrying a person's words keeps a title that fits. Else it files `note: <their words>`, cut at 10 words or 72 characters with `…`, the whole text in the body.
+  - Two titles have fixed first words, which the kit searches by: `polish: <surface>` (§ How big is one issue) and the ship's `review notes from the <version-or-commit> ship: findings not fixed` (`skills/ship/SKILL.md` step 3.2b).
+
+- **The rewrite**: an issue in another shape, a person's or an old one, is rewritten by a model before work on it starts.
+  - The triggers: the refused flip and the refused edit, whose message names what is missing, and the look at session start, which hands the chat at most five issues to rewrite at once, with no word of the owner's.
+  - The model already at work on the issue does it, so no code calls one:
+    - an issue that needs a Spec: the spec pass's worker, whose draft is the whole issue (`skills/feature/SKILL.md` § 0a);
+    - a small item: the agent making the flip, in triage or in the feature flow;
+    - many at once: workers on `briefs/issue-rewriter.md`, one list of issues each.
+  - Its rules:
+    - every fact, link, number, quote and piece of code is kept;
+    - nothing is made up. What the old text does not say is an open question, once its Spec, its choices and its later comments have no answer either. A finding, a limit and an example are no question;
+    - an old Spec moves under `### Plan` and `### Contract` word for word, its other headings down to `#### ` or lower. A pointer to a heading the rewrite renamed follows it. A draft with no Contract goes under `### Plan` alone, and a placeholder ("None yet") is no Spec and gets no heading;
+    - `## Done` has a line for each fault `## Problem` names, and may name a result the Solution already names. It never adds a check;
+    - a part the comments say is built or shipped reads so in the body, never "to build" or "today";
+    - a list taken from comments is whole, or says that it is not, and a quote cut short shows `[...]`;
+    - what a proof or park comment says about behavior, a limit ("not until") or the ship is in the body too, or a line names that comment by its date;
+    - a choice found in a comment goes to `## Decisions` with who made it. The comments stay where they are;
+      - a choice is a ruling, the owner's or an agent's, or a known limit. A go, a claim, an order to ship and a proof line are none;
+      - a person's name goes only on what that person said on that date. What an agent concluded from it is the agent's;
+      - of two on one subject the later one stands, by the hour and not the day alone, its limits ("until X ships") kept. It is one line: the present choice, then `replaces` and the old one;
+      - a later comment that overturns a measurement, a conclusion or a piece of advice changes every line that rests on it: the title, the Solution, Done and the last Decisions never disagree;
+      - one with no name reads `not recorded who`, and one with no date takes the day the issue was filed;
+    - a date stays as it was spelled, and a word like "today" becomes its date, the owner's own day: GitHub's times are UTC;
+    - an outside project the old text does not explain keeps its link and gets no description;
+    - a question that belongs to one line of a checklist stays in that line, in plain words, since a `- Open:` line holds the whole issue back;
+    - a title that fits the check and states no problem is rewritten too;
+    - text written by a person other than the owner stays whole, as a quote under `## Problem`.
+  - It lands through one verb, on the session's own repo too: `workkit issue edit <owner/name> <N> --title <title> --body --read-at <time>`, the new body on stdin.
+    - `<time>` is the `updatedAt` the issue had when it was read (`gh issue view <N> --json title,body,comments,updatedAt`).
+    - The verb reads the issue again and writes nothing when the issue changed since, when the new text is not in the format, or when the text on GitHub is not in the format and the new one lacks one of its facts, each one named.
+    - A fact is kept to the letter, but for an em dash in it: a comma, a colon, a semicolon, a hyphen, a parenthesis or a full stop may take its place, every word around it kept.
+    - It does not watch plain prose, file paths or indented code: the writer checks those against the old text by reading.
+    - A plain `gh issue edit` lands a body too, judged the same but for the time. The verb is the way for a rewrite, since it alone sees another chat's edit.
+    - Refused because the issue changed: read it again, take in what changed, and run the verb with the new time.
+  - `workkit issue check <owner/name> [<N>...]` lists each open issue that is not in the format, and what it misses. It asks one at `status:specced` for the whole format and every other one for the title and the headings due at filing.
 
 - **An outside project is introduced on first mention.**
   - The first time an issue body or comment names a project or repo other than this one, it carries a link and a one-line description of what that thing is:
@@ -632,9 +708,6 @@ flowchart TB
   - Issue content carries no secrets, no credentials, no tokens, and no private business or personal details.
   - Sensitive context stays in chat or in local files.
   - The `safety:issue-guard` hook blocks the outbound `gh issue`/`gh pr` write when it can see a secret; the rest is judgment.
-
-- The issue templates in `.github/ISSUE_TEMPLATE/` pre-fill exactly this anatomy.
-  - So every issue conforms from the moment it is filed, no rewriting at triage.
 
 ## Restating an issue: the cold-reader line
 
@@ -694,7 +767,7 @@ flowchart TB
 
 | The parts... | Shape |
 |---|---|
-| always ship together | ONE issue; list the parts as a checklist in the Spec |
+| always ship together | ONE issue; list the parts as a checklist in the Spec's `### Plan` |
 | serve one goal but ship separately, each needing its own state | a PARENT issue with GitHub sub-issues (`gh issue edit <child> --parent <N>`): a checkbox cannot hold a status label, a sub-issue can |
 | share only a theme | SEPARATE issues, no parent |
 
@@ -736,7 +809,7 @@ flowchart TB
     - `~/.workkit/settings.json` holds the setting, and a repo's `.workkit/settings.json` overrides it under the same key.
   - The litmus question decides where a filed finding lands. It is asked every time an issue is about to be created.
     - The question: *would closing an OPEN issue automatically mean this is done too?*
-    - Yes → it belongs THERE, as a checklist line in that issue's Spec or as a comment.
+    - Yes → it belongs THERE, as a checklist line in that issue's `### Plan` or as a comment.
     - No, and it is a nit (it looks or reads wrong) → it rolls onto the surface's `polish: <surface>` issue below.
     - No, and it is a bug (it behaves wrong) or needs its own design decision → it earns its own issue.
   - A ship's review finding scored under 80 follows this rule too.
@@ -767,8 +840,8 @@ flowchart TB
   - A surface is what one look verifies (the tower, a theme, the docs).
   - Search the titles first, since an open `polish: tower` wins over inventing a synonym.
   - It carries `status:inbox` + `type:enhancement` as its collecting state.
-  - Each nit is one checklist line in the `## Spec` with its pointer (page or file): the ship-together part list, not work-state.
-  - The owner's word to work the pass is its go: the list as it stands flips to `status:specced` and its batch starts.
+  - Each nit is one checklist line in the Spec's `### Plan` with its pointer (page or file): the ship-together part list, not work-state.
+  - The owner's word to work the pass is its go: the list as it stands gets its `### Contract`, flips to `status:specced`, and its batch starts.
     - One worker works every line in one sitting, one look verifies, one CHANGELOG entry closes it.
   - At that flip the list FREEZES.
     - A nit arriving mid-build that the fix-or-file rule does not keep in the batch starts the NEXT rolling issue for that surface.
@@ -794,7 +867,7 @@ flowchart TB
 - **Three modes, one table**: the bare word drains everything (the cwd repo's inbox, the capture file, the HQ pass), issue numbers in the ask scope the run to ONLY those issues, and `merge` sweeps the open board proposing merges. Only the entries read differ; routing is the same table every time.
 - **Search first, open AND closed** (`gh issue list --state all --search ...`), on the repo the entry lands in (`--repo <owner/name>` for another). A closed **not planned** issue is the rejection record, the only one. Cite it instead of re-pitching; a closed duplicate is no rejection.
 - **The Filed trail is mandatory**: triage ends by printing it, one bullet per entry leading with where it landed, in the shape § Restating an issue sets. On a dump issue, that trail is the closing comment. Capture is only trusted when filing is visible.
-- **Route by the Spec, not by enthusiasm**: `status:specced` is only for work whose `## Spec` is written with its `### Contract` (a small item's Spec is the literal `None needed: small item.`).
+- **Route by the Spec, not by enthusiasm**: `status:specced` is only for an issue in the format whole, its Spec written or the small-item line (§ Issue anatomy).
   - Anything still needing design stays `status:inbox` with whatever spec exists drafted into `## Spec` or a comment.
   - The flip authorizes nothing (§ Queue semantics, the Batches bullet).
 - **The repo an entry belongs to is RESOLVED, never guessed**: a project name becomes an `owner/name` slug.
@@ -803,6 +876,7 @@ flowchart TB
   - An entry no checkout here owns stays local, with the skip named.
     - The reason: the home repo takes only what no repo on this machine owns.
 - Detection is automatic (the `docs:state-check` hook announces open `status:inbox` issues and a non-empty `.workkit/capture.md` at session start); filing stays deliberate. Full playbook: the `workkit:triage` skill.
+  - The same hook hands the chat the open issues out of the issue format. Rewriting one is no triage: it moves no label and waits for no word (§ Issue anatomy, the rewrite).
 - **Every FULL drain includes the HQ pass** (a scoped run reads only its named issues).
   - After the local sources, triage lists the home repo's open `status:inbox` issues and routes them with the same table.
   - That includes proposing graduation (below, § The global layer) when a cluster of captures points at one project.
@@ -830,7 +904,7 @@ flowchart TB
 - Queue order: `priority:high`, then unlabeled (= normal), then `priority:low`. GitHub has no manual ordering; `priority:` is the substitute.
   - The batch plan holds the build order (the Batches bullet), always complete batches first, then building ones, then waiting ones; inside each of the three, batches keep the order they had until one moves.
   - A new issue is stored where `workkit batch add` puts it: batch n with `--batch <n>`, an open one first, or a new last batch with `--new` or with none open; `workkit batch move` changes the order among the batches of one status.
-  - No code orders the plan by dependency: a blocker is put ahead of its dependent by a move.
+  - No code orders the plan by priority or dependency: the manager does, by a move (the Batches bullet).
 - **Within one priority, order by dependency, risk, and reviewability**:
   - blockers first (work other issues wait on), then bugs;
   - then shared seams (the file or module several queued items all touch);
@@ -853,6 +927,12 @@ flowchart TB
     - A shared stage is never a relation: needing a Spec groups nothing.
     - It groups the open issues no piece of work holds. A plan is one piece of work, so an issue of it joins an open batch, a building one before a waiting one; what gives it a batch of its own: `agents.md` § Batches, what fits an open batch.
     - A claim of an issue no batch lists joins the first building batch with room for it, else is a batch of its own.
+  - A new batch starts from the open `priority:high` issues and takes in every open issue related to them, whatever its own priority.
+    - High issues that share nothing get a batch each, never one mixed batch.
+    - With no high issue left to plan, the unlabeled ones lead, then the `priority:low` ones.
+    - A related issue too large to ride along gets a later batch of its own: `agents.md` § Batches, what fits an open batch.
+    - A waiting batch that holds a `priority:high` issue goes ahead of the waiting ones that hold none, by a `workkit batch move`. Between two that each hold one, the "Within one priority" bullet decides.
+    - A blocker still goes ahead of its dependent, and the owner's word overrides any of it.
   - The work decides the size, never a number: fewer larger batches over more smaller ones.
     - The `batch` caps (`maxBatches`, `maxSize`, § The model) are a ceiling, never a target: they refuse a plan far past normal work, and no batch is sized to meet them.
   - An issue alone is a batch of one.
@@ -985,32 +1065,69 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - anything under a `##` heading that is not a version section (a prose appendix);
   - and any flush-left line following a bullet, which is what keepachangelog's `[1.0.0]: <url>` reference footer is made of.
 
+## Who decides
+
+- **The setting `decisions.ask` says which choices the owner is asked**, and every choice made without him is written on its issue. This section is the rule's one home: every skill, brief and doc points here.
+
+| Level | He is asked |
+|---|---|
+| `all` | every choice |
+| `some` | when a choice is hard to undo, or has no clear best; the rest are made for him and listed at each go, so he can change them |
+| `few` | only what the agent cannot do without him |
+
+- The kit's default is `some`. A value that is none of the three asks him every choice, and the manager's reminder says so on each prompt.
+- The agent judges which side a choice falls on: no code reads the words of a choice.
+- A fact is never a choice: the agent finds it out (`skills/interview/SKILL.md` § Rule zero).
+- **A choice that is not his is the agents'.**
+  - The spec worker makes it in its draft, and the manager rules on it. One that comes up after the draft is the manager's.
+  - At `some` and `few`, each one is written under the issue's `Decisions` heading, with who made it (§ Issue anatomy).
+- **Of the rest, the question for a batch's go lists the ones he would notice**: what he or a user would see, read from the `Decisions` heading of the batch's issues.
+  - They stand over the question, one plain sub-bullet each, so the question keeps its plain shape and the kit still records it:
+
+    ```
+    - **2. batch 2, sign-in fixes**: Both Specs are written. The choices made for you:
+      - [app#12](url): a wrong password shows one line under the field, not a popup.
+      - [app#14](url): the button reads "Sign in", not "Log in".
+      - **2.1 Go on batch 2?**
+        - **a. Yes, go** (Recommended). Both Specs are ready.
+        - b. No, change one of them first.
+    ```
+
+  - The question for the go of an issue that joins a building batch lists its own the same way.
+  - One he changes sends its issue back as a rejected Spec goes (`agents.md` § Batches, step 4).
+  - One made after the go is listed at no go: the check at `status:qa` shows him the change.
+- **The level never touches his permissions.** A commit, a push, a ship, a deploy and a new issue on another repo need his word at every level, so does the go on a batch, and so does any other act a doc keeps for his word.
+- An issue carrying `agent:ok` asks nothing at any level. Its choices are written under `Decisions` all the same.
+- His word in chat beats the level for the work it is about ("grill me", "you pick").
+- **The level is the one of the repo the chat works in**, and it reaches each agent on a road that is there already:
+  - the manager hears it from its reminder on each prompt ([`hooks.md`](hooks.md) § `manager:profile`);
+  - the spec worker reads it in its brief, which the manager fills from that reminder;
+  - any other agent with an open choice reports it to the manager;
+  - a chat that gets no manager reminder (by default one on Sonnet or Haiku, or `manager.enabled` false) reads the key itself: the repo's file, then `~/.workkit/settings.json`, then the kit's defaults.
+
 ## Specs
 
 - **A spec is not a file. A spec is the `## Spec` section of its issue body**: one home, always current, always attached to the work it describes.
   - There is no `plans/` directory and no plan frontmatter.
 
-- **Editing beats appending.** The body carries the current version of the proposal; a superseded paragraph is rewritten, not struck through. The comments carry the trail: what changed, why, and who called it.
+- **Editing beats appending.** The body carries the current version of the proposal; a superseded paragraph is rewritten, not struck through. `## Decisions` holds each choice as it stands and who made it; the comments carry the trail: what changed, and why.
 - Specs are PROPOSALS. **No checkboxes, no work-state inside the `## Spec` section**: state is the issue's labels and open/closed; an assignee names a person, never a state. The one carve-out is the ship-together part list (§ How big is one issue): parts, never work-state.
 - **Writing the Spec earns `status:specced`; the owner's go is the authorization.**
   - The manager flips the issue to `status:specced` the moment the spec pass has finished its draft and the body is on the issue, so a specced issue never carries an open owner decision. No accept is asked for.
   - The go is the owner's recognition pass over the Specs it covers (§ Queue semantics, the Batches bullet).
   - With `agent:ok`, an agent writes the Spec, flips it, claims it and builds it, with no go.
-- **A written Spec opens with one plain sentence stating the behaviour rule, and carries a `### Contract` part below it**.
-  - A `None needed: small item.` spec is exempt.
+- **A written Spec has two parts: its `### Plan`, then its `### Contract`**.
+  - A `None needed: small item.` spec has neither.
+  - The Plan opens with one plain sentence stating the behaviour rule, then says how it gets built.
   - The Contract has three parts: **Files** (the paths that change or appear), **Names** (functions, flags, fields, messages), and **Cases** (one line each: given X, then Y).
   - The build reads it from both sides:
-    - the test-developer writes one test per Case from the Contract and the Description;
-    - the feature-developer builds the Names from the Contract and the Spec;
+    - the test-developer writes one test per Case from the Contract and the issue's text above its Spec;
+    - the feature-developer builds the Names from the Contract and the Plan;
     - and the verifier maps Cases to tests (`agents.md` § Crew sizing).
-  - The `safety:spec-guard` hook holds the flip to `status:specced` while a written Spec has no Contract (`hooks.md` § `safety:spec-guard`).
-  - The tower Board's own move of a card to Specced applies the same rule, on the machine and in a published copy alike.
-- **A real spec is built WITH the owner, before the flip to specced.**
-  - Any Spec beyond the literal `None needed: small item.` is designed in conversation.
-  - The open decisions are put one at a time, each with a recommendation (the `workkit:interview` skill is the mechanism).
-  - A spec the owner designed in live chat already satisfies this.
-  - What the rule forbids is a draft flipped to specced and left for the go to rubber-stamp.
-  - `agent:ok` issues are exempt: self-ratification is exactly what that grant means (see the label table above).
+  - The flips to `status:specced` and `status:building` ask for both parts of a written Spec, filled (§ Issue anatomy, when it is asked for). What stands in them is the writer's part: no code reads the Plan's first sentence or the Contract's three parts.
+- **The choices that are the owner's are asked before the flip to specced**, so a Spec with an open question of his never flips.
+  - Which ones are his, and where the rest are written: § Who decides.
+  - Each is put to him with a recommendation (the `workkit:interview` skill is the mechanism). One he already made in chat is not asked again.
 - **The draft is one worker's**: the spec pass, `skills/feature/SKILL.md` § 0a.
 - **Promotion**: when a spec's content is validated in practice, its durable parts move to `docs/<topic>.md` (with `AGENTS.md` pointing at them), and the issue closes citing that path. Docs follow validation, never intentions.
 - **Rejection** is closing the issue as **not planned**, the one rejection record (a duplicate close is none): the institutional no, at every scale. Nothing turned down leaves a file behind; the closed issue IS the record, and triage cites it instead of re-pitching (`gh issue list --state all --search ...`).
@@ -1065,6 +1182,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - It holds `autoEnable`, whether workkit sets itself up in every repo (§ The model), which no repo's file overrides.
   - It holds any other setting for every repo on the machine, among them:
     - `findings.file` (whether an agent files a finding on its own, § How big is one issue);
+    - `decisions.ask` (which choices the owner is asked, § Who decides);
     - `docs.bullets` (whether a markdown write must keep the doc shape, § Enforcement);
     - `commit.attribution` (whether a commit may credit Claude, by its identity, its message or the release's thanks, § The model);
     - and `docs.paths` (which markdown the shape check judges, § Enforcement).
@@ -1292,7 +1410,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 - **`workflow:standards`** (SessionStart, once per repo per day): runs the engine's heal, `node <engine>/standards.js`.
   - The script:
     - creates every label from `labels.json` and corrects description/color drift;
-    - installs the issue templates;
+    - builds the kit's four issue templates, rewritten whenever they differ (§ Capture);
     - keeps the required-checks CI workflow (`.github/workflows/workkit-checks.yml`, the kit's caller, rewritten whenever it differs: § The system works without the harness);
     - asks GitHub for branch protection on the caller's check, `checks / test` (best effort, quietly skipped where the plan refuses);
     - seeds `.workkit/capture.md` (a work folder's `session.md` is `workkit work new`'s);
@@ -1307,6 +1425,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - Safe idempotent heals are silent; only real fixes are announced.
   - Remote-less = clean skip. Offline or unauthenticated = the local steps, and the GitHub ones again next session (§ The model).
 - **`docs:state-check`** (SessionStart): announces open `status:inbox` issues and a non-empty `.workkit/capture.md`.
+  - It also looks at the 100 open issues changed last, once in 30 minutes for each folder, and tells the chat to rewrite at most five that are out of the issue format (§ Issue anatomy, the rewrite).
   - It also announces a repo `CLAUDE.md`, with the one fix its shape calls for (delete, rename, or merge by hand; § Repo docs).
   - It also announces an `AGENTS.md` past either half of its budget (over 250 lines, or any line over 400 bytes).
   - Heal-on-contact, no manual sweeps.

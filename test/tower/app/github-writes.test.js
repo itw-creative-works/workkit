@@ -7,8 +7,12 @@ const assert = require('node:assert/strict');
 const { describe, before, test } = require('../../lib/harness');
 const { loadLibs, mkFetch, jsonResponse, isRoster, mkSiteFetch } = require('./helpers');
 const {
-  WITH_CONTRACT, WITHOUT_CONTRACT, SMALL_ITEM, SMALL_ITEM_PADDED, NO_SPEC, contractReason, noSpecReason,
+  TITLE, WITH_CONTRACT, WITHOUT_CONTRACT, SMALL_ITEM, sectionsOf, CAPTURED_REST,
 } = require('../spec-bodies');
+const { misses } = require('../../../tower/app/targets/web/src/assets/js/libs/tower/github/issue-format.js');
+
+// What GitHub answers for an issue in the format, so the format gate lets its move through.
+const IN_FORMAT = { title: TITLE, body: SMALL_ITEM };
 
 describe('tower/app: github - the two writes', () => {
   let github;
@@ -24,7 +28,7 @@ describe('tower/app: github - the two writes', () => {
   test('a move is one PATCH of the issue, with the viewer’s token as the whole of the auth', async () => {
     const fetchImpl = mkFetch((url, options) => ((options && options.method) === 'PATCH'
       ? jsonResponse(200, { number: 48 })
-      : jsonResponse(200, { number: 48, labels: [{ name: 'status:specced' }, { name: 'type:enhancement' }] })));
+      : jsonResponse(200, { number: 48, labels: [{ name: 'status:specced' }, { name: 'type:enhancement' }], ...IN_FORMAT })));
     const answer = await github.moveIssueStatus({
       repo: 'ITW/workkit', number: 48, from: 'specced', to: 'building',
     }, { token: 'fake-token-for-tests', fetch: fetchImpl });
@@ -54,7 +58,7 @@ describe('tower/app: github - the two writes', () => {
     // A read-only token gets through the move's read and is refused on its write.
     const forbidden = mkFetch((url, options) => ((options && options.method) === 'PATCH'
       ? jsonResponse(403, { message: 'Resource not accessible by personal access token' })
-      : jsonResponse(200, { number: 1, labels: [{ name: 'status:inbox' }] })));
+      : jsonResponse(200, { number: 1, labels: [{ name: 'status:inbox' }], ...IN_FORMAT })));
     const answer = await github.moveIssueStatus({
       repo: 'o/r', number: 1, from: 'inbox', to: 'building',
     }, { token: 'read-only', fetch: forbidden });
@@ -97,7 +101,7 @@ describe('tower/app: github - the two writes', () => {
 
     const blindWrite = mkFetch((url, options) => ((options && options.method) === 'PATCH'
       ? jsonResponse(403, { message: 'Resource not accessible by personal access token' })
-      : jsonResponse(200, { number: 1, labels: [{ name: 'status:inbox' }] })));
+      : jsonResponse(200, { number: 1, labels: [{ name: 'status:inbox' }], ...IN_FORMAT })));
     const refused = await github.moveIssueStatus({
       repo: 'o/r', number: 1, from: 'inbox', to: 'building',
     }, { token: 'read-only', fetch: blindWrite });
@@ -180,81 +184,58 @@ describe('tower/app: github - the two writes', () => {
     assert.strictEqual(answer.data.status, 'complete', 'on the column it was dropped on');
   });
 
-  test('a move to any column but Complete or Specced reads no comments at all', async () => {
-    for (const to of ['building', 'qa', 'blocked', 'backlog']) {
+  test('a move no gate judges is the read and the write alone: an issue with no body moves, out of building too', async () => {
+    for (const [from, to] of [['inbox', 'qa'], ['inbox', 'blocked'], ['inbox', 'backlog'], ['building', 'specced']]) {
       const fetchImpl = mkFetch((url, options) => ((options && options.method) === 'PATCH'
         ? jsonResponse(200, { number: 48 })
-        : jsonResponse(200, { number: 48, labels: [{ name: 'status:inbox' }] })));
+        : jsonResponse(200, { number: 48, labels: [{ name: `status:${from}` }] })));
       const answer = await github.moveIssueStatus({
-        repo: 'o/r', number: 48, from: 'inbox', to,
+        repo: 'o/r', number: 48, from, to,
       }, { token: 't', fetch: fetchImpl });
-      assert.strictEqual(answer.ok, true, `a move to ${to} is not a gated one, and an issue with no body still moves`);
+      assert.strictEqual(answer.ok, true, `a move from ${from} to ${to} is not a gated one, got: ${answer.reason}`);
       assert.strictEqual(fetchImpl.calls.length, 2, `the read and the write for ${to}, as before either gate existed`);
       assert.ok(!fetchImpl.calls.some((call) => call.url.includes('/comments')), 'only the flip to Complete pays for the proof read');
     }
   });
 
-  // The Spec gate on the drag: Specced is the second column a card has to prove
-  // itself into. The issue read the move already makes carries the body, so the
-  // gate costs no request, and the refusal comes before the PATCH.
+  // The format gate on the drag: Specced and Building are columns a card has to be
+  // written for. The issue read the move already makes carries the title and the body,
+  // so the gate costs no request, and the refusal comes before the PATCH. What it answers
+  // for each body: ../server/relabel.test.js, which asks it beside the endpoint.
   const ISSUE_URL = 'https://api.github.com/repos/o/r/issues/48';
-
-  const CONTRACT_REASON = contractReason(48);
-  const NO_SPEC_REASON = noSpecReason(48);
 
   /** A move to Specced against an issue whose read answers `body`. */
   const moveToSpecced = async (body) => {
     const fetchImpl = mkFetch((url, options) => ((options && options.method) === 'PATCH'
       ? jsonResponse(200, { number: 48 })
-      : jsonResponse(200, { number: 48, labels: [{ name: 'status:inbox' }, { name: 'type:enhancement' }], body })));
+      : jsonResponse(200, { number: 48, labels: [{ name: 'status:inbox' }, { name: 'type:enhancement' }], title: TITLE, body })));
     const answer = await github.moveIssueStatus({
       repo: 'o/r', number: 48, from: 'inbox', to: 'specced',
     }, { token: 'fake-token-for-tests', fetch: fetchImpl });
     return { answer, calls: fetchImpl.calls };
   };
 
-  test('a move to Specced whose Spec holds a ### Contract is the read and the write, nothing more', async () => {
+  test('a move to Specced on an issue in the format is the read and the write, nothing more', async () => {
     const { answer, calls } = await moveToSpecced(WITH_CONTRACT);
-    assert.strictEqual(calls.length, 2, 'no extra request - the issue read carries the body the gate judges');
+    assert.strictEqual(answer.ok, true, `it goes through, got: ${answer.reason}`);
+    assert.strictEqual(calls.length, 2, 'no extra request - the issue read carries the title and the body the gate judges');
     assert.strictEqual(calls[0].url, ISSUE_URL, 'the read is the issue itself');
     assert.strictEqual(calls[0].options.method, 'GET', 'a read');
     assert.strictEqual(calls[1].options.method, 'PATCH', 'then the write the gate let through');
     assert.deepStrictEqual(JSON.parse(calls[1].options.body).labels, ['type:enhancement', 'status:specced'], 'landing on Specced with its other labels intact');
-    assert.strictEqual(answer.ok, true, 'the Spec carries its Contract, past a fenced ## line');
     assert.strictEqual(answer.data.status, 'specced', 'on the column it was dropped on');
   });
 
-  test('a move to Specced whose Spec is exactly the small-item line goes through, as on the endpoint', async () => {
-    const { answer, calls } = await moveToSpecced(SMALL_ITEM);
-    assert.strictEqual(answer.ok, true, 'None needed: small item. is a whole Spec');
-    assert.strictEqual(calls.length, 2, 'the read and the write');
-    assert.strictEqual(calls[1].options.method, 'PATCH', 'and the write happened');
-  });
-
-  test('a small-item Spec saved with CRLF line ends and a padded line goes through, as on the endpoint', async () => {
-    const { answer, calls } = await moveToSpecced(SMALL_ITEM_PADDED);
-    assert.strictEqual(answer.ok, true, 'the line is judged trimmed, CRLF read as LF');
-    assert.strictEqual(calls.length, 2, 'the read and the write');
-  });
-
-  test('a move to Specced whose Spec has no ### Contract is refused after the read, before any PATCH', async () => {
+  test('a move to Specced on an issue not in the format is refused after the read, before any PATCH', async () => {
     const { answer, calls } = await moveToSpecced(WITHOUT_CONTRACT);
     assert.strictEqual(calls.length, 1, 'the issue was read and nothing was written');
     assert.strictEqual(calls[0].options.method, 'GET', 'the one call is the read');
-    assert.strictEqual(answer.ok, false, 'refused in the browser - a Contract outside the Spec does not count');
+    assert.strictEqual(answer.ok, false, 'refused in the browser');
     assert.strictEqual(answer.data, null, 'with no data, the refusal shape');
-    assert.strictEqual(answer.reason, CONTRACT_REASON, 'in the endpoint’s own words');
+    assert.strictEqual(answer.reason, 'issue #48 is not in the issue format: ### Contract is missing, so it cannot move to status:specced.');
   });
 
-  test('a move to Specced on an issue with no ## Spec is refused after the read, before any PATCH', async () => {
-    const { answer, calls } = await moveToSpecced(NO_SPEC);
-    assert.strictEqual(calls.length, 1, 'the issue was read and nothing was written');
-    assert.strictEqual(answer.ok, false, 'nothing to be specced on');
-    assert.strictEqual(answer.data, null, 'with no data, the refusal shape');
-    assert.strictEqual(answer.reason, NO_SPEC_REASON, 'in the endpoint’s own words');
-  });
-
-  test('intake files the issue the endpoint files - same labels, same default body', async () => {
+  test('case 24: intake files the issue the endpoint files - same labels, and a title with no body passes at filing', async () => {
     const fetchImpl = mkSiteFetch({ repos: ['owner/workkit'], home: 'owner/workkit' },
       { html_url: 'https://github.com/owner/workkit/issues/12' });
     const answer = await github.createIssue({ repo: 'OWNER/Workkit', title: '  a thought  ', body: '' }, { token: 'fake-token-for-tests', fetch: fetchImpl });
@@ -264,8 +245,11 @@ describe('tower/app: github - the two writes', () => {
     assert.strictEqual(call.options.method, 'POST', 'a create');
     assert.strictEqual(call.options.headers.authorization, 'Bearer fake-token-for-tests', 'with the viewer’s token');
     const sent = JSON.parse(call.options.body);
-    assert.strictEqual(sent.title, 'a thought', 'the title, trimmed');
-    assert.strictEqual(sent.body, github.DEFAULT_BODY, 'and the endpoint’s own default where a body was not typed');
+    assert.strictEqual(sent.title, 'note: a thought', 'the title, trimmed, with an area');
+    const { '## Problem': problem, ...rest } = sectionsOf(sent.body);
+    assert.match(problem, /a thought/, 'the title is the problem where a body was not typed');
+    assert.deepStrictEqual(rest, CAPTURED_REST, 'and nothing is made up beside it');
+    assert.deepStrictEqual(misses(sent, 'inbox'), [], 'it passes at filing');
     assert.deepStrictEqual(sent.labels, ['status:inbox', 'type:idea'], 'captured, and typed as an idea until triage says otherwise');
     assert.strictEqual(answer.ok, true, 'answered');
     assert.strictEqual(answer.data.url, 'https://github.com/owner/workkit/issues/12', 'and the dialog gets the URL to link');

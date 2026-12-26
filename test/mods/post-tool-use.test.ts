@@ -138,10 +138,10 @@ describe('classic.PostToolUse: board-guard, the markdown shape (docs.bullets)', 
   }
 
   test('case 17: docs.bullets true, docs.paths ["./"] and a paragraph line in an issue template folder bounces nothing, the same text in docs/bug.md is bounced', async ($, on) => {
-    const quiet = ['.github/ISSUE_TEMPLATE/bug.md', 'workflow/templates/issue-forms/bug.md']
-    const files = Object.fromEntries([...quiet, 'docs/bug.md'].map((rel) => [`${REPO}/${rel}`, PARAGRAPH]))
+    const form = '.github/ISSUE_TEMPLATE/bug.md'
+    const files = Object.fromEntries([form, 'docs/bug.md'].map((rel) => [`${REPO}/${rel}`, PARAGRAPH]))
     mkWorld(on, { repos: { [REPO]: everyDoc }, files })
-    for (const rel of quiet) expect((await write($, `${REPO}/${rel}`)).block).toBeUndefined()
+    expect((await write($, `${REPO}/${form}`)).block).toBeUndefined()
     expect((await write($, `${REPO}/docs/bug.md`)).block).toContain('DOC PROSE: line 3')
   })
 

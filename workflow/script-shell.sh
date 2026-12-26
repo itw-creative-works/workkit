@@ -28,7 +28,7 @@ hooks_back() {
 # deploy_run: every pre, main and post event of `deploy` and of `release`, and each `npx` event script-shell.js says is
 # the repo's deploy (`--is-deploy`). Where the deploy check may rule (wk_deploy_judges, git's hooks' body), script-shell.js
 # judges it: the run's id, the owner's grant for it before the script runs, and the grant given back when it fails.
-# Anything else runs plain, no run marked (WORKKIT_DEPLOY).
+# Anything else runs plain, no run of its own marked (WORKKIT_RUN).
 deploy_run() {
   local dir node
   dir=$(here)

@@ -1,6 +1,6 @@
 /**
- * hooks/register.js: the workkit hooks module, the thirty-one in-process
- * hooks on thirteen events (docs/hooks.md § The hooks module); eleven guards run in
+ * hooks/register.js: the workkit hooks module, the thirty-two in-process
+ * hooks on thirteen events (docs/hooks.md § The hooks module); ten guards run in
  * the `gh` and `git` shims, git's hooks and npm's script shell instead. With hooks/engine.js
  * (the engine's readers), one of the two files that touch `$`: each hook's logic is
  * plain functions in hooks/mods/<name>.js, and this file gathers their facts
@@ -9,11 +9,12 @@
  */
 
 import {
-  caught, configOf, engineLine, entriesIn, envOf, exists, ioLoud, ioOf, logFires, now, physicalPath, quiet, readText, realPath, run,
+  caught, configOf, engineLine, entriesIn, envOf, exists, ioLoud, ioOf, logFires, now, physicalPath, quiet, readText, run,
   sessionCwd, sessionId, sessionModel, sessionNames, storeDrop, storeGet, storeKey, storeSet,
 } from './engine.js';
+import { REMINDERS } from './mods/acts.js';
 import { addonContext, addonPaths } from './mods/addon.js';
-import { askPromptGather, askStopGather, openAsks } from './mods/ask-hook.js';
+import { askPromptGather, askStopGather, isRostered, openAsks } from './mods/ask-hook.js';
 import { askReader } from './mods/ask-reader.js';
 import { backgroundLeftGather, backgroundRecordGather, backgroundStopGather } from './mods/background-guard.js';
 import { batchPromptGather, batchRoot, batchStopGather } from './mods/batch-hook.js';
@@ -23,11 +24,14 @@ import { closeGuardGather } from './mods/close-guard.js';
 import { crewEndGather, crewGather } from './mods/crew.js';
 import { deployCommand } from './mods/deploy-command.js';
 import { featureContext } from './mods/feature.js';
+import { lookLine } from './mods/format-look.js';
 import { GRANT, isOwnerOrigin, isOwnerPrompt } from './mods/frame.js';
 import { grantPasses } from './mods/grant.js';
 import { isExempt, rootOptedIn } from './mods/gate.js';
-import { GH_TIMEOUT_MS, stageList } from './mods/gh.js';
-import { BASH_GUARDS, FILE_GUARDS, GUARDS_FAILED, POST_BASH_GUARDS, READ_GUARDS, callRoots, callSince, folderOpted, markCall, runChain } from './mods/guards.js';
+import {
+  BASH_GUARDS, FILE_GUARDS, GUARDS_FAILED, ISSUE_TOOL_GUARDS, POST_BASH_GUARDS, READ_GUARDS, callRoots, callSince, folderOpted, markCall, runChain,
+} from './mods/guards.js';
+import { ISSUE_TOOL } from './mods/issue-tools.js';
 import { homeOf, pad, userDirOf } from './mods/log.js';
 import { crewClass, isAdvise } from './mods/manager.js';
 import { absolutePath, sessionPath, sha1Hex, windowsKit } from './mods/markers.js';
@@ -45,11 +49,12 @@ import { isGlobalAgents } from './mods/session-guard.js';
 import { spawnGuardWarning } from './mods/spawn-guard.js';
 import { UNPARSED, deployName, unparsedRoot } from './mods/stages.js';
 import { afterCallStandards, standardsGather, startSetup } from './mods/standards.js';
-import { inboxCacheDir, inboxCount, stateCheckContext } from './mods/state-check.js';
+import { stateCheckGather } from './mods/state-check.js';
 import { duringPrompt, duringStop, lastAsking, stopsBegun } from './mods/stops.js';
 import { wordsIn, wordsVerdict } from './mods/triggers.js';
 import { STOP_NOTES, agentWords, stopNotesContext } from './mods/turn.js';
 import { workEndGather, workFolderAt, workPromptGather, workStartGather } from './mods/work-hook.js';
+import { filingForm } from '../tower/app/targets/web/src/assets/js/libs/tower/github/issue-format.js';
 
 // Each hook as settings and the hooks log name it; the five write checks are WRITE_CHECKS.
 const HOOK = {
@@ -72,8 +77,6 @@ const HOOK = {
   next: 'workflow:next',
   work: 'workflow:work',
 };
-
-const INBOX_CACHE_MS = 30 * 60 * 1000;
 
 // The Bash calls, by tool_use_id, whose record tool.call could not store and
 // said so: their after-call event adds no line of its own (postBashFacts).
@@ -125,40 +128,6 @@ async function sessionPathHook($) {
   if (!current) throw new Error('the session has no PATH to put the git shim on');
   const next = sessionPath(current, `${$.plugin.root}/workflow/gitshim`, windowsKit($.plugin.root) ? 'win32' : 'posix');
   if (next !== current) await $.env.set('PATH', next);
-}
-
-// The open inbox count, cached about 30 minutes per repo, silence and a count
-// alike, until a gh call changes one (inboxGuard). Asked only for an opted-in
-// folder (folderOpted), so a repo holds it.
-async function inboxOf($, env, cwd) {
-  const cache = `${inboxCacheDir(env)}/${await sha1Hex(cwd)}`;
-  try {
-    const held = await readText($, cache);
-    if ((await now($)) - (await $.fs.stat(cache)).mtimeMs < INBOX_CACHE_MS && /^\d+$/.test(held ?? '')) return Number(held);
-  } catch {
-    // No cache yet: ask.
-  }
-  const { text } = await stageList(ioOf($, env).run, 'status:inbox', { cwd, timeoutMs: GH_TIMEOUT_MS });
-  if (text === null) return 0;
-  const count = inboxCount(text);
-  try {
-    await $.fs.write(cache, String(count));
-  } catch {
-    // An unwritten cache asks again next session.
-  }
-  return count;
-}
-
-async function stateCheckHook($, env, e) {
-  const { cwd } = e;
-  if (!cwd) return null;
-  const [inbox, capture, claude, agents] = await Promise.all([
-    inboxOf($, env, cwd), readText($, `${cwd}/.workkit/capture.md`),
-    readText($, `${cwd}/CLAUDE.md`), readText($, `${cwd}/AGENTS.md`),
-  ]);
-  const here = claude === null ? null : await realPath($, cwd);
-  const isUserClaude = here !== null && here === (await realPath($, `${homeOf(env)}/.claude`));
-  return stateCheckContext({ cwd, inbox, capture, claude, agents, isUserClaude });
 }
 
 // The load-time surfaces' fingerprint, digested: the files a session reads
@@ -271,10 +240,10 @@ async function promptWords($, env, e, { opted, isOwners, isUnseen, signal }) {
     asked.push(...words);
     return reader(prompt, words, names, lines);
   };
-  const skip = opted ? [] : ['pass', 'compact', 'issue'];
+  const skip = opted ? [] : REMINDERS;
   if (opted && (await storeGet($, e.session_id, 'feature'))) skip.push('issue');
   const names = await repoNames(env, (path) => readText($, path));
-  const said = await wordsIn(isOwners ? e.prompt : '', read, skip, names, open);
+  const said = await wordsIn(isOwners ? e.prompt : '', read, skip, names, open, (slug) => isRostered(ioOf($, env), names, slug));
   return { said, names, verdict: wordsVerdict(said, asked) };
 }
 
@@ -478,7 +447,7 @@ export function register(on) {
     fires.push(...(stamps ? [[HOOK.reloadGuard, 'run']] : []), [HOOK.session, verdictOf(HOOK.session, Boolean(held.root))], [HOOK.crew, 'run']);
     const contexts = await Promise.all([
       opted ? engineLine($) : null,
-      opted ? caught($, HOOK.stateCheck, stateCheckHook($, env, e)) : null,
+      opted ? caught($, HOOK.stateCheck, stateCheckGather(ioOf($, env), env, e.cwd, lookLine)) : null,
       caught($, HOOK.standards, standardsGather(ioOf($, env), env, e, setUp)),
       stamps ? caught($, HOOK.reloadGuard, reloadStampHook($, env, e)) : null,
       held.root ? caught($, HOOK.session, sessionGather(ioOf($, env), env, e, held)) : null,
@@ -519,7 +488,7 @@ export function register(on) {
     // His words are recorded under the switch too, since the deploy check no switch stands aside reads them: his own lines
     // and the prompt's entry show as ever, and only the hooks log gets no line.
     if (env.WORKKIT_HOOKS_OFF === '1') {
-      const context = await ownerPassHook($, env, e, { isOwners, grants }, promptWords($, env, e, { opted: false, isOwners, isUnseen, signal: next.signal }), next.signal);
+      const context = await ownerPassHook($, env, e, { isOwners, grants, form: null }, promptWords($, env, e, { opted: false, isOwners, isUnseen, signal: next.signal }), next.signal);
       return withContext(await next(e), context ? [context] : []);
     }
     const opted = await folderOpted(ioOf($, env), e.cwd);
@@ -543,7 +512,7 @@ export function register(on) {
       opted ? caught($, HOOK.feature, featureHook($, e, words)) : null,
       opted ? caught($, HOOK.pass, passHook(words)) : null,
       nextLine,
-      ownerPassHook($, env, e, { isOwners, grants }, words, next.signal),
+      ownerPassHook($, env, e, { isOwners, grants, form: opted ? filingForm() : null }, words, next.signal),
       batchLine,
       caught($, HOOK.crew, crewGather(ioLoud($, env), env, e.session_id, { transcript: e.transcript_path })),
     ]);
@@ -593,6 +562,12 @@ export function register(on) {
   on('tool.call', { tool: ['Edit', 'Write'] }, ($, e, next) => guardChain($, e, next, 'tool.call', FILE_GUARDS, () => fileFacts($, e))).catch(failClosed);
 
   on('tool.call', { tool: ['Read', 'Grep'] }, ($, e, next) => guardChain($, e, next, 'tool.call', READ_GUARDS, () => fileFacts($, e))).catch(failClosed);
+
+  // A fault of this check lets the call run, said in one line: the look at the next session start finds what it left.
+  on('tool.call', { tool: ISSUE_TOOL }, ($, e, next) => guardChain($, e, next, 'tool.call', ISSUE_TOOL_GUARDS, () => fileFacts($, e))).catch(($, e, next) => {
+    if (!next.called) $.ui.log(`safety:spec-guard: could not judge this ${e.tool} call (${next.error.kind}), so it ran unjudged`);
+    return next(e);
+  });
 
   // Never a block: a hook here acts after the command ran. A failed call fires
   // PostToolUseFailure instead, though a gh write before the failure may have landed.

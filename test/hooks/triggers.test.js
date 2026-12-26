@@ -1,13 +1,14 @@
-// Tests for hooks/mods/triggers.js, the one table of owner words, and wordsIn(prompt, read, skip, names, open): a word's
+// Tests for hooks/mods/triggers.js, how each owner word is heard, and wordsIn(prompt, read, skip, names, open, isListed): a word's
 // alone line counts it with no read, any other mention or an open line asks the reader once, the fake `read` here
-// recording each call and answering as the case says; a repo name grants the same way, its bare line with no read. The
+// recording each call and answering as the case says; a repo name grants the same way, its bare line with no read, the
+// repo it means found at the prompt (test/mods/user-prompt-submit.test.ts). The
 // wrapped blocks a message loses come out through frame.js's unwrapped (its own cases: test/hooks/checkpoint.test.js). The
 // reader itself: test/hooks/owner-reader.test.js; a prompt that is not the owner's: test/mods/user-prompt-submit.test.ts.
 
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
 const {
-  mods, counts, said: answered, WORDS, ORDER_WORDS,
+  mods, counts, said: answered, heard, movingClock, WORDS, ORDER_WORDS,
 } = require('../lib/mods-inputs');
 const {
   SHIP_CHATS, chatName, chatted, shipOpens, question, passesOf, stopped, answered: answeredOver,
@@ -30,7 +31,7 @@ const reader = (answer) => {
 /** What wordsIn resolves for the message, and the calls its reader saw. */
 const wordsOf = async (prompt, answer = NO_ANSWER, skip = undefined) => {
   const r = reader(answer);
-  return { got: await mods('triggers').wordsIn(prompt, r.read, skip), calls: r.calls };
+  return { got: await heard(prompt, r.read, { skip }), calls: r.calls };
 };
 
 /** The words the reader was asked about for the message, [] when it was not asked. */
@@ -46,20 +47,21 @@ const mentions = (word, prompt) => {
 };
 
 describe('triggers: the table', () => {
-  test('nine words in the table\'s order, deploy after push and before triage, each a mention and an alone pattern, an unanswered reminder counting 1 and an unanswered order 0', async () => {
-    const { TRIGGERS, ORDER_WORDS: orders } = mods('triggers');
-    assert.deepStrictEqual(Object.keys(TRIGGERS), ['file', 'ship', 'commit', 'push', 'deploy', 'triage', 'pass', 'compact', 'issue'], 'the words, in order');
-    assert.deepStrictEqual(orders, ['file', 'ship', 'commit', 'push', 'deploy', 'triage'], 'the order words');
+  test('nine words, six of them orders, each a mention and an alone pattern, an unanswered reminder counting 1 and an unanswered order 0', async () => {
+    const { TRIGGERS } = mods('triggers');
+    const { ORDER_WORDS: orders } = mods('acts');
+    assert.deepStrictEqual(Object.keys(TRIGGERS).sort(), WORDS.toSorted(), 'the words');
+    assert.deepStrictEqual(orders.toSorted(), ORDER_WORDS.toSorted(), 'the order words');
     for (const word of WORDS) {
       assert.ok(TRIGGERS[word].mention instanceof RegExp, `${word}: a mention pattern`);
       assert.ok(TRIGGERS[word].alone instanceof RegExp, `${word}: an alone pattern`);
     }
-    const unanswered = Object.fromEntries(WORDS.map((w) => [w, TRIGGERS[w].unanswered]));
-    assert.deepStrictEqual(unanswered, counts({ pass: 1, compact: 1, issue: 1 }), 'each word\'s count when the reader gives no answer');
+    const unheard = Object.fromEntries(WORDS.map((w) => [w, TRIGGERS[w].unheard]));
+    assert.deepStrictEqual(unheard, counts({ pass: 1, compact: 1, issue: 1 }), 'each word\'s count when the reader gives no answer');
   });
 
   test('ONCE: ship, deploy and triage are the order words one message orders at most once', () => {
-    assert.deepStrictEqual(mods('triggers').ONCE, ['ship', 'deploy', 'triage']);
+    assert.deepStrictEqual(mods('acts').ONCE, ['ship', 'deploy', 'triage']);
   });
 });
 
@@ -166,7 +168,7 @@ describe('triggers: wordsIn', () => {
     for (const answer of [answered({ pass: 1 }), NO_ANSWER]) {
       const { got, calls } = await wordsOf(message, answer);
       assert.strictEqual(got.counts.ship, 1, `ship with the reader answering ${JSON.stringify(answer)}`);
-      assert.deepStrictEqual(calls, [[message, ['deploy', 'pass', 'issue']]], 'one read, the whole message, the deploy and the words of the line that is no alone line');
+      assert.deepStrictEqual(calls.map(([text, words]) => [text, words.toSorted()]), [[message, ['deploy', 'issue', 'pass']]], 'one read, the whole message, the deploy and the words of the line that is no alone line');
     }
   });
 
@@ -225,7 +227,7 @@ describe('triggers: wordsIn', () => {
     assert.deepStrictEqual(both.calls.map(([, words]) => words), [['commit', 'push']], 'the reader is asked about commit and push');
     const shipped = await wordsOf('581 pass, 582 yes ship', answered({ ship: 1, pass: 1 }));
     assert.strictEqual(shipped.got.counts.ship, 1, '"581 pass, 582 yes ship" gives a ship');
-    assert.deepStrictEqual(shipped.calls.map(([, words]) => words), [['ship', 'deploy', 'pass', 'issue']], 'asked about every word mentioned, and the deploy, in the table\'s order');
+    assert.deepStrictEqual(shipped.calls.map(([, words]) => words.toSorted()), [['deploy', 'issue', 'pass', 'ship']], 'asked about every word mentioned, and the deploy');
   });
 
   test('a line of step words alone, or with small words that add nothing ("it", "now"), counts each with no model asked, as if each stood alone on its line; any other word on it sends it to the reader', async () => {
@@ -262,9 +264,9 @@ describe('triggers: wordsIn', () => {
 
   test('a no naming a reminder word is not kept and zeroes nothing: a bare line and the reader\'s count stand', async () => {
     const replying = (text) => async (prompt, words) => mods('owner-reader').readerAnswer(text, words);
-    const bare = await mods('triggers').wordsIn('compact\nactually dont compact yet', replying('{"compact":0,"no":["compact"]}'));
+    const bare = await heard('compact\nactually dont compact yet', replying('{"compact":0,"no":["compact"]}'));
     assert.deepStrictEqual([bare.counts, bare.noes], [counts({ compact: 1 }), []], 'a bare "compact" line, then a no');
-    const counted = await mods('triggers').wordsIn('591 doesn\'t pass, 592 pass', replying('{"pass":1,"issue":0,"no":["pass"]}'));
+    const counted = await heard('591 doesn\'t pass, 592 pass', replying('{"pass":1,"issue":0,"no":["pass"]}'));
     assert.deepStrictEqual([counted.counts, counted.noes], [counts({ pass: 1 }), []], 'the reader counting a pass and naming it in no');
   });
 
@@ -410,7 +412,7 @@ describe('triggers: release, read as ship', () => {
   });
 
   test('"no release" is a ship option, never a no to ship: "ship" then "no release" is read for the deploy alone, so a no to ship there changes nothing; "skip release" alone is no mention', async () => {
-    const got = await mods('triggers').wordsIn('ship\nno release', async (prompt, words) => mods('owner-reader').readerAnswer('{"deploy":null,"no":["ship"]}', words));
+    const got = await heard('ship\nno release', async (prompt, words) => mods('owner-reader').readerAnswer('{"deploy":null,"no":["ship"]}', words));
     assert.deepStrictEqual([got.counts, got.noes], [counts({ ship: 1 }), []], 'ship 1, no no');
     assert.strictEqual(shipPass(got), 'ship', 'the ship pass');
     assert.strictEqual(mentions('ship', 'skip release'), false, '"skip release" mentions no ship');
@@ -553,65 +555,101 @@ describe('triggers: the repo names', () => {
   /** A granted name as wordsIn or the reader lists it, a plain name or a { name } entry. */
   const nameOf = (entry) => (typeof entry === 'string' ? entry : entry.name);
 
-  /** What wordsIn resolves for the message under `names`, each read's three arguments, and the granted names sorted. */
-  const grantsOf = async (prompt, answer = NO_ANSWER, names = NAMES) => {
-    const calls = [];
-    const read = async (...args) => {
-      calls.push(args);
-      return answer;
+  /**
+   * What wordsIn resolves for the message under NAMES, the model behind the reader answering `reply`, null for one that
+   * never does, with the open lines of the repos pass `held`; each request the model was sent; and the granted names,
+   * lowered and sorted.
+   */
+  const grantsOf = async (prompt, reply = null, held = '') => {
+    const requests = [];
+    const complete = async (request) => {
+      requests.push(request);
+      return reply === null ? { isAnswered: false, reason: 'api-error' } : { isAnswered: true, text: JSON.stringify({ no: [], ...reply }) };
     };
-    const got = await mods('triggers').wordsIn(prompt, read, undefined, names);
-    assert.ok(Array.isArray(got.repos), `${JSON.stringify(prompt)}: repos is a list, got ${JSON.stringify(got.repos)}`);
-    return { got, calls, repos: got.repos.map(nameOf).sort() };
+    const read = mods('owner-reader').ownerReader(complete, () => {}, '', movingClock());
+    const got = await heard(prompt, read, { names: NAMES, open: mods('owner-pass').openLines(held) });
+    return { got, requests, repos: got.repos.map((entry) => nameOf(entry).toLowerCase()).sort() };
   };
+  /** Whether the first request asks for the repos the message orders something in. */
+  const asksRepos = ([request]) => request?.prompt.split('\n---\n')[2].includes('"repos"') === true;
 
-  test('case 35: a bare line of names grants each with no read; a name inside a sentence asks the reader with it among the repo names; a name joined by - or / or inside a longer word is none', async () => {
+  test('case 35: a bare line of names grants each with no read; a name inside a sentence asks the reader for the repos; a name joined by - or / or inside a longer word is none', async () => {
     for (const [prompt, wanted] of [['workkit', ['workkit']], ['workkit and omega.', ['omega', 'workkit']]]) {
-      const { calls, repos } = await grantsOf(prompt);
-      assert.deepStrictEqual([repos, calls], [wanted, []], `${JSON.stringify(prompt)}: granted with no read`);
+      const { requests, repos } = await grantsOf(prompt);
+      assert.deepStrictEqual([repos, requests], [wanted, []], `${JSON.stringify(prompt)}: granted with no read`);
     }
-    const { calls } = await grantsOf('comment on workkit#619 with that', answered());
-    assert.strictEqual(calls.length, 1, 'the sentence asks the reader once');
-    assert.ok((calls[0][2] || []).map(nameOf).includes('workkit'), `the reader is asked about workkit, got ${JSON.stringify(calls[0][2])}`);
+    assert.strictEqual(asksRepos((await grantsOf('comment on workkit#619 with that', {})).requests), true, 'the sentence asks the reader');
     for (const prompt of ['my-workkit-fork', 'workkit/', 'the workkits']) {
-      const { calls: none, repos } = await grantsOf(prompt, answered());
-      assert.deepStrictEqual([repos, none], [[], []], `${JSON.stringify(prompt)}: no name, no read`);
+      const { requests, repos } = await grantsOf(prompt, {});
+      assert.deepStrictEqual([repos, requests], [[], []], `${JSON.stringify(prompt)}: no name, no read`);
     }
   });
 
-  test('case 36: the reader\'s repos are granted beside a bare line\'s; an unanswered read keeps only the bare line\'s name', async () => {
-    const message = 'workkit\ncomment on omega#3 with that';
-    const read = await grantsOf(message, answered({}, [], ['omega']));
-    assert.deepStrictEqual(read.repos, ['omega', 'workkit'], 'the bare line and the reader\'s answer');
-    const unanswered = await grantsOf(message, NO_ANSWER);
-    assert.deepStrictEqual(unanswered.repos, ['workkit'], 'no answer: the bare line alone');
-    const three = await grantsOf('file 3 issues in omega for these', answered({ file: 3 }, [], ['omega', 'omega', 'omega']));
-    assert.deepStrictEqual(three.repos, ['omega', 'omega', 'omega'], 'case 22: three ordered there');
+  test('the reader is asked for the repos wherever a message speaks of filing, or makes an issue or a pull request, with no name the kit knows in it; an order that makes neither asks for none', async () => {
+    for (const prompt of ['file the parser bug', 'open a pull request on the docs one', 'make an issue for it over there']) {
+      assert.strictEqual(asksRepos((await grantsOf(prompt, {})).requests), true, prompt);
+    }
+    for (const prompt of ['commit the docs', 'open the settings page and commit']) assert.strictEqual(asksRepos((await grantsOf(prompt, {})).requests), false, prompt);
   });
 
-  test('case 22: a name alone on its line orders one there at least: the reader is asked about it too, and its count, an approved ask or the other spelling of the repo adds the bare line none', async () => {
+  test('case 36: the reader\'s repos are granted beside a bare line\'s, one for each new issue there, no more than one message can order; an unanswered read keeps only the bare line\'s name, and so does a repos that is no list', async () => {
+    const message = 'workkit\ncomment on omega#3 with that';
+    assert.deepStrictEqual((await grantsOf(message, { repos: ['omega'] })).repos, ['omega', 'workkit'], 'the bare line and the reader\'s answer');
+    for (const reply of [null, { repos: 'omega' }]) assert.deepStrictEqual((await grantsOf(message, reply)).repos, ['workkit'], `the bare line alone, the model answering ${JSON.stringify(reply)}`);
+    const three = await grantsOf('file 3 issues in omega for these', { file: 3, repos: ['omega', 'omega', 'omega'] });
+    assert.deepStrictEqual(three.repos, ['omega', 'omega', 'omega'], 'case 22: three ordered there');
+    assert.strictEqual((await grantsOf('file them all in omega', { file: 9, repos: Array(40).fill('omega') })).repos.length, 9, 'forty');
+  });
+
+  test('case 22: a name alone on its line orders one there at least: the reader\'s own count, an approved ask or the other spelling of the repo adds the bare line none', async () => {
     const message = 'omega\nfile 3 issues in omega for these';
-    const three = await grantsOf(message, answered({ file: 3 }, [], ['omega', 'omega', 'omega']));
-    assert.deepStrictEqual([three.calls[0][2], three.repos], [['omega'], ['omega', 'omega', 'omega']], 'three ordered in words');
-    const none = await grantsOf(message, answered());
+    const three = await grantsOf(message, { file: 3, repos: ['omega', 'omega', 'omega'] });
+    assert.deepStrictEqual(three.repos, ['omega', 'omega', 'omega'], 'three ordered in words');
+    const none = await grantsOf(message, {});
     assert.deepStrictEqual(none.repos, ['omega'], 'the reader counts none: the bare line alone');
-    const spelled = await grantsOf('me/omega\nmake one in omega for this', answered({}, [], ['omega']));
-    assert.deepStrictEqual(spelled.repos, ['omega'], 'one repo, spelled two ways');
+    const spelled = await grantsOf('me/omega\nmake one in omega for this', { repos: ['omega'] });
+    assert.strictEqual(spelled.repos.length, 1, `one repo, spelled two ways, got: ${spelled.repos}`);
     const agent = '- **9.1 File it on me/omega?**\n- **10.1 File the timeout bug as an issue on me/omega?**';
     const { passes } = await answeredOver(stopped(passesOf(), agent), '9.1 yes, 10.1 yes\nomega', { agent, names: NAMES, reader: { approve: /./ } });
     assert.strictEqual(passes.repos, 'me/omega\nme/omega', 'case 23: two asks approved, the name beside them');
   });
 
-  test('case 37: two roster folders named omega with different origins: omega alone grants neither, ITW-Creative-Works/omega grants that one', async () => {
-    const files = { '/w/home/.workkit/.repos.json': JSON.stringify({ repos: { '/w/a/omega': 'enabled', '/w/b/omega': 'enabled' } }) };
-    const names = await mods('optin').repoNames({ HOME: '/w/home' }, async (p) => files[p] ?? null);
-    const bare = await grantsOf('omega', answered(), names);
-    assert.deepStrictEqual(bare.got.repos, [], 'a name two folders share grants neither');
-    const slug = await grantsOf('ITW-Creative-Works/omega', answered(), names);
-    assert.strictEqual(slug.got.repos.length, 1, `the slug form grants one, got ${JSON.stringify(slug.got.repos)}`);
-    const [granted] = slug.got.repos;
-    const spelled = typeof granted === 'string' ? granted : granted.slug;
-    assert.strictEqual(String(spelled).toLowerCase(), 'itw-creative-works/omega', `the grant is that slug, got ${JSON.stringify(granted)}`);
+  test('a message that is one a/b and nothing else orders an item there where it is a repo of the list or one an open ask names; any other a/b orders none, and asks no model', async () => {
+    assert.deepStrictEqual((await grantsOf('me/omega')).repos, ['me/omega'], 'on the list');
+    for (const prompt of ['n/a', '24/7', 'yes/no', 'src/app', 'docs/readme.md', 'someone/else', 'other/omega']) {
+      const { repos, requests } = await grantsOf(prompt);
+      assert.deepStrictEqual([repos, requests], [[], []], prompt);
+    }
+    const ask = 'ask new 5.1 create someone/else 1 File the ruling on someone/else?';
+    assert.deepStrictEqual((await grantsOf('Someone/Else', {}, ask)).repos, ['someone/else'], 'the repo asked for');
+    assert.deepStrictEqual((await grantsOf('n/a', {}, ask)).repos, [], 'another a/b while that ask waits');
+  });
+
+  test('a message that is one a/b with an order word on a side is read as any line with a word, one read, and orders what the reader counts', async () => {
+    for (const [prompt, reply, wanted] of [
+      ['commit/push', { commit: 1, push: 1 }, { commit: 1, push: 1 }],
+      ['ship/deploy', { ship: 1, deploy: 'go' }, { ship: 1, deploy: 1 }],
+      ['Push/done.', { push: 1 }, { push: 1 }],
+    ]) {
+      const { got, requests, repos } = await grantsOf(prompt, { deploy: null, ...reply });
+      assert.deepStrictEqual([got.counts, requests.length, repos], [counts(wanted), 1, []], prompt);
+    }
+  });
+
+  test('a name the reader gives orders an item as he wrote it: the name where it stands alone, the whole owner/name where it stands only after an owner, none for a part of a longer name', async () => {
+    const ordered = async (prompt, name = 'omega') => (await grantsOf(prompt, { file: 1, repos: [name] })).repos;
+    for (const prompt of ['file it in omega-docs', 'file it in omega.docs', 'file it in my-omega', 'file it in me/omega_docs', 'file what example.com/omega says']) {
+      assert.deepStrictEqual(await ordered(prompt), [], prompt);
+    }
+    for (const prompt of ['file it in omega.', 'file it in omega - the parser bug', 'file it in "omega"', 'file it in omega, as other/omega did']) {
+      assert.deepStrictEqual(await ordered(prompt), ['omega'], prompt);
+    }
+    for (const [prompt, whole] of [
+      ['file it in me/omega', 'me/omega'], ['File it in Me/Omega.', 'me/omega'], ['file an issue in other/omega', 'other/omega'],
+      ['file it on https://github.com/other/omega/issues', 'other/omega'],
+    ]) {
+      for (const name of ['omega', whole]) assert.deepStrictEqual(await ordered(prompt, name), [whole], `${prompt}, the reader answering ${name}`);
+    }
   });
 });
 
@@ -627,12 +665,12 @@ describe('triggers: the owner\'s answer to what is open', () => {
       calls.push(args);
       return answer;
     };
-    return { got: await mods('triggers').wordsIn(prompt, read, undefined, [], open), calls };
+    return { got: await heard(prompt, read, { open }), calls };
   };
 
   test('with something open, a message that mentions no word goes to the reader once with the open lines, and the lines it approves and refuses are the message\'s', async () => {
     const { got, calls } = await answerTo('sure, do it, and never mind web', answered({}, [], [], [ASK], [GRANT]));
-    assert.deepStrictEqual(calls, [['sure, do it, and never mind web', [], [], OPEN]], 'one read: the whole message, no word, no name, the open lines');
+    assert.deepStrictEqual(calls.map(([message, words, , open]) => [message, words, open]), [['sure, do it, and never mind web', [], OPEN]], 'one read: the whole message, no word, the open lines');
     assert.deepStrictEqual([got.approved, got.refused, got.outcome], [[ASK], [GRANT], 'read'], 'the answer');
   });
 

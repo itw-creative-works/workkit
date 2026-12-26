@@ -12,7 +12,7 @@ const { ok, skip } = require('../lib/voice');
 const { nativePath } = require('../lib/platform');
 const { hasOrigin } = require('../lib/git');
 const { isFile } = require('../lib/lock');
-const { readOrNull } = require('../lib/read');
+const { isSameText, readOrNull } = require('../lib/read');
 const { writeWhole } = require('../lib/write');
 const { checksLeaves, splitLeaf, SEP, trim } = require('../lib/checks-leaves');
 const { CALLER } = require('../ship/caller');
@@ -166,7 +166,7 @@ const writeCaller = (run, text, branch) => {
   const dest = path.join(run.root, CALLER);
   const had = isFile(dest);
   const old = had ? readOrNull(dest) : null;
-  if (old === text) {
+  if (isSameText(old, text)) {
     skip(`checks: ${CALLER} is the kit's caller`);
     return;
   }

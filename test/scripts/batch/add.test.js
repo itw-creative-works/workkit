@@ -329,17 +329,17 @@ describe('workkit batch add: an issue the plan holds', () => {
     assert.deepStrictEqual(world.plan(), { batches: [batchOf('two', 'waiting', issue(5)), batchOf('three', 'waiting', issue(7), issue(2))] });
   });
 
-  test('app#2 in batch 3: add app#2 --batch 3 and add app#2 --new are each refused with three holds it already, and the plan file is as it was', () => {
+  test('app#2 in batch 3: add app#2 --batch 3 and add app#2 --new are each refused with three holds it already, and every batch is as it was', () => {
     const world = shownWorld({
       issues: ISSUES,
       plans: { app: { batches: [batchOf('one', 'waiting', issue(5)), batchOf('two', 'waiting', issue(9)), batchOf('three', 'waiting', issue(7), issue(2))] } },
     });
-    const before = world.planText();
+    const before = [world.plan(), world.ids()];
     for (const args of [['add', '2', '--batch', '3'], addNew(NAME, '2')]) {
       const res = world.run(args);
       assert.notStrictEqual(res.code, 0, `${args.join(' ')} is refused (${said(res)})`);
       assert.ok(saysInOrder(res.err, ['app#2: three holds it already', 'nothing was added']), said(res));
-      assert.strictEqual(world.planText(), before, `${args.join(' ')}: the plan file as it was`);
+      assert.deepStrictEqual([world.plan(), world.ids()], before, `${args.join(' ')}: the batches as they were`);
     }
   });
 });

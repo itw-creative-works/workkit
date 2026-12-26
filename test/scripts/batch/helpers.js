@@ -57,8 +57,11 @@ const lockNamed = (text, undone = 'nothing was written') => {
   return line ? line.slice(LOCK_HEAD.length, line.length - tail.length) : null;
 };
 
-/** `plan` with each batch's id left out, so a case compares names, statuses and issues; the cases about ids read `ids`. */
-const bare = (plan) => ({ ...plan, batches: plan.batches.map((b) => Object.fromEntries(Object.entries(b).filter(([key]) => key !== 'id'))) });
+/** `object` less its key `left`. */
+const without = (left, object) => Object.fromEntries(Object.entries(object).filter(([key]) => key !== left));
+
+/** `plan` with its stamps and each batch's id left out, so a case compares names, statuses and issues; the cases about ids read `ids`. */
+const bare = (plan) => ({ ...without('stamps', plan), batches: plan.batches.map((b) => without('id', b)) });
 
 /** Each batch's id in `plan`, in order. */
 const idsOf = (plan) => plan.batches.map((b) => b.id);
@@ -80,7 +83,7 @@ const batchOf = (name, status, ...issues) => ({ name, status, issues });
  * @returns {object} `run(args, { cwd, session, env })` runs `workkit batch <args>`, `env` laid over the world's, from a
  *   repo's folder (`app` by default), a session holding the folder `hold` gave it, else its cwd repo's work folder; `startRun` without
  *   waiting, `show(opts)` is a run of `show` asserted to exit 0; `feed(request)` runs the hook's program from `app` (a string request as given, else its JSON), `startFeed` without waiting; `closeIssue(number)` closes that issue of `app` on GitHub, `relabel(number, { add, remove })` changes its labels;
- *   `plan(name)` (each id left out), `ids(name)`, `planText(name)` read a plan back, `writePlan(plan, name)` writes one, `planFile(name)` its path;
+ *   `plan(name)` (the stamps and each id left out), `ids(name)`, `planText(name)` read a plan back, `writePlan(plan, name)` writes one, `planFile(name)` its path;
  *   `hold(name, session)` writes that session's work marker holding repo `name`'s work folder, `folderOf(name)` that folder as a feed request names it; `listFile(session)`
  *   the file of that session's list, the terminal's for none; `holdLock(t)` is holdPlanLock under its env, `lockLeft()` whether the plan lock's folder is on disk
  */
@@ -158,9 +161,9 @@ const UNLISTED = (n) => `this session's last list has no batch ${n}; run workkit
 /** The `--name` and `--description` arguments of a new batch, each word its own argument, as a shell hands them. */
 const naming = (name, description) => ['--name', ...name.split(' '), '--description', ...description.split(' ')];
 
-/** One journal event of `repo#number`, worked under `session`. */
+/** One journal event of `repo#number`, worked under `session`, its time the moment the case makes it. */
 const event = (number, kind, session = SESSION, repo = APP) => ({
-  repo, number, kind, session,
+  repo, number, kind, session, ms: Date.now(),
 });
 
 /** The hook program's `events` request over `world`'s app plan. */

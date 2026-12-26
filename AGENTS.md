@@ -23,7 +23,7 @@
 ├── .github/scripts/      # each CI step's one program: ci-env.js (WORKKIT_NODE and the long temp dir, into GITHUB_ENV) · release-push.js, no argument (the scope: whether the event needs the suite, into GITHUB_OUTPUT) · ci-install.js (npm ci or npm install, by the lockfile) · ci-changelog.js (ci.yml's changelog lint, its flags)
 │                         # ci-os.js (the runners, by ci.windows) · ci-node-version.js, ci-hooks.js, ci-test.js (ci.yml's steps: the Node version, a repo's beforeInstall and afterInstall hooks, the suite) · ci-release.js (release.yml's step: the releases, then the dispatch) · ci-kit.js (the workkit-kit action's one step: its kit copied to $RUNNER_TEMP/workkit-kit)
 ├── hooks/                # hooks.json (its `modules` list) + the hooks module, resolved via ${CLAUDE_PLUGIN_ROOT}
-│   ├── register.js       # the hooks module: the thirty-one in-process hooks (eleven guards run in the `gh` and `git` shims, git's hooks and npm's script shell), the wiring, one of the two files that touch `$`
+│   ├── register.js       # the hooks module: the thirty-two in-process hooks (ten guards run in the `gh` and `git` shims, git's hooks and npm's script shell), the wiring, one of the two files that touch `$`
 │   ├── engine.js         # the other: every reader of `$` the module calls, `envOf` through `ioOf`
 │   ├── mods/             # each hook's logic and the reads they share, plain functions over plain data (facts.js: the Bash guards' facts; changed.js: a call's changed files; slug.js)
 │   └── manager/          # resources/ladder.json (the rungs and the classes; the tiers' defaults are defaults/settings.json's)
@@ -60,10 +60,10 @@
 
 ## Hooks
 
-- Thirty-one of the forty-two run in process, in the hooks module the `modules` list of `hooks/hooks.json` names.
+- Thirty-two of the forty-two run in process, in the hooks module the `modules` list of `hooks/hooks.json` names.
   - The module is `hooks/register.js`, each hook's logic in `hooks/mods/`, loaded once per session.
   - It adds the `$.workkit` noun (`hooks/mods/noun.js`, its contract `types/index.d.ts`), so a plugin that depends on the kit calls its rules (`docs/hooks.md` § The hooks module).
-- Eleven guards run in the `gh` shim, the `git` shim, git's hooks and npm's script shell, below.
+- Ten guards run in the `gh` shim, the `git` shim, git's hooks and npm's script shell, below; `safety:work-guard` and `safety:spec-guard` run in both the module and the `gh` shim.
 - Settings and the hooks log name a hook by `prefix:name`.
 - A repo that has not opted in gets none of the hooks.
   - Opting in is its own `.workkit/settings.json` saying `"enabled": true`; nothing else counts.
@@ -71,7 +71,7 @@
   - The chain after a Bash call runs when the repo it began or ended in opted in, or when it left a gh journal line from one that did.
 - The commit guards judge in git's own `pre-commit`, `commit-msg` and `pre-push` hooks, the `gh` guards in the `gh` shim, and `safety:tree-guard` in the `git` shim. `safety:ship-guard` also judges a deploy run, in npm's script shell, under `deployJudges`, which no switch stands aside.
   - The first three judge the real tree, message and argv.
-  - They sit under one gate, `sessionJudges` in `hooks/mods/gate.js`, asked of the cwd's repo; `safety:reach-guard` also asks it of the session's own project root, so it judges from any folder (`docs/hooks.md` § Where every hook stands down).
+  - They sit under one gate, `sessionJudges` in `hooks/mods/gate.js`, asked of the cwd's repo; `safety:reach-guard` and `safety:spec-guard` also ask it of the session's own project root, so they judge from any folder (`docs/hooks.md` § Where every hook stands down).
   - The `git` shim (`workflow/gitshim/git`) is on a session's PATH alone, put first there at session start.
   - The `gh` shim's secrets scan runs on every `gh` call.
 - No guard reads a command's text, but npm's script shell compares an `npx` call with the repo's deploy. `safety:capture-guard` gets one yes or no: whether the command names `.workkit/capture.md`.
@@ -97,7 +97,7 @@
   - The test library's `modCase` (`claude plugin test`) lives in `workkit-core`.
 - `workkit.js` is the one command and the from-zero entry point, a Node program `~/.local/bin/workkit` links to (on Windows also `~/.local/bin/workkit.cmd`, for cmd and PowerShell):
   - `setup [--token | --login | --bot | --home | --cloud]` · `update [--auto]` · `doctor` · `publish` · `brief [--local]` · `log [-n N] [--follow]` · `tower` · `enable` · `decline` · `heal` · `note` · `state` · `repos` · `test [paths] [--filter=<text>] [--pool=<n>]` · `tools` · `prove` · `supervise -- <command>` · `watch [--end] [suite|run|<pid>]`;
-  - the verbs with subcommands, each running `workflow/<verb>/<sub>.js` as the command's child: `public intake|mirror|close` · `issue comment|create|edit|close|transfer` · `ship commit|push|merge|release|publish|deploy|items|plan` · `review covers|mark` · `triage mark` · `batch show|add|edit|remove|move|go` · `work show|new|take` · `proof red` · `changelog lint`.
+  - the verbs with subcommands, each running `workflow/<verb>/<sub>.js` as the command's child: `public intake|mirror|close` · `issue comment|create|edit|close|transfer|check` · `ship commit|push|merge|release|publish|deploy|items|plan` · `review covers|mark` · `triage mark` · `batch show|add|edit|remove|move|go` · `work show|new|take` · `proof red` · `changelog lint`.
     - The ship's six stages, and bare `ship` (through the repo's last: `deploy` where it has a deploy script, else `publish`), run `workflow/ship/ship.js` instead.
     - A new verb of a command with `verbs` is typed in that entry's `verbs` in `COMMANDS` (`hooks/mods/commands.js`); a new ship stage is a `STAGES` word (`hooks/mods/stages.js`), and a new `ship` or `proof` subcommand its own entry, `<command> <verb>`.
       - Then its file and its help lines are written; `test/scripts/command-names.test.js` names each doc line still missing it.
@@ -187,7 +187,7 @@
       - Its answer runs from a `*-answers.js` module that loads no harness, platform or helpers file (`docs/tests.md` § The shape).
     - The test files that may still start a shell, each with its reason: `docs/tests.md` § The shape.
   - `test/lib/mods-inputs.js` is the one builder of the arguments the logic suites hand the `hooks/mods/` functions, so every suite spells a shape the same way.
-    - Its exports: `mods(name)`, `textOf`, `mergedSettings`, `stateFacts`, `reminderFacts`, `standardsState`, `runResult`, `sessionFacts`, `briefMarker`, `daysBefore`, `row` (its `user`, `say`, `result`, `tool`), `ghEntry`, `planIssue`, `planBatch`, `ghView`, `MODELS`, `REMINDER_ROOT`, `WORDS`, `ORDER_WORDS`, `counts`, `said`, `movingClock`, `readerOver`, `passFacts`, `PASS_HOME`, `chainFacts`.
+    - Exports: `mods`, `textOf`, `mergedSettings`, `stateFacts`, `reminderFacts`, `standardsState`, `runResult`, `sessionFacts`, `briefMarker`, `daysBefore`, `row` (user, say, result, tool), `ghEntry`, `planIssue`, `planBatch`, `ghView`, `MODELS`, `REMINDER_ROOT`, `WORDS`, `ORDER_WORDS`, `counts`, `said`, `shippingLine`, `heard`, `movingClock`, `readerOver`, `passFacts`, `PASS_HOME`, `chainFacts`.
   - `test/lib/mod-fixtures.mjs` is the one home of the fixtures both halves share.
     - The fixtures: `TEST_WAIT`, `OPT_IN_SHAPES`, `CAPTURE_READ`, `BG_TASK`, `BG_MAIN`, `DEFAULTS`, `MODELS`, `SESSION_NOW`, `daysBefore`, `briefMarker`, `row` (`row.say` an assistant reply), `SID`, `ghEntry`, `planIssue`, `planBatch`, `ghView`, `journalText`, `issueLink`, `openKeyLines`, `readerReply`, `refusalMiss` (the work-guard's no-folder refusal), `agentRefusal` (its refusal to a subagent).
     - `mod-world.ts` re-exports all but `TEST_WAIT`, `CAPTURE_READ`, `BG_TASK`, `BG_MAIN`, `refusalMiss` and `agentRefusal`, and `mods-inputs.js` only `MODELS`, `daysBefore`, `briefMarker`, `row`, `ghEntry`, `planIssue`, `planBatch` and `ghView`.
@@ -246,5 +246,5 @@
 - **Comments are reminders and directions.** One to four lines saying the one thing the code cannot; a file header is one short paragraph.
   - No issue numbers, dates or history in a comment: the why lives on the issue and in the commit. The owner's `code/lint` hook bounces a longer written run or history.
 - **No em dashes, no exceptions.** Prose, comments, printed strings, tests and `CHANGELOG.md` use a colon, a comma, parentheses, a spaced hyphen or a new sentence. The CHANGELOG entry separator is a spaced hyphen.
-- **The spec is the SSOT.** Rules live in `docs/project-state.md`; skills and hooks execute them and point at it rather than restating them.
+- **The spec is the SSOT.** Rules live in `docs/project-state.md`; skills and hooks execute them and point at it rather than restating them. The issue format's headings are the one list in code, `issue-format.js` beside the board's `sweep.js` (`tower/app/targets/web/src/assets/js/libs/tower/github/`), which the gate, the forms and the board read (its § Issue anatomy).
 - **One home per fact.** Every detail lands in its topic home (`docs/<topic>.md`, a folder's README, a `SKILL.md`) and is never restated where it is pointed at from.

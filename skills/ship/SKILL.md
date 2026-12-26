@@ -134,9 +134,9 @@ user-invocable: true
      - An EMPTY diff (a release-only ship, or a `push`) has nothing to review.
      - A skipped review is one line of the reply.
      - An unfixed finding (any ≥80; under 80, past a few lines) is said or filed per the fix-or-file rule (`docs/project-state.md` § How big is one issue), never dropped.
-   - A filed finding under 80 goes on ONE issue per ship, `review notes from the <version-or-commit> ship`.
+   - A filed finding under 80 goes on ONE issue per ship, `review notes from the <version-or-commit> ship: findings not fixed`, in the issue format (spec § Issue anatomy).
      - Search open titles; add to one found; `safety:findings-guard` bounces the create while `findings.file` is off, unless a `file` grant from the owner's order, or his yes to a question that asks to file, covers it, one create per grant (`docs/hooks.md` § `safety:owner-pass`).
-     - It is a checklist line each with score and file:line, at `status:backlog` + `priority:low` + `type:enhancement`, never `status:inbox`.
+     - It is a checklist line each in its `### Plan`, with score and file:line, at `status:backlog` + `priority:low` + `type:enhancement`, never `status:inbox`.
      - No repo or session file holds the notes.
    - `covered` means the diff is not empty, and every path in it (modified, staged, untracked, deleted) and every path the last full-panel review saw changed is on disk exactly as that review saw it.
      - What it saw is recorded in the review marker by a full panel or its fix round's retouch: that makes the batch panel's review the ship's.

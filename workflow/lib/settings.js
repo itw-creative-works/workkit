@@ -9,10 +9,9 @@
 
 const path = require('path');
 const {
-  homeSlugOf, loadSettings, settingsFaults, repoSettingsFile, parseJson, isPlain,
+  homeSlugOf, loadSettings, settingsFaults, repoSettingsFile, isPlain,
 } = require('../../hooks/mods/settings.js');
 const { settingsOptedIn } = require('../../hooks/mods/gate.js');
-const { rosterFile } = require('../../hooks/mods/log.js');
 const { userDir } = require('../user-dir');
 const { readOrNull } = require('./read');
 const { nativePath } = require('./platform');
@@ -117,18 +116,15 @@ const participatingRoot = (root, undone, say) => {
 const ROSTER_UNPARSED = 'the roster does not parse';
 
 /**
- * The roster walk: each enabled roster repo (enabledRoots) that opted in, in
+ * The roster walk (rosterRootsSync): each enabled roster repo that opted in, in
  * the roster's order; no roster file is none, and null is a roster that does not parse.
  * @returns {string[]|null}
  */
 const rosterRoots = () => {
   // At the call, not at load: the cloud runner loads this file with neither beside it.
-  const { enabledRoots } = require('../../hooks/mods/optin.js');
+  const { rosterRootsSync } = require('../../hooks/mods/optin.js');
   const { home } = require('./records');
-  const text = readOrNull(rosterFile(home()));
-  const roster = parseJson(text);
-  if (text !== null && roster === null) return null;
-  return enabledRoots(roster).filter(optedIn);
+  return rosterRootsSync(home(), readOrNull);
 };
 
 module.exports = {

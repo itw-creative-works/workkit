@@ -2,10 +2,10 @@
  * workflow/identity/pass-write.js: safety:owner-pass's write of an owner prompt's passes, the hooks module's
  * program, never a verb: `node pass-write.js '{"session","home","said"}'`, `home` the machine folder and `said`
  * the prompt's read (wordsIn's, its `repos` the granted slugs), or a blocked command's grant note's (grantRead's,
- * outcome `grant`). The stamp first, then each pass under its own lock (editMarker in lib/lock.js), the lock every
- * guard's spend and give-back takes, so neither is written over; a grant note's run writes the ship pass alone, no
- * stamp. At a stop the request is `{"session","home","asks","asked","numbers","first"}`, the asks of the final reply, `first`
- * those an earlier write of it recorded: each pass, no stamp (askEdits). Its lock waits end by one deadline inside the hook's limit. Exit 0 once all are
+ * outcome `grant`). Each pass under its own lock (editMarker in lib/lock.js), the lock every guard's take and
+ * give-back takes, so neither is written over; a grant note's run writes the ship pass alone.
+ * At a stop the request is `{"session","home","asks","asked","numbers","first"}`, the asks of the final reply, `first`
+ * those an earlier write of it recorded: each pass (askEdits). Its lock waits end by one deadline inside the hook's limit. Exit 0 once all are
  * written; a failure is one stderr line and 1. CJS.
  */
 
@@ -41,9 +41,9 @@ const locked = (file, edit) => (held) => {
 };
 
 /**
- * Writes an owner prompt's passes: each of promptEdits in order (the stamp, then every pass; a grant note's
- * read, the ship pass alone), or a stop's asks, each of askEdits, through its file's locked edit, so a spend or
- * give-back that holds the lock first is carried as a held line. A deploy run's record stays while the run goes (runAlive).
+ * Writes an owner prompt's passes: each of promptEdits in order (every pass; a grant note's
+ * read, the ship pass alone), or a stop's asks, each of askEdits, through its file's locked edit, so a take or
+ * give-back that holds the lock first is carried as a held line. A run's record stays while the run goes (runAlive).
  * @param {{session: string, home: string, said?: object, asks?: object[], asked?: boolean, numbers?: string[], first?: object[]}} request
  *   the session id, the machine folder, and the prompt's read (wordsIn's, or grantRead's for a grant note) or a reply's asks
  * @param {{deadline?: number}} [options] `deadline`: the time past which no lock is waited for, each edit

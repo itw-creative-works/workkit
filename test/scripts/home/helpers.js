@@ -16,6 +16,7 @@ const {
 const { SYSTEM_PATH, NODE_DIR, homeEnv, stubToolJs, joinPath } = require('../../lib/platform');
 const { recordArgvJs, readArgv } = require('../../lib/argv-log');
 const { writeAnswered, writeGh } = require('../../lib/gh-stub');
+const { ISSUE_FORMAT } = require('../../lib/hooks-reach');
 const { STAMP } = require('../../lib/version-stamp');
 const { OMEGA_BIN } = require('./home-answers');
 
@@ -386,14 +387,14 @@ const kitFiles = (folder) => fs.readdirSync(path.join(KIT_DIR, folder), { recurs
 
 /**
  * A copy of this checkout's runner sources, its whole workflow/ folder (the
- * heal's standards.js, its siblings, forms and labels) and the hooks/mods/
- * files that folder loads, so a test can change one of them. The drift a later
- * setup exists to heal is drift in the checkout, and the real one is not a
- * test's to edit.
+ * heal's standards.js, its siblings and labels), the issue format's definition
+ * and the hooks/mods/ files that folder loads, so a test can change one of them.
+ * The drift a later setup exists to heal is drift in the checkout, and the real
+ * one is not a test's to edit.
  */
 const mkKitCopy = (root, name = 'kit-copy') => {
   const kit = path.join(root, name);
-  const srcs = new Set([...runnerPairs().map(({ src }) => path.normalize(src)), ...kitFiles('workflow'), ...kitFiles(path.join('hooks', 'mods'))]);
+  const srcs = new Set([...runnerPairs().map(({ src }) => path.normalize(src)), path.normalize(ISSUE_FORMAT), ...kitFiles('workflow'), ...kitFiles(path.join('hooks', 'mods'))]);
   for (const src of srcs) {
     const dest = path.join(kit, src);
     fs.mkdirSync(path.dirname(dest), { recursive: true });

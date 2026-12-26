@@ -12,6 +12,9 @@
   "findings": {
     "file": false
   },
+  "decisions": {
+    "ask": "some"
+  },
   "logs": {
     "dir": ".workkit/logs"
   },

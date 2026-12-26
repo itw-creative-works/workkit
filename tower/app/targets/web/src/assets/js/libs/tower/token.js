@@ -25,7 +25,7 @@ export const tokenCard = (options = {}) => `<div class="card h-100">
   <div class="card-body">
     <div class="omega-panel-head mb-3"><span>GitHub token</span></div>
     <p>This copy of Workkit has no data of its own - it reads your GitHub issues live from your browser, and moves and files them there too. Hand it a token and it works exactly like the dashboard on your machine.</p>
-    ${options.problem ? `<div class="alert alert-warning" data-token-problem>${esc(options.problem)}</div>` : ''}
+    ${options.problem ? `<div class="alert alert-warning" role="alert" data-token-problem>${esc(options.problem)}</div>` : ''}
     <form data-token-form>
       <div class="mb-3">
         <label class="form-label" for="tower-token-input">GitHub token</label>

@@ -170,7 +170,18 @@ describe('standards.js: the workkit-checks.yml caller', () => {
     w.done();
   });
 
-  test('a caller that already matches is compared before any temp file: a folder that takes no new file still heals clean', { skip: skipWithoutModes('a read-only folder does not stop a write') }, () => {
+  test('a caller a Windows checkout gave \\r\\n line ends is the kit\'s: not written, and no line of it named as the repo\'s own', () => {
+    const w = trunkWorld();
+    w.heal();
+    const checkedOut = w.read().replaceAll('\n', '\r\n');
+    w.write(checkedOut);
+    const output = w.heal();
+    assert.strictEqual(w.read(), checkedOut, `the file was never rewritten, got: ${output}`);
+    assert.strictEqual(warnings(output).length, 0, 'and nothing to move');
+    w.done();
+  });
+
+  test('a caller that already matches is compared before any temp file:a folder that takes no new file still heals clean', { skip: skipWithoutModes('a read-only folder does not stop a write') }, () => {
     const w = trunkWorld();
     w.heal();
     const once = w.read();

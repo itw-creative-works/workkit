@@ -62,10 +62,10 @@
     - `issue list|view|edit|comment|close|create`, `label list|create|edit` and `auth status` (`workflow/identity/rest.js`);
     - `pr create|list|view|checks|merge` (`rest-pr.js` beside it);
     - `release view` (`rest-release.js`).
-  - The kit's one GraphQL read is served too: the issues read (`issuesReadArgv` in `hooks/mods/gh.js`), which `workkit batch`'s catch-up, the commit gate, the ship and the proof and spec guards make.
+  - The kit's one GraphQL read is served too: the issues read (`issuesReadArgv` in `hooks/mods/gh.js`), which every caller of `readIssues` there makes: the guards, `workkit batch`'s catch-up, and every caller of `ghIssues` (`workflow/public/lib.js`).
     - `rest.js` reads the query back (`issuesQueryOf`) and makes one `gh api repos/<owner>/<repo>/issues/<n>` per number, each its own bounded child (`GH_TIMEOUT_MS`), plus the first page of each issue's comments route (100, as GraphQL's first page) when `comments` is asked and it has some. The kit reads an issue with more again by `gh issue view`, as on a machine.
     - At most `READS_AT_ONCE` (16, `hooks/mods/gh.js`) issues are read at once, the next started as one ends: a wider fan-out from one process measured slower on a Mac.
-    - So a read of 100 issues runs in seven waves, and the kit's bounded callers (`boundedRead` in `workflow/public/lib.js`: `workkit batch`'s catch-up, the ship's release and close reads) bound an issues read in a cloud session by all seven, two reads per issue, `issuesReadBound`: 70 seconds, against 5 on a machine.
+    - So a read of 100 issues runs in seven waves, and the kit's bounded callers (`boundedRead` in `workflow/public/lib.js`: `workkit batch`'s catch-up, and every caller of `ghIssues`) bound an issues read in a cloud session by all seven, two reads per issue, `issuesReadBound`: 70 seconds, against 5 on a machine.
     - It prints GraphQL's answer shape: `{ data: { repository: { i0: {...}, ... } } }`, each field made from REST's issue by `ISSUE_READ_FIELDS`, the one table of the fields, a merged pull request's state `MERGED`.
     - An issue that is not there, REST's 404 or a deleted one's 410 Gone, is that alias null beside a `NOT_FOUND` error naming its path, the line `gh: Could not resolve to an issue or pull request with the number of <n>.` on stderr and exit 1, as gh answers a missing issue, the rest still read.
     - Any other refusal is relayed whole, its stderr and exit, so every issue of the read is unread with the proxy's cause.
@@ -74,6 +74,8 @@
     - A cloud session is always on its own `claude/<name>` branch, so `workkit ship` takes the branch path: its `push` pushes that branch, and its `merge` stage opens the PR through `pr list` and `pr create`, waits for the PR's run, and merges it with `pr merge --merge --delete-branch`.
     - After the merge the session fast-forwards its own branch to the default branch (`git pull --ff-only origin <default>`), so a second ship pushes there again.
   - `gh api` on a REST route works as it does anywhere.
+    - So the look for issues out of the format at session start, one page of the repo's issues over REST, runs there too ([`hooks.md`](hooks.md) § `docs:state-check`).
+  - A session's built-in GitHub tools file and edit issues around `gh`, so one that names a repo with workkit is refused and sent back to `gh issue create` or `gh issue edit` ([`hooks.md`](hooks.md) § `safety:spec-guard`).
   - Every verb the shim passes to the real gh gets the clone's repo as `GH_REPO`.
     - So `repos/{owner}/{repo}` placeholders and `gh run list` name the clone's repo, whatever host its proxy origin names.
 - **The pr verbs.** Every one takes `--repo`/`-R`.

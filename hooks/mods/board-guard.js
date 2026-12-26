@@ -6,7 +6,7 @@
 
 import { repoPathOf } from './optin.js';
 import { bulletsOn, rootSettings, shapePaths } from './settings.js';
-import { plural, rowsOf } from './text.js';
+import { fenceAfter, plural, rowsOf } from './text.js';
 
 export const AGENTS_MAX_LINES = 250;
 export const AGENTS_MAX_BYTES = 400;
@@ -57,28 +57,14 @@ export function boardGuardVerdict(path, text, spec = 'docs/project-state.md') {
 }
 
 export const SHAPE_EXEMPT = ['CHANGELOG.md', 'LICENSE.md'];
-// The issue forms' folders: a form is an issue body, its `## Spec` line read literally.
-export const SHAPE_EXEMPT_DIRS = ['ISSUE_TEMPLATE', 'issue-forms'];
+// The issue forms' folder: a form is an issue body, no doc.
+export const SHAPE_EXEMPT_DIRS = ['ISSUE_TEMPLATE'];
 
 // What a line outside front matter and fences may open with, after its indent:
 // a heading, a list marker, a table row, a quote, a tag, a placeholder, or it is
 // a rule line or an import line (`@` and a path with no space, alone).
 const SHAPED = /^(#|[-*+] |\d+\. |\||>|<|\{\{|\{%|---\s*$|@\S+\s*$)/;
 const RULE = /^---\s*$/;
-const FENCE_OPEN = /^(`{3,}|~{3,})/;
-const FENCE_LINE = /^(`+|~+)$/;
-
-// Whether a line closes a fence opened by `opener`: only a run of its character, at least as long.
-const closesFence = (line, opener) => {
-  const run = FENCE_LINE.exec(line.trim())?.[1];
-  return run !== undefined && run[0] === opener[0] && run.length >= opener.length;
-};
-
-// The run a line opens a fence with, or null: a backtick fence's info string holds no backtick.
-const fenceOpener = (line) => {
-  const run = FENCE_OPEN.exec(line)?.[1];
-  return run === undefined || (run[0] === '`' && line.includes('`', run.length)) ? null : run;
-};
 
 /**
  * A markdown text against the doc shape: its paragraph lines, and its lines
@@ -93,17 +79,14 @@ export function docShape(text) {
   const close = RULE.test(rows[0] ?? '') ? rows.findIndex((row, i) => i > 0 && RULE.test(row)) : -1;
   const prose = [];
   const dense = [];
-  let fence = null;
+  let fence = '';
   rows.forEach((row, i) => {
     if (i <= close) return;
     if (encoder.encode(row).length > AGENTS_MAX_BYTES) dense.push(i + 1);
+    const was = fence;
+    fence = fenceAfter(row, was);
     const line = row.trimStart();
-    if (fence !== null) {
-      if (closesFence(line, fence)) fence = null;
-      return;
-    }
-    fence = fenceOpener(line);
-    if (fence === null && line.trim() !== '' && !SHAPED.test(line)) prose.push(i + 1);
+    if (!was && !fence && line !== '' && !SHAPED.test(line)) prose.push(i + 1);
   });
   return { prose, dense, rows };
 }

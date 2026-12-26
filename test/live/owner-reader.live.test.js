@@ -9,7 +9,7 @@
 
 const assert = require('node:assert/strict');
 const { describe, test, needs, start, mkTmp } = require('../lib/harness');
-const { mods, movingClock } = require('../lib/mods-inputs');
+const { mods, heard, movingClock } = require('../lib/mods-inputs');
 const {
   REPLY, RECOMMENDED, BUT_5_1, AGAINST, SHIP_CHATS, chatName, chatted, LEFT, shipOpens, question, passesOf, passAsk, recorded, stopped, asksRead, answered, grantsOf, asksOf,
 } = require('../lib/asks-world');
@@ -221,26 +221,30 @@ const answerTo = async (t, {
 };
 
 /**
- * What wordsIn reads in the message with nothing open, the model behind the reader, its later tries included, and the
- * words and repo names the reader was asked about, null when it was not asked. A model that never answers counts as the
- * prompt does: an order word orders nothing and a repo name grants nothing, while a reminder word counts once.
+ * What wordsIn reads in the message with nothing open, the model behind the reader, its later tries included; the words the
+ * reader was asked about, null when it was not asked, and whether it was asked for repos. A model that never answers counts as
+ * the prompt does: an order word orders nothing and a repo name grants nothing, while a reminder word counts once.
  */
 const readOf = async (t, message) => {
-  const mentioned = { words: null, names: null };
-  const reader = mods('owner-reader').ownerReader((request) => answerTo(t, request), (line) => t.diagnostic(line), '', movingClock());
-  const got = await mods('triggers').wordsIn(message, (prompt, words, names, open) => {
-    Object.assign(mentioned, { words, names });
-    return reader(prompt, words, names, open);
-  }, undefined, NAMES);
-  return { got, ...mentioned };
+  const asked = { words: null, isAskedRepos: false };
+  const complete = (request) => {
+    asked.isAskedRepos = request.prompt.split('\n---\n')[2].includes('"repos"');
+    return answerTo(t, request);
+  };
+  const reader = mods('owner-reader').ownerReader(complete, (line) => t.diagnostic(line), '', movingClock());
+  const got = await heard(message, (prompt, words, ...rest) => {
+    asked.words = words;
+    return reader(prompt, words, ...rest);
+  }, { names: NAMES });
+  return { got, ...asked };
 };
 
 describe('owner-reader live: case 64', LIVE, () => {
   for (const [message, { repos, ...countsWanted }] of [...CASES, ...HELD_OUT]) {
     test(`${JSON.stringify(message)} gives ${JSON.stringify({ ...countsWanted, repos })}`, async (t) => {
-      const { got, words, names } = await readOf(t, message);
+      const { got, words, isAskedRepos } = await readOf(t, message);
       for (const word of Object.keys(countsWanted)) assert.ok((words || []).includes(word), `the reader is asked about ${word}`);
-      if (repos) assert.ok((names || []).length > 0, 'the reader is asked about a repo name');
+      if (repos) assert.ok(isAskedRepos, 'the reader is asked for the repos');
       for (const [word, n] of Object.entries(countsWanted)) assert.strictEqual(got.counts[word], n, word);
       if (repos) assert.deepStrictEqual(got.repos.map(nameOf).sort(), repos, 'the repos granted');
     });
@@ -266,6 +270,34 @@ describe('owner-reader live: cases 22 and 23, new issues on the repo of an open 
     test(`${JSON.stringify(message)} opens ${repos.join(', ')}`, async (t) => {
       const { passes } = await answered(stopped(passesOf(), agent), message, { agent, names: NAMES, reader: (request) => answerTo(t, request) });
       assert.deepStrictEqual(grantsOf(passes).filter((line) => /omega$/.test(line)), repos);
+    });
+  }
+});
+
+// A new issue he orders beside a yes may miss one try of three, one question more for him; one he did not order never opens.
+describe('owner-reader live: cases 80 and 81, a second order beside a yes, a repo by the name he says', LIVE, () => {
+  const FOLDERS = ['acme-web', 'field-notes', 'omega', 'omega-docs'].map((name) => ({ name, dir: `/repos/${name}` }));
+  const agent = '- **13. The settings page:** it loses what was typed.\n  - **13.1 File it on me/acme-web?**';
+  /** The repos his message opens a new issue on, one for each, by their folders' names, sorted. */
+  const openedBy = async (t, message) => {
+    const { passes } = await answered(stopped(passesOf(), agent), message, { agent, names: FOLDERS, reader: (request) => answerTo(t, request) });
+    // An ask's repo stands there by its slug, one he ordered by its name.
+    const { reposNamed } = mods('optin');
+    return grantsOf({ repos: passes.repos }).flatMap((given) => reposNamed(given.split('/').pop(), FOLDERS).map(({ name }) => name)).sort();
+  };
+  const beside = (name) => `we can file one in ${name} about the missing map, visitors look for it before anything else. and 13.1 yes file it, start on that today`;
+
+  for (const [n, message, wanted, least] of [
+    [80, beside('acme'), ['acme-web', 'acme-web'], 2],
+    [80, beside('omega'), ['acme-web', 'omega'], 2],
+    [81, '13.1 yes file it in acme, and work on it now', ['acme-web'], 3],
+    [81, '13.1 yes, maybe someday we do one in omega too', ['acme-web'], 3],
+  ]) {
+    test(`case ${n}: ${JSON.stringify(message)} opens ${wanted.join(' and ')}, on ${least} tries of three at least`, async (t) => {
+      const tries = await Promise.all([1, 2, 3].map(() => openedBy(t, message)));
+      const right = tries.filter((opened) => opened.join() === wanted.join());
+      assert.ok(right.length >= least, `got: ${JSON.stringify(tries)}`);
+      assert.deepStrictEqual(tries.filter((opened) => opened.length > wanted.length), [], 'no try opens more');
     });
   }
 });

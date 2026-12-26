@@ -251,6 +251,8 @@ claude plugin install workkit@workkit
     - `autoEnable`, whether workkit sets itself up in every repo you work in (off when absent; no repo's own file can turn it on, [Opting a repo in](#opting-a-repo-in));
     - the bot identity's `identity.tokenUrl`, the token service's address, the hosted one when absent;
     - `findings.file`, whether an agent files its findings as issues instead of saying them in chat (off when absent; a repo's own `.workkit/settings.json` can override it);
+    - `decisions.ask`, how often Claude asks you to decide while it plans and builds: `all`, `some` or `few` (`some` when absent; a repo's own `.workkit/settings.json` can override it);
+      - What each level asks, and where the choices made without you are written: [`project-state.md`](project-state.md#who-decides) § Who decides.
     - `commit.attribution`, whether a commit may credit Claude (allowed when absent; `false` has `safety:commit-attribution` refuse a Claude author or committer identity and a Claude attribution line, [`hooks.md`](hooks.md) § `safety:commit-attribution`, and the release's thanks leave a Claude author out; a repo's own `.workkit/settings.json` can override it);
     - `docs.bullets`, whether a markdown write must keep the doc shape (off when absent; a repo's own `.workkit/settings.json` can override it);
     - `docs.paths`, which markdown that check judges (the kit default when absent, [`hooks.md`](hooks.md) § `docs:board-guard`; a repo's own `.workkit/settings.json` can override it);

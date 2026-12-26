@@ -4,11 +4,12 @@
 
 const fs = require('fs');
 const path = require('path');
+const { copyHooksReach } = require('./hooks-reach');
 
 const KIT_ROOT = path.join(__dirname, '..', '..');
 
 /**
- * Copy the named kit folders into `root` and write the manifest beside them.
+ * Copy the named kit folders into `root`, `hooks` with the files it loads outside itself, and write the manifest beside them.
  * @param {string} root - the copy's root, created as needed
  * @param {object} [opts]
  * @param {string} [opts.version] - the version the manifest carries
@@ -17,6 +18,7 @@ const KIT_ROOT = path.join(__dirname, '..', '..');
  */
 const mkPluginCopy = (root, { version = '0.0.0', dirs = ['workflow'] } = {}) => {
   for (const dir of dirs) fs.cpSync(path.join(KIT_ROOT, dir), path.join(root, dir), { recursive: true });
+  if (dirs.includes('hooks')) copyHooksReach(root);
   fs.mkdirSync(path.join(root, '.claude-plugin'), { recursive: true });
   fs.writeFileSync(path.join(root, '.claude-plugin', 'plugin.json'), `{ "name": "workkit", "version": "${version}" }\n`);
   return path.join(root, 'workflow');

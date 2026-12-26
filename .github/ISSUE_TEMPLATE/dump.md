@@ -6,10 +6,22 @@ labels: "status:inbox, type:idea"
 assignees: ""
 ---
 
-## Description
+## Problem
 
-<!-- Anything, in any order. Triage routes each item into its own issue and closes this one with the filed trail. -->
+<!-- What happens now, and why it matters. -->
 
-## Spec
+## Reproduce
 
-None needed: small item.
+<!-- Where to look, what to run, or both. -->
+
+## Solution
+
+<!-- What should happen instead. -->
+
+## Done
+
+<!-- What a person can see or run to know it is done. -->
+
+## Decisions
+
+<!-- Open questions on top, then each choice made and who made it. -->

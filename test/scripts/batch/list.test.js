@@ -372,15 +372,16 @@ describe('workkit batch: a plan file holding keys no plan defines', () => {
   const PLAN = idsOn(THREE);
   // The same plan under an older write: a count beside the batches, and a number on each.
   const OLD = { numbered: 4, batches: PLAN.batches.map((b, i) => ({ ...b, shown: i + 1 })) };
+  const LEFT = event(3, 'leave');
 
-  for (const [what, write, batches] of [
-    ['a show', (w) => w.show(), PLAN.batches],
-    ['the feed\'s leave of app#3', (w) => fed(w, event(3, 'leave')), PLAN.batches.slice(0, 2)],
+  for (const [what, write, stamped, left] of [
+    ['a show, which moves no issue in or out', (w) => w.show(), 'no stamps key', PLAN],
+    ['the feed\'s leave of app#3', (w) => fed(w, LEFT), 'app#3\'s stamp alone', { batches: PLAN.batches.slice(0, 2), stamps: [{ repo: APP, number: 3, ms: LEFT.ms }] }],
   ]) {
-    test(`numbered and shown, then ${what}: both are gone from the file, and the rest is as it was`, () => {
+    test(`numbered and shown, then ${what}: both are gone from the file, which holds ${stamped}, and the rest is as it was`, () => {
       const world = mkBatchWorld({ issues: BOARD, plans: { app: OLD } });
       write(world);
-      assert.deepStrictEqual(JSON.parse(world.planText()), { batches });
+      assert.deepStrictEqual(JSON.parse(world.planText()), left);
     });
   }
 });

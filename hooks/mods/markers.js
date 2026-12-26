@@ -1,6 +1,6 @@
 /**
  * hooks/mods/markers.js: the files the hooks name by content: the review,
- * triage, checkpoint, suite and package markers, the one builder of the session-keyed ones (the work marker, the batch list and the crew record among them), the owner passes' files (PASSES in owner-pass.js, their writer and edits there) and their session read, their owner message's stamp file, a hook's marker write that says its failure, the gh shim's journals
+ * triage, checkpoint, suite and package markers, the one builder of the session-keyed ones (the work marker, the batch list and the crew record among them), the owner passes' files (PASSES in acts.js, their writer and edits in owner-pass.js) and their session read, a hook's marker write that says its failure, the gh shim's journals
  * and the read of what a call changed in them, a file's age, and
  * the folder Git Bash means by a path the shell spelled, which the module's
  * variables and the guard facts go through, the home variables that rule
@@ -263,13 +263,6 @@ export const changeTrackerPath = (root, home) => markerPath('claude-change-track
  */
 export const passPath = (pass, sessionId, home) => sessionMarkerPath(`claude-${pass}-pass`, sessionId, home);
 
-// The session's file `pathOf(session, home)` names, for the session in CLAUDE_CODE_SESSION_ID under
-// the machine folder the variables name; null with no session id.
-const sessionFileOf = (env, pathOf) => (env.CLAUDE_CODE_SESSION_ID ? pathOf(env.CLAUDE_CODE_SESSION_ID, userDirOf(env)) : null);
-
-// The text at a session file's path through the facts' read; null for no path, which reads nothing.
-const sessionRead = (facts, path) => (path ? facts.read(path) : null);
-
 /**
  * The pass file of the session in CLAUDE_CODE_SESSION_ID, under the machine
  * folder the variables name; null with no session id.
@@ -277,7 +270,7 @@ const sessionRead = (facts, path) => (path ? facts.read(path) : null);
  * @param {object} env the variables as a guard reads them (guardEnv in facts.js)
  * @returns {string|null}
  */
-export const sessionPassPath = (pass, env) => sessionFileOf(env, (session, home) => passPath(pass, session, home));
+export const sessionPassPath = (pass, env) => (env.CLAUDE_CODE_SESSION_ID ? passPath(pass, env.CLAUDE_CODE_SESSION_ID, userDirOf(env)) : null);
 
 /**
  * The text of the pass the call's session holds (sessionPassPath); null with
@@ -286,33 +279,10 @@ export const sessionPassPath = (pass, env) => sessionFileOf(env, (session, home)
  * @param {{env: object, read: function}} facts the call's facts (facts.js bashFacts)
  * @returns {Promise<string|null>}
  */
-export const heldPass = async (pass, facts) => sessionRead(facts, sessionPassPath(pass, facts.env));
-
-/**
- * The file safety:owner-pass stamps a session's passes in, one count per owner message
- * (nextStamp in owner-pass.js), `markers/claude-pass-stamp/<session>` (sessionMarkerPath):
- * a give-back gives nothing back once it reads a stamp other than the one the spend read.
- * @param {string} sessionId the session id (CLAUDE_CODE_SESSION_ID)
- * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
- * @returns {string}
- */
-export const passStampPath = (sessionId, home) => sessionMarkerPath('claude-pass-stamp', sessionId, home);
-
-/**
- * The pass stamp file of the session in CLAUDE_CODE_SESSION_ID (passStampPath), as
- * sessionPassPath finds a pass file; null with no session id.
- * @param {object} env the variables as a guard reads them (guardEnv in facts.js)
- * @returns {string|null}
- */
-export const sessionPassStampPath = (env) => sessionFileOf(env, passStampPath);
-
-/**
- * The stamp of the owner message whose passes the call's session holds (sessionPassStampPath);
- * null with no session id, which reads nothing, and where there is no file.
- * @param {{env: object, read: function}} facts the call's facts (facts.js bashFacts)
- * @returns {Promise<string|null>}
- */
-export const heldPassStamp = async (facts) => sessionRead(facts, sessionPassStampPath(facts.env));
+export async function heldPass(pass, facts) {
+  const path = sessionPassPath(pass, facts.env);
+  return path ? facts.read(path) : null;
+}
 
 /**
  * A hook's marker written through `io.write`, which throws on a failure; the

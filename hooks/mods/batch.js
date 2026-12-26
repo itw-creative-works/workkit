@@ -3,9 +3,9 @@
  * text, the open issues no batch holds, each batch's status, the batch in
  * hand and its ``**[<work> • Batch N/M • <name> • `<status>`]**`` line, the one heal every written plan has been
  * through (its fields, issues, names, ids and order), the open batches an issue may join, which a claim and
- * `workkit batch add` read alike, the journal's events and the plan after them, the plan after a catch-up from
- * GitHub, a claimed `agent:ok` issue moved out of its waiting batch, the
- * session's list, which a batch number is read from, the issues
+ * `workkit batch add` read alike, the time each issue last went in or out (its stamp), the journal's events
+ * and the plan after them, the plan after a catch-up from GitHub, a claimed `agent:ok` issue moved out of its
+ * waiting batch, the session's list, which a batch number is read from, the issues
  * `workkit batch add` admits and its refusal past a cap, a batch's name and description and their word
  * rule, the move, the go and its refusal of a batch holding an issue not yet specced, and the prompt's
  * line and the stop's note.
@@ -14,7 +14,7 @@
 import { BUILDING } from './gh.js';
 import { onIssue } from './markers.js';
 import { ghRepoIsHere } from './optin.js';
-import { hasLabel } from './proof.js';
+import { hasLabel, statusWords } from './proof.js';
 import { wordsOf } from './text.js';
 
 // The labels that take an issue out of the plan.
@@ -52,9 +52,29 @@ const isText = (value) => typeof value === 'string' && value !== '';
 // A list's issues, each with only its repo and number.
 const plainIssues = (issues) => issues.map((issue) => ({ repo: issue.repo, number: Number(issue.number) }));
 
+// The milliseconds a stamp is kept, one day: longer than any Bash call that could still read an older move.
+const STAMP_KEEP_MS = 86400000;
+
+// Whether a value is a whole number above 0.
+const isCount = (value) => Number.isInteger(value) && value > 0;
+
+/**
+ * Whether a value names an issue and a time: a stamp, the time its issue last went in or out of the plan, or an
+ * event (journalEvents), the time of its move.
+ * @param {*} value
+ * @returns {boolean}
+ */
+export const isStamp = (value) => isText(value?.repo) && isCount(value.number) && isCount(value.ms);
+
+// A plan's stamps as the plan's own field, no key for none.
+const stampsOf = ({ stamps }) => {
+  const kept = (Array.isArray(stamps) ? stamps : []).filter(isStamp).map(({ repo, number, ms }) => ({ repo, number, ms }));
+  return kept.length > 0 ? { stamps: kept } : {};
+};
+
 // A new plan with only the fields it defines: a batch's id, name, description, status and issues, an
-// issue's repo and number; a status outside BATCH_STATUSES is `waiting`; an id or description that is
-// no non-empty string is left out. So a rule changes nothing it was given.
+// issue's repo and number, the stamps (stampsOf); a status outside BATCH_STATUSES is `waiting`; an id or
+// description that is no non-empty string is left out. So a rule changes nothing it was given.
 const shaped = (plan) => ({
   batches: plan.batches.map((batch) => ({
     ...(isText(batch.id) ? { id: batch.id } : {}),
@@ -63,14 +83,16 @@ const shaped = (plan) => ({
     status: BATCH_STATUSES.includes(batch.status) ? batch.status : 'waiting',
     issues: plainIssues(batch.issues),
   })),
+  ...stampsOf(plan),
 });
 
 /**
  * A plan file's text read as a plan, with only the fields a plan defines; an
  * absent or blank file is the empty plan, a batch with no valid `status` is `waiting`,
  * and a batch keeps an `id` and a `description` only when each is a non-empty string.
+ * `stamps` holds the time each issue last went in or out, an entry of any other shape dropped, no key for none.
  * @param {string|null|undefined} text the file's text, null or undefined when there is none
- * @returns {{batches: Array<{id?: string, name: string, description?: string, status: 'waiting'|'building'|'complete', issues: Array<{repo: string, number: number}>}>}}
+ * @returns {{batches: Array<{id?: string, name: string, description?: string, status: 'waiting'|'building'|'complete', issues: Array<{repo: string, number: number}>}>, stamps?: Array<{repo: string, number: number, ms: number}>}}
  * @throws {Error} a text that is not JSON or holds no `batches` list: only the kit's own Node writes the
  *   file, `workkit batch` and the program the workflow:batch hook runs
  */
@@ -105,7 +127,7 @@ const rankOf = (batch) => BATCH_STATUSES.indexOf(batch.status);
  * The plan put right, the one step every written plan goes through: only the fields a plan
  * defines (shaped); complete batches first, building, then waiting, each group in the order it had; an
  * issue listed twice only where it is then first; a batch with no issue dropped; one with no name named
- * by its first issue's short form; one with no id, or an earlier batch's, given a new one.
+ * by its first issue's short form; one with no id, or an earlier batch's, given a new one. The stamps stay.
  * @param {{batches: object[]}} plan
  * @param {function(): string} newId the id maker, `crypto.randomUUID` at a write
  * @returns {{batches: object[]}} a new plan; a healed plan's is equal to it, <newId> not called
@@ -128,7 +150,7 @@ export function planHealed(plan, newId) {
     // The keys in shaped's order, so healing the plan again gives the same text.
     batches.push({ id: own, name: isText(name) ? name : shortForm(issues[0]), ...rest, issues });
   }
-  return { batches };
+  return { batches, ...stampsOf(plan) };
 }
 
 /**
@@ -138,6 +160,27 @@ export function planHealed(plan, newId) {
  * @returns {number}
  */
 export const batchIndexOf = (plan, issue) => plan.batches.findIndex((batch) => batch.issues.some((held) => sameIssue(held, issue)));
+
+// The time an issue last went in or out of a plan, undefined for one with no stamp.
+const stampOf = (plan, issue) => plan.stamps?.find((stamp) => sameIssue(stamp, issue))?.ms;
+
+/**
+ * <after> with a stamp of <ms> on each issue that only one of the two plans lists, and on each of <named> it lists, one
+ * whose stamp <after> already changed left as it is, and without the stamps more than STAMP_KEEP_MS older than <ms>.
+ * @param {{batches: object[], stamps?: object[]}} before
+ * @param {{batches: object[], stamps?: object[]}} after
+ * @param {number} ms the time of the change
+ * @param {Array<{repo: string, number: number}>} [named] the issues the change puts in by name, listed before or not
+ * @returns {{batches: object[], stamps?: object[]}} a new plan
+ */
+export function planStamped(before, after, ms, named = []) {
+  const was = { ...before, batches: without(before.batches, named) };
+  const listed = [was, after].flatMap((plan) => plan.batches.flatMap((batch) => batch.issues));
+  const moved = listed.filter((issue) => (batchIndexOf(was, issue) === -1) !== (batchIndexOf(after, issue) === -1)
+    && stampOf(before, issue) === stampOf(after, issue));
+  const kept = (after.stamps ?? []).filter((stamp) => ms - stamp.ms <= STAMP_KEEP_MS && !moved.some((issue) => sameIssue(issue, stamp)));
+  return shaped({ ...after, stamps: [...kept, ...moved.map((issue) => ({ ...issue, ms }))] });
+}
 
 /**
  * The open issues no batch of the plan holds (batchIndexOf).
@@ -467,17 +510,22 @@ export function planAfter(plan, event, { maxSize = Infinity } = {}) {
 const placesClaim = (event, session) => event.kind === 'claim' && Boolean(event.session) && event.session === session;
 
 /**
- * The session's own plan after a call's events, in order: each event moves it
- * when it lists the event's issue; a claim it does not list is placed only when
- * the event's session is set and is <session>.
- * @param {{batches: object[]}} plan the session's own plan
- * @param {Array<{repo: string, number: number, kind: string, session: string|null}>} events journalEvents's
+ * The session's own plan after a call's events, in order: an event at or before the time its issue last went in or
+ * out (stampOf) changes nothing, since two calls that overlap read one line twice; else it moves the plan when the
+ * plan lists its issue, and a claim it does not list is placed only when the event's session is set and is <session>.
+ * An issue an event puts in or takes out is stamped with the event's own time (planStamped).
+ * @param {{batches: object[], stamps?: object[]}} plan the session's own plan
+ * @param {Array<{repo: string, number: number, kind: string, session: string|null, ms: number}>} events journalEvents's
  * @param {string|null} session the session whose chain read the events
  * @param {{maxSize?: number}} [cap] planAfter's
- * @returns {{batches: object[]}} the new plan, or <plan> itself when no event moved it
+ * @returns {{batches: object[], stamps?: object[]}} the new plan, or <plan> itself when no event moved it
  */
 export function planAfterEvents(plan, events, session, cap) {
-  return events.reduce((at, event) => (batchIndexOf(at, event) !== -1 || placesClaim(event, session) ? planAfter(at, event, cap) : at), plan);
+  return events.reduce((at, event) => {
+    if (event.ms <= stampOf(at, event)) return at;
+    if (batchIndexOf(at, event) === -1 && !placesClaim(event, session)) return at;
+    return planStamped(at, planAfter(at, event, cap), event.ms);
+  }, plan);
 }
 
 // The event a status label added names, or null: `status:inbox` and `status:specced` name none.
@@ -499,15 +547,15 @@ const lineEvent = (line) => {
 /**
  * The events of a Bash call's gh journal lines (journalLines in markers.js), in
  * their order, one per issue a line names, each with the session that ran gh
- * (null for none); a line naming no repo is none.
+ * (null for none) and the line's own time; a line naming no repo is none.
  * @param {object[]} lines
- * @returns {Array<{repo: string, number: number, kind: 'claim'|'leave'|'park', session: string|null}>}
+ * @returns {Array<{repo: string, number: number, kind: 'claim'|'leave'|'park', session: string|null, ms: number}>}
  */
 export function journalEvents(lines) {
   return lines.flatMap((line) => {
     const kind = onIssue(line) && line.repo ? lineEvent(line) : null;
     return kind ? line.numbers.map((number) => ({
-      repo: line.repo, number: Number(number), kind, session: line.session || null,
+      repo: line.repo, number: Number(number), kind, session: line.session || null, ms: line.ms,
     })) : [];
   });
 }
@@ -589,7 +637,7 @@ export const placesAgentOk = (plan, seen) => agentOkApart(plan, seen).apart.leng
  */
 export function planCaughtUp(plan, seen, { maxSize = Infinity } = {}) {
   const kept = without(plan.batches, seen.filter(leaves)).filter((batch) => !shipped(batch, seen));
-  const { next, apart } = agentOkApart({ batches: kept }, seen);
+  const { next, apart } = agentOkApart({ ...plan, batches: kept }, seen);
   // Set before the placing, so no issue joins a batch GitHub shows complete.
   for (const batch of next.batches) batch.status = statusBy(batch, seen);
   return apart.reduce((at, issue) => claimPlaced(at, issue, maxSize), next);
@@ -627,7 +675,7 @@ export function seenStage(issue, seen) {
   const answer = answerOf(seen, issue);
   if (answer === undefined) return '?';
   if (isClosed(answer.state)) return 'closed';
-  return statusOf(answer.labels)?.slice('status:'.length) ?? '?';
+  return statusWords(answer.labels)[0] ?? '?';
 }
 
 // Why `add` refuses an issue, or null: one the plan holds with no other batch named, one the call
@@ -769,5 +817,5 @@ export function planEdited(plan, n, { name, description }) {
     ...(name !== undefined ? { name: stored(name) } : {}),
     ...(description !== undefined ? { description: stored(description) } : {}),
   };
-  return shaped({ batches: plan.batches.map((batch, i) => (i === n - 1 ? { ...batch, ...given } : batch)) });
+  return shaped({ ...plan, batches: plan.batches.map((batch, i) => (i === n - 1 ? { ...batch, ...given } : batch)) });
 }

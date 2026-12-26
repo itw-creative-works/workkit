@@ -57,7 +57,7 @@ claude
 - Type `/workkit:status` to see the open issues and what each one waits on.
 - No issues yet? Tell Claude what you want built, and it files the first one.
 - Then type `work on #12`, with a real issue number.
-  - Claude makes sure the issue has a spec, and asks you questions to write one if not.
+  - Claude makes sure the issue has a spec, and writes one if not, asking you the decisions that are yours.
   - Then it builds the change with tests, has it reviewed, and leaves it in your working tree for you to try.
 - When you are happy, say `ship`.
 
@@ -67,11 +67,12 @@ claude
 
 1. **Capture.** An idea becomes an issue: from an issue form, a chat note, or `workkit note "the thought"` in any shell. It lands in the inbox.
 2. **Triage.** `/workkit:triage` routes each new issue: shape it now, keep it for later, or close it.
-3. **Spec.** Each issue joins the batch of work it will be built in, and Claude writes its Spec there: what done looks like, asking you each decision. Once it is written the issue is specced, and your go on its batch accepts its Spec and starts the build, unless you marked the issue `agent:ok`.
+3. **Spec.** Each issue joins the batch of work it will be built in, and Claude writes its Spec there: how it gets built. Once it is written the issue is specced, and your go on its batch accepts its Spec and starts the build, unless you marked the issue `agent:ok`.
+   - Claude asks you the decisions that are yours, as many as the `decisions.ask` setting says, and lists the ones you would notice before your go ([docs/project-state.md § Who decides](docs/project-state.md#who-decides)).
 4. **Build.** Your chat acts as a manager. It hands the work to helper agents: one writes the code, one writes the tests, and a third checks both without seeing how they were made.
 5. **Check.** The finished work waits in the tree until you say `commit`. A commit before your check carries it as code only; your check, trying it and saying it is good, is what lets it ship.
 6. **Ship.** The flow is commit, push, release (the version and its publish), then deploy. Say `ship` (or `release`, or `deploy`) for all of it at once: Claude writes the changelog entry, then one `workkit ship` command commits, pushes, waits for CI, releases, publishes, closes the issue and deploys. Each step runs only where your repo has it, and a step already done is skipped.
-   - Each reply in a repo with something left to ship, build or plan ends on a `Next:` line naming the first step still pending, worked out from the repo itself, and the steps after it: the ship's steps first, then the next batch to build, else a batch to plan from the open issues no batch holds yet. It is a nudge; your word decides each step.
+   - Each reply in a repo with something left to ship, build or plan ends on a `Next:` line naming the first step still pending, worked out from the repo itself, and the steps after it: the ship's steps first, then the next batch to build, else a batch to plan from the open issues no batch holds yet, starting from the high priority ones. It is a nudge; your word decides each step.
    - A yes to Claude's own question opens that step too.
    - In a cloud session, on a work branch, or when you say `pr`, it all goes through one pull request the same command merges.
    - Say `commit`, `commit and push` or `push` for the same command stopped at that step, with no release, and `ship, no deploy` for all of it but the deploy.
@@ -101,9 +102,9 @@ claude
 
 | Part | Count | What it does |
 |---|---|---|
-| [Hooks](docs/hooks.md) | 42 | Run by themselves: at session start, before edits, commits and pushes, and when a reply ends. Thirty-one run inside Claude Code as one module; eleven guards run in the `gh` shim, the `git` shim, git's own commit and push hooks and npm's script shell |
+| [Hooks](docs/hooks.md) | 42 | Run by themselves: at session start, before edits, commits and pushes, and when a reply ends. Thirty-two run inside Claude Code as one module; ten guards run in the `gh` shim, the `git` shim, git's own commit and push hooks and npm's script shell |
 | [Agents](docs/agents.md) | 5 | The crew your chat delegates to, each briefed from a role template in [`briefs/`](briefs/) |
-| Skills | 9 | Procedures Claude follows when your words match, or when you type `/workkit:<name>` |
+| Skills | 8 | Procedures Claude follows when your words match, or when you type `/workkit:<name>` |
 | [Dashboard](tower/README.md) | 7 pages | `workkit tower` opens a local view of every board, the running agents, token spend, and repo health |
 | [Daily brief](jobs/README.md) | 1 job | A 9am summary of every repo, posted as a GitHub Discussion on your home repo |
 | [Test runner](packages/core/README.md) | 1 package | `workkit-core` on npm: install it with `npm i -D workkit-core`, set your test script to `workkit test`, and `npm test` runs every suite in parallel and ends on one totals line |

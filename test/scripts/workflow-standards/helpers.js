@@ -14,6 +14,7 @@ const {
 const { readArgv } = require('../../lib/argv-log');
 const { writeGh } = require('../../lib/gh-stub');
 const { OPT_IN_SHAPES } = require('../../lib/git-repo');
+const { copyHooksReach } = require('../../lib/hooks-reach');
 const { KIT_FILE } = require('../../../workflow/lib/repo');
 
 const WORKFLOW_DIR = path.join(__dirname, '..', '..', '..', 'workflow');
@@ -229,12 +230,13 @@ const linkedClaudeHome = () => {
 };
 
 // The kit folders a copied engine at <root>/workflow reads beside it, as a real
-// kit has them: the defaults its settings come through, the hooks, and the
-// runner library the hooks module loads.
+// kit has them: the defaults its settings come through, the hooks, and what the
+// two load outside themselves (copyHooksReach).
 const copyKitSiblings = (root) => {
-  for (const folder of ['defaults', 'hooks', path.join('packages', 'core')]) {
+  for (const folder of ['defaults', 'hooks']) {
     fs.cpSync(path.join(WORKFLOW_DIR, '..', folder), path.join(root, folder), { recursive: true });
   }
+  copyHooksReach(root);
 };
 
 module.exports = {

@@ -3,7 +3,7 @@
 // call's record in the session's store over the real journal files (markCall, callSince and journalSize in
 // hooks/mods/guards.js); the marker paths and fullReviewOf, the full review a review marker records; the folders
 // Git Bash means by a path, the home variables only Git Bash can read, and sessionPath, the session's PATH with the
-// git shim's folder first. editPass, promptEdits and giveBackPass: ./owner-pass.test.js. The record kept through the hooks
+// git shim's folder first. editPass, promptEdits and endRun: ./owner-pass.test.js. The record kept through the hooks
 // module: test/mods/post-tool-use-bash.test.ts; the session's PATH set through it: test/mods/session-path.test.ts.
 
 const fs = require('fs');
@@ -425,7 +425,7 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
       ['orderCovers', { held: 'agent:ok /w/app', words: ['workkit', 'ship', 'publish'] }, true],
       ['orderCovers', { held: 'agent:ok /w/app', words: ['workkit', 'ship', 'deploy'] }, false],
       ['orderCovers', { held: 'ship\ncommit\npush', words: ['git', 'add', '.'] }, false],
-      ['orderCovers', { held: 'used push /w/app a1b2c3\nused deploy 4242\nkept deploy 4343', words: ['git', 'push'] }, false],
+      ['orderCovers', { held: 'used 4141-a d16e57~refs/heads/main:a1b2c3 push\nused 4242-b - deploy\nkept 4343-c - ship', words: ['git', 'push'] }, false],
       ['orderCovers', { held: null, words: ['git', 'push'] }, false],
     ],
     // `run`: a run's result as the engine's run answers it, `isStarted: false` for one that did not start.

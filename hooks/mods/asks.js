@@ -1,58 +1,19 @@
 /**
- * hooks/mods/asks.js: the agent's asks for the owner's permission, text only: every act an ask can name
- * (ACTS), the questions of a reply and the asks in them (questionsIn, asksIn), and the line a pass file
- * holds an ask in (askLine, askOf). A plain match, no model (docs/hooks.md § safety:owner-pass). The order
- * table (ORDERS) lists what an ask may say, whole; a question that says anything else is none.
+ * hooks/mods/asks.js: the agent's asks for the owner's permission, text only: the questions of a reply and the
+ * asks in them (questionsIn, asksIn), and the line a pass file holds an ask in (askLine, askOf). A plain match,
+ * no model (docs/hooks.md § safety:owner-pass). The order table (ORDERS) lists what an ask may say, whole; a
+ * question that says anything else is none. What each act is stands in ACTS (acts.js).
  */
 
+import { ACTS, PASSES } from './acts.js';
 import { blocksOf } from './reply-blocks.js';
-import { SHIP_NO_DEPLOY } from './stages.js';
 import { anyOf, lowered } from './text.js';
 
-const act = (pass, words, means, shape = {}) => ({ pass, words, means, single: true, ends: 'use', beside: /^/, per: null, once: null, ...shape });
-const untilMessage = (beside = /^/) => ({ ends: 'message', beside });
+// The words a question of the agent's names an act by: his own for it, or the ones its target gives.
+const askedBy = (name) => ACTS[name].target?.by ?? ACTS[name].words;
 
-/**
- * Every act an ask can name, in order: the `pass` file its ask sits in, the `words` that name it, what it
- * `means` for a target (an order word's one meaning, which both readers' rules read), whether one ask for one target is held at a time (`single`), what its grant
- * `ends` at, its `use` or the owner's next `message`, what has to stand `beside` its word for it to be the act,
- * where the word is a common one, and what one grant of it is good for where an ask is worth its count (`per`): one
- * `issue`, or one `repo`, so an ask is worth one for each issue or each repo it names; null for one grant an ask.
- * An order word one message orders at most once names what its one order covers (`once`, which ONCE in triggers.js
- * and the owner reader's 0-or-1 rule read); null for any other. A ship that leaves its deploy out is an act of its own,
- * named as the line a yes to it writes (SHIP_NO_DEPLOY in stages.js).
- */
-export const ACTS = {
-  commit: act('ship', ['commit'], () => 'make a git commit', { per: 'repo' }),
-  push: act('ship', ['push'], () => 'git push', { per: 'repo' }),
-  ship: act('ship', ['ship', 'release'], () => 'ship or release (a release or a publish)', { once: 'the whole release' }),
-  [SHIP_NO_DEPLOY]: act('ship', ['ship', 'release'], () => 'ship or release (a release or a publish), with no deploy'),
-  deploy: act('ship', ['deploy'], () => 'deploy to production', { once: 'the whole run' }),
-  file: act('findings', ['file'], () => 'file an issue', { single: false, per: 'issue' }),
-  create: act('repos', ['file', 'open', 'create', 'make', 'move', 'transfer'], (target) => `make a new issue or pull request in ${target}`, { single: false, per: 'issue', beside: /\b(?:issues?|pull requests?|prs?)\b/i }),
-  triage: act('repos', ['triage'], () => 'run triage now, sorting the captured notes and findings into issues', { ...untilMessage(), once: 'the whole drain' }),
-  go: act('marks', ['go', 'start', 'build'], (target) => (target.includes('#') ? `start building ${target}` : 'start building a batch'), { beside: /\bbatch|#\d/i }),
-  pass: act('marks', ['pass', 'passes', 'passed', 'works', 'looks good', 'looks great', 'look good', 'look great'], (target) => `record that ${target} passed the person's check`),
-  repo: act('marks', ['create', 'make'], (target) => `create the repo ${target}`, untilMessage(/\brepo/i)),
-  enable: act('marks', ['enable'], (target) => `enable workkit in ${target}`, untilMessage()),
-  reply: act('marks', ['post', 'reply'], (target) => `post a public reply on ${target}`, untilMessage(/#\d/)),
-  cap: act('marks', ['raise'], (target) => `raise ${target}`, untilMessage(/\bbatch\.max/i)),
-  site: act('marks', ['publish'], () => 'publish the dashboard', untilMessage(/\bdashboard\b/i)),
-};
-
-/** The acts a question asks for by its words, in ACTS' order: every one but a QA pass, which an issue line asks for (asksIn). */
-export const ASKED_ACTS = Object.keys(ACTS).filter((name) => name !== 'pass');
-
-// The owner word of each act that is none itself.
-const WORD_OF = { [SHIP_NO_DEPLOY]: 'ship', go: 'issue' };
-
-/**
- * The owner word (TRIGGERS in triggers.js) a yes to an act counts, and a no to it refuses: `ship` for a ship that leaves its
- * deploy out, `issue` for a go, else the act's own name, for an act no owner word names too.
- * @param {string} name the act (ACTS)
- * @returns {string}
- */
-export const wordOf = (name) => WORD_OF[name] ?? name;
+/** The acts a question asks for by its words, in ACTS' order: a QA pass is none, since an issue line asks for one (asksIn). */
+export const ASKED_ACTS = Object.keys(ACTS).filter((name) => askedBy(name).length > 0);
 
 /**
  * Whether the acts a text says no to keep its ship off the deploy: the deploy itself, or a push, whose no may mean production's.
@@ -66,16 +27,16 @@ const FORMS = '(?:s|es|ing|ments?|[a-z]ing)?';
 const DONE = '[a-z]?e?d';
 
 // Every form of an act's words, as one pattern.
-const formsOf = (name) => `(?:${ACTS[name].words.join('|')})${FORMS}`;
+const formsOf = (name) => `(?:${askedBy(name).join('|')})${FORMS}`;
 
 // An act told as done ("pushed").
-const doneOf = (name) => `(?:${ACTS[name].words.join('|')})${DONE}`;
+const doneOf = (name) => `(?:${askedBy(name).join('|')})${DONE}`;
 
 // An act's words as their -ing form and a word about them open: a final `e` off ("releas").
-const stemsOf = (name) => ACTS[name].words.map((word) => word.replace(/e$/, ''));
+const stemsOf = (name) => askedBy(name).map((word) => word.replace(/e$/, ''));
 
 // Each word of some acts, the act it names ("release" a ship).
-const actsByWord = (names) => Object.fromEntries(names.flatMap((name) => ACTS[name].words.map((word) => [word, name])));
+const actsByWord = (names) => Object.fromEntries(names.flatMap((name) => askedBy(name).map((word) => [word, name])));
 
 /**
  * The words of a no and of a delay, lowered and with no apostrophe, by what each does, for every match that needs some:
@@ -95,7 +56,7 @@ export const NO_WORDS = {
 export const NOT_ASKED = [...NO_WORDS.refuse, ...NO_WORDS.deny, ...NO_WORDS.hold, "don't"];
 
 /** The acts whose question may name the repo by its bare name or a path, which the roster alone can tell is one. */
-export const ON_REPO = ['commit', 'push', 'ship', 'deploy'];
+export const ON_REPO = PASSES.ship.triggers;
 
 /** What an ask's line holds for a field it has none of: no number, no target. */
 export const NONE = '-';
@@ -123,6 +84,8 @@ const ISSUE_LINK = /\[([^\s\]]*#\d+)\]\(([^)]*)\)/g;
 export const SLUG = String.raw`[a-z0-9][\w-]*/[\w.-]*[\w-]`;
 export const NAME = String.raw`(?:${SLUG}|[a-z0-9][\w.-]*[\w-]|[a-z0-9])`;
 export const ISSUE_ID = String.raw`[^\s#]*#\d+`;
+/** Whether a text is one whole `owner/name` and nothing else. */
+export const isSlug = (text) => new RegExp(`^${SLUG}$`, 'i').test(text);
 const ISSUE_URL = new RegExp(String.raw`github\.com/(${SLUG})/(?:issues|pull)/(\d+)`, 'i');
 const CHOICE = /^(?:\*\*)?\(?([a-zA-Z])[.)](?:\*\*)?\s+(.*)$/;
 const RECOMMENDED = /\(recommended\)/i;
@@ -336,7 +299,8 @@ const items = (names) => ([object, ...found]) => {
     .map((name) => ({ act: name, target: name === 'file' ? NONE : target, count: countOf(object) }));
 };
 
-const PLACED = String.raw`\s+(?:on|in|to|at)\s+(?:the\s+)?(${NAME})(?:\s+repo)?`;
+// Where an order goes: a repo by its name, or by a few plain words before "repo" ("on the field notes repo").
+const PLACED = String.raw`\s+(?:on|in|to|at)\s+(?:the\s+)?(${PLAIN}{1,3}${PLAIN_WORD}(?=\s+repo\b)|${NAME})(?:\s+repo)?`;
 // What an issue is for: plain words, so nothing it says can be another order.
 const TOPIC = String.raw`(?:\s+(?:for|about)\s+(?:an?\s+)?${PLAIN}{0,5}${PLAIN_WORD})?`;
 const ITEMS = String.raw`(?:an?|one|${NUM})\s+${PLAIN}{0,3}(?:issues?|pull requests?|prs?)${TOPIC}`;
@@ -543,7 +507,7 @@ function yesTail(rest, acts) {
 // that word (yesTail), and `acts`, the ones the word names; null for anything else.
 function againTail(rest, acts) {
   const [word = ''] = /^\w+/.exec(rest) ?? [];
-  const isAgain = (name) => [...ACTS[name].words, ...(name === 'triage' ? ['run'] : [])].includes(lowered(word));
+  const isAgain = (name) => [...askedBy(name), ...(name === 'triage' ? ['run'] : [])].includes(lowered(word));
   // "Open it" under a filing on a repo is the filing too.
   const isOpened = isAgain('create') && acts.some(({ act: name }) => name === 'create');
   const again = acts.filter(({ act: name }) => isAgain(name) || (name === 'file' && isOpened));
@@ -669,7 +633,7 @@ const hasAct = (acts, name) => acts.some(({ act: each_ }) => each_ === name);
 
 /**
  * The orders of one question's answers, each beside the others: a ship with no deploy beside it leaves the deploy out
- * (SHIP_NO_DEPLOY) where its own words do, or where the question or another answer offers a deploy, since it then is the
+ * (its entry's `without`) where its own words do, or where the question or another answer offers a deploy, since it then is the
  * answer without one ("b. Ship it" beside "a. Ship and deploy"). Both routes, the plain match and the model, end on it.
  * @param {Array<{acts: object[], isOut: boolean}>} answers each answer's orders, `isOut` whether its words keep the deploy out
  * @param {boolean} isOffered whether the question offers a deploy, or keeps one out itself
@@ -678,7 +642,7 @@ const hasAct = (acts, name) => acts.some(({ act: each_ }) => each_ === name);
 export function besideDeploys(answers, isOffered) {
   const isAny = isOffered || answers.some(({ acts }) => hasAct(acts, 'deploy'));
   return answers.map(({ acts, isOut }) => (hasAct(acts, 'deploy') || !(isAny || isOut) ? acts
-    : acts.map((entry) => (entry.act === 'ship' ? { ...entry, act: SHIP_NO_DEPLOY } : entry))));
+    : acts.map((entry) => ({ ...entry, act: ACTS[entry.act].without ?? entry.act }))));
 }
 
 // Words that tell of production and not of the deploy, around a ship of the agent's own ("Production stays as it is.").

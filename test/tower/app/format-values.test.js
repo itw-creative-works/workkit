@@ -219,6 +219,11 @@ describe('tower/app: format - values into markup', () => {
     assert.ok(!format.empty('nothing', '"><img src=x>').includes('<img'), 'and so is an icon name');
   });
 
+  test('a refused move is said by a screen reader, and a feed that did not answer is not', () => {
+    assert.ok(format.refusal('it is not specced yet').includes('role="alert"'), 'the refusal is said when it appears');
+    assert.ok(!format.problem('the board did not answer').includes('role='), 'a page that repaints would say the feed\'s box each time');
+  });
+
   test('that icon is centred by a rule of its own, over the line it sits above (#142)', () => {
     // `text-center` centres inline content, and `d-block` (a Bootstrap
     // `!important` utility) beats the framework's `i[data-omega-fa] { display:

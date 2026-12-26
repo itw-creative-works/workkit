@@ -16,7 +16,7 @@ const NAMING_PASS = { number: 2, name: 'naming pass', status: 'building' };
 
 // A repo with an origin and a version, no deploy script, and nothing pending: each case lays its own facts over it.
 const SHIPPED = {
-  changed: 0, origin: true, ahead: 0, unreleased: 0, version: true, deploy: false, batch: null, open: 0,
+  changed: 0, origin: true, ahead: 0, unreleased: 0, version: true, deploy: false, batch: null, open: 0, high: 0,
 };
 const lineOf = (facts) => mods('stages').nextLine({ ...SHIPPED, ...facts });
 
@@ -53,9 +53,11 @@ describe('next: the line', () => {
     assert.strictEqual(lineOf({ changed: 1, batch: waiting }), 'Next: commit (1 file changed), then push, release, then go on batch 2 (naming pass)', 'after the ship stages');
   });
 
-  test('nothing to ship and no batch in hand: the plan step with its count, 1 open issue in the singular, and no line for none', () => {
-    assert.strictEqual(lineOf({ open: 5 }), 'Next: plan a batch from 5 open issues', '5 open issues');
+  test('nothing to ship and no batch in hand: the plan step with its count and how many of them are high priority, when any are, 1 open issue in the singular, and no line for none', () => {
+    assert.strictEqual(lineOf({ open: 5, high: 0 }), 'Next: plan a batch from 5 open issues', '5 open issues, none high');
+    assert.strictEqual(lineOf({ open: 5, high: 2 }), 'Next: plan a batch from 5 open issues (2 high priority)', '5 open issues, 2 high');
     assert.strictEqual(lineOf({ open: 1 }), 'Next: plan a batch from 1 open issue', '1 open issue');
+    assert.strictEqual(lineOf({ open: 1, high: 1 }), 'Next: plan a batch from 1 open issue (1 high priority)', '1 open issue, high');
     assert.strictEqual(lineOf({}), null, 'none');
   });
 
@@ -65,10 +67,11 @@ describe('next: the line', () => {
 });
 
 describe('next: the prompt\'s context entry', () => {
-  test('nextContext of a line: the workkit next entry holding the line and naming every pipeline step in its order', () => {
+  test('nextContext of a line: the workkit next entry holding the line, naming every pipeline step in its order and the priority a plan starts from', () => {
     const entry = mods('stages').nextContext(LINE);
     assert.ok(entry.startsWith(`workkit next: ${LINE}. `), `the line first, got: ${entry}`);
     assert.ok(entry.includes('never a commit, push, release, deploy, build or plan of your own'), `every step in order, got: ${entry}`);
+    assert.ok(entry.includes('priority:high'), `the label a plan starts from, got: ${entry}`);
   });
 
   test('nextContext of a line: the step is put to the owner as a decision, never copied', () => {

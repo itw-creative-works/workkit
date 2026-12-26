@@ -363,7 +363,7 @@ describe('board-guard: the gather (boardGuardGather)', () => {
   });
 
   test('the repo facts are asked only for a .md write not exempt by name', async () => {
-    for (const rel of ['notes.txt', 'CHANGELOG.md', 'LICENSE.md', 'workflow/templates/issue-forms/bug.md']) {
+    for (const rel of ['notes.txt', 'CHANGELOG.md', 'LICENSE.md', '.github/ISSUE_TEMPLATE/bug.md']) {
       assert.strictEqual((await gather(rel, doc({ prose: 3 }), on(['./']))).asked.repo, 0, `${rel}: not asked`);
     }
   });

@@ -119,14 +119,14 @@ const joinFirst = ({ folder, call, maxSize }, plan, open) => {
 /**
  * The add's change to the caught-up plan: the issues added (admit), then the plan caught up to the added and listed
  * answers together (planCaughtUp), so the batch takes the status GitHub shows, printed as written; or each refusal and
- * nothing added, the last of them a batch to join and none named (joinFirst).
+ * nothing added, the last of them a batch to join and none named (joinFirst), a named issue the plan holds stamped even so.
  * @param {{batches: object[]}} plan
  * @param {object[]} answers GitHub's answer for each named issue, `error` on one not read
  * @param {object[]} seen GitHub's answers for the listed issues read in this call
  * @param {{target?: object, refused?: string}} aimed the call's target read against <plan> (aimedAt)
  * @param {string[]} elsewhere the lines of the named issues another work folder's plan holds, or of its plan not read (elsewhereOf)
  * @param {{folder: string, call: string, maxSize: number}} asked joinFirst's
- * @returns {{code: number, plan?: object, list?: function(object): object, lines: function(object): {said?: string[], out?: string[]}}}
+ * @returns {{code: number, plan?: object, named?: object[], list?: function(object): object, lines: function(object): {said?: string[], out?: string[]}}}
  */
 const added = (plan, answers, seen, aimed, elsewhere, asked) => {
   if (elsewhere.length > 0) return refusedCall(refusal(elsewhere));
@@ -138,12 +138,16 @@ const added = (plan, answers, seen, aimed, elsewhere, asked) => {
   // An issue's own refusal comes before the list, so each call listed is one that adds; a new batch's words wait for --new.
   const refused = Array.isArray(admitted) ? admitted.filter((one) => one.repo || open.length === 0) : [];
   if (refused.length > 0) {
-    return refusedCall(refusal(refused.map((one) => (one.repo ? `${shortForm(one)}: ${one.reason}` : one.reason))));
+    const refuses = refusedCall(refusal(refused.map((one) => (one.repo ? `${shortForm(one)}: ${one.reason}` : one.reason))));
+    // Naming an issue the plan holds is a newer word than any older move to blocked, so it is stamped all the same.
+    const held = answers.filter((answer) => batchIndexOf(plan, answer) !== -1);
+    return held.length > 0 ? { ...refuses, plan, named: held } : refuses;
   }
   if (open.length > 0) return joinFirst(asked, plan, open);
   return {
     code: 0,
     plan: planCaughtUp(admitted, [...seen, ...answers], { maxSize: asked.maxSize }),
+    named: answers,
     // One line for each batch holding an added issue: a claimed `agent:ok` one may have moved to another.
     lines: (landed) => ({
       out: landed.batches

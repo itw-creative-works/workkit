@@ -180,8 +180,8 @@ describe('ship next: the work after the ship', () => {
   /** The world's repo on GitHub as SLUG, its `upstream` remote, so gh acts on it; origin stays the local one. */
   const onGitHub = (w) => w.git('remote', 'add', 'upstream', `https://github.com/${SLUG}.git`);
 
-  /** gh's `issue list` answer of `labelled`, `[number, label]` pairs. */
-  const listOf = (labelled) => labelled.map(([number, label]) => ({ number, labels: [{ name: label }] }));
+  /** gh's `issue list` answer of `labelled`, each `[number, ...labels]`. */
+  const listOf = (labelled) => labelled.map(([number, ...labels]) => ({ number, labels: labels.map((name) => ({ name })) }));
 
   /** A fixture gh (makeGhStub of `opts`) first on the world's PATH. */
   const ghStubbed = (w, opts) => {
@@ -224,20 +224,20 @@ describe('ship next: the work after the ship', () => {
     assert.strictEqual(lineOf(w, NAMING(w)), 'Next: go on batch 1 (naming pass)');
   });
 
-  test('every batch complete, gh listing 3 open issues at inbox and specced of which 1 sits in it, and nothing to ship: the plan step with the 2 no batch holds, from one issue list', () => {
+  test('every batch complete, gh listing 3 open issues at inbox and specced of which 1 sits in it and 1 other is priority:high, and nothing to ship: the plan step with the 2 no batch holds, 1 of them high, from one issue list', () => {
     const w = mkShipWorld();
     planOne(w, 'naming pass', 'complete', 12);
-    const stub = ghListing(w, [12, 'status:specced'], [20, 'status:inbox'], [21, 'status:specced']);
+    const stub = ghListing(w, [12, 'status:specced'], [20, 'status:inbox', 'priority:high'], [21, 'status:specced']);
     shipped(w);
-    assert.strictEqual(lineOf(w), 'Next: plan a batch from 2 open issues');
+    assert.strictEqual(lineOf(w), 'Next: plan a batch from 2 open issues (1 high priority)');
     assert.deepStrictEqual(ghCalls(stub), [['issue', 'list', '--repo', SLUG, '--state', 'open', '--limit', '1000', '--json', 'number,labels']], 'one issue list of the repo');
   });
 
-  test('harness\'s plan holding 12 and docs\'s 13, each complete, gh listing 12, 13, 20 and 21 open, nothing to ship: either chat\'s folder handed over, its plan step counts the 2 in neither plan', () => {
+  test('harness\'s plan holding 12, priority:high, and docs\'s 13, each complete, gh listing 12, 13, 20 and 21 open, nothing to ship: either chat\'s folder handed over, its plan step counts the 2 in neither plan, none of them high', () => {
     const w = mkShipWorld();
     planIn(w, 'harness', 'the harness work here', 'complete', 12);
     planIn(w, 'docs', 'the docs work here', 'complete', 13);
-    ghListing(w, [12, 'status:specced'], [13, 'status:specced'], [20, 'status:inbox'], [21, 'status:specced']);
+    ghListing(w, [12, 'status:specced', 'priority:high'], [13, 'status:specced'], [20, 'status:inbox'], [21, 'status:specced']);
     shipped(w);
     assert.strictEqual(lineOf(w, folderOf(w, 'harness')), 'Next: plan a batch from 2 open issues', 'the chat holding harness');
     assert.strictEqual(lineOf(w, folderOf(w, 'docs')), 'Next: plan a batch from 2 open issues', 'the chat holding docs');
@@ -262,6 +262,14 @@ describe('ship next: the work after the ship', () => {
     ghListing(w, [30, 'status:building'], [31, 'status:qa']);
     shipped(w);
     assert.strictEqual(lineOf(w), '', 'building and qa issues are no plan\'s');
+  });
+
+  test('gh listing priority:high issues at building, qa, backlog and blocked beside 1 inbox issue with no priority, and nothing to ship: the plan step with that 1, no high count', () => {
+    const w = mkShipWorld();
+    const stages = ['status:building', 'status:qa', 'status:backlog', 'status:blocked'];
+    ghListing(w, [20, 'status:inbox'], ...stages.map((status, i) => [30 + i, status, 'priority:high']));
+    shipped(w);
+    assert.strictEqual(lineOf(w), 'Next: plan a batch from 1 open issue');
   });
 
   test('gh failing offline, or not signed in, with an inbox issue open and nothing to ship: no plan step, no line, exit 0', () => {

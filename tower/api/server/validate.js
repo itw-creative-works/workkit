@@ -1,13 +1,12 @@
 // tower/api/server/validate.js: the rules a write is judged by before `gh` is
-// reached: the intake and move validators, their limits, the status vocabulary,
-// the proof line and the spec test. server.js requires it; no piece requires server.js.
+// reached: the intake and move validators, their limits, the status vocabulary
+// and the proof line. server.js requires it; no piece requires server.js.
 
 const { LABELS_FILE } = require('../lib/board');
 const { ghRepoIsHere } = require('../../../hooks/mods/optin.js');
+const { captured, TITLE_MAX } = require('../../app/targets/web/src/assets/js/libs/tower/github/issue-format.js');
 
-const TITLE_MAX = 256;
 const BODY_MAX = 4000;
-const DEFAULT_BODY = 'Filed from Workkit.';
 
 // The statuses an issue may be moved between, read from the label SSOT rather
 // than restated, the same file the sweep parses its vocabulary from. A require,
@@ -23,47 +22,14 @@ const PROOF_LINE = /(^|\n)[ \t]*Proof:/;
 // door into the gate the two hooks hold on the shell path.
 const PROOF_GATED = 'complete';
 
-// The status a move has to show a Contract to reach (docs/project-state.md § Specs).
-// The board is the second door into the gate safety:spec-guard holds on the shell path.
-const SPEC_GATED = 'specced';
-
-/**
- * Does the body's `## Spec` hold a `### Contract` heading, or say only the
- * small-item line? Its hook twin is `specOk` in hooks/mods/spec-guard.js
- * and the dashboard restates it: the three change together. A `## ` line
- * inside a code fence is never the next section.
- * @param {string} body the issue body
- * @returns {{ok: boolean, reason?: 'no-spec'|'no-contract'}}
- */
-const specOk = (body) => {
-  if (typeof body !== 'string') return { ok: false, reason: 'no-spec' };
-  let fence = false;
-  let section = null;
-  for (const line of body.replace(/\r/g, '').split('\n')) {
-    if (line.startsWith('```')) fence = !fence;
-    if (line.startsWith('## ') && !fence) {
-      if (section) break;
-      if (/^## Spec\s*$/.test(line)) {
-        section = [];
-        continue;
-      }
-    }
-    if (section) section.push(line);
-  }
-  if (!section) return { ok: false, reason: 'no-spec' };
-  if (section.some((line) => /^### Contract\s*$/.test(line))) return { ok: true };
-  const said = section.map((line) => line.trim()).filter(Boolean);
-  if (said.length === 1 && said[0] === 'None needed: small item.') return { ok: true };
-  return { ok: false, reason: 'no-contract' };
-};
-
 // `owner/name` and nothing else: the first gate, before the roster comparison.
 const SLUG_SHAPE = /^[\w.-]+\/[\w.-]+$/;
 
 /**
  * What the intake endpoint may do, or why it may not. `repo` is checked
  * against the current roster, never a shape: it reaches `gh`, and the roster is
- * the only list of names this machine has agreed to file against.
+ * the only list of names this machine has agreed to file against. The title and
+ * body it answers are the issue to file, the dialog's words in the issue format.
  * @param {object} payload
  * @param {string[]} slugs the roster's slugs
  * @returns {{ok: boolean, reason?: string, repo?: string, title?: string, body?: string}}
@@ -80,7 +46,7 @@ const validateIntake = (payload, slugs) => {
   if (!title) return { ok: false, reason: 'title is required' };
   if (title.length > TITLE_MAX) return { ok: false, reason: `title is longer than ${TITLE_MAX} characters` };
   if (body.length > BODY_MAX) return { ok: false, reason: `body is longer than ${BODY_MAX} characters` };
-  return { ok: true, repo, title, body: body || DEFAULT_BODY };
+  return { ok: true, repo, ...captured(title, body) };
 };
 
 /**
@@ -120,10 +86,7 @@ module.exports = {
   validateMove,
   TITLE_MAX,
   BODY_MAX,
-  DEFAULT_BODY,
   MOVE_STATUSES,
   PROOF_LINE,
   PROOF_GATED,
-  SPEC_GATED,
-  specOk,
 };

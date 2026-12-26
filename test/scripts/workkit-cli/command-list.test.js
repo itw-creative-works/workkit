@@ -35,7 +35,7 @@ describe('commands.js', () => {
 
   test('commandVerbs answers an entry\'s verbs, else the second words of the entries a command starts, in order, else none', () => {
     assert.deepStrictEqual(commandVerbs('batch'), ['show', 'add', 'edit', 'remove', 'move', 'go'], 'batch\'s verbs');
-    assert.deepStrictEqual(commandVerbs('issue'), ['comment', 'create', 'edit', 'close', 'transfer'], 'issue\'s verbs');
+    assert.deepStrictEqual(commandVerbs('issue'), ['comment', 'create', 'edit', 'close', 'transfer', 'check'], 'issue\'s verbs');
     assert.deepStrictEqual(commandVerbs('proof'), ['red'], 'proof\'s second words');
     assert.deepStrictEqual(commandVerbs('setup'), [], 'a command with none');
   });
@@ -102,13 +102,13 @@ describe('workkit: the dispatch reads the list', () => {
     cleanup(world.root);
   });
 
-  test('case 44: an unknown issue verb is one line naming comment, create, edit, close and transfer in their order, exit 1', () => {
+  test('case 44: an unknown issue verb is one line naming comment, create, edit, close, transfer and check in their order, exit 1', () => {
     const world = mkWorld();
     const { code, out, err } = runCli(world, ['issue', 'nope']);
     assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
     assert.strictEqual(out, '', 'nothing on stdout');
     assert.strictEqual(err.split('\n').filter(Boolean).length, 1, `one line, got: ${err}`);
-    assert.ok(err.includes('comment, create, edit, close or transfer'), `the verbs in order, got: ${err}`);
+    assert.ok(err.includes('comment, create, edit, close, transfer or check'), `the verbs in order, got: ${err}`);
     cleanup(world.root);
   });
 });

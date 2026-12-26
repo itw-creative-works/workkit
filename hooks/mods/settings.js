@@ -3,7 +3,8 @@
  * machine's file under the repo's (workflow/README.md § The two settings
  * files), for the mods and the engine's Node scripts alike, and the
  * autoEnable, findings.file, commit.attribution and docs.bullets predicates, the
- * docs.paths, tests.check and batch caps readers and the route sentence read through it.
+ * docs.paths, tests.check and batch caps readers and the two sentences read
+ * through it: a finding's route (findingsRoute) and the owner's level (askRule).
  */
 
 import { userDirOf } from './log.js';
@@ -326,4 +327,21 @@ export function findingsRoute(settings) {
   return findingsOn(settings)
     ? 'File a finding as a status:inbox issue with gh instead; where GitHub cannot be reached, put it in chat and let the owner decide.'
     : 'Say findings in chat under 🧭 Findings instead, one bullet each, for the owner to answer file or drop; file nothing on your own.';
+}
+
+// The levels decisions.ask takes; what each one asks is docs/project-state.md § Who decides.
+const ASK_LEVELS = ['all', 'some', 'few'];
+
+/**
+ * The one sentence naming how often the owner is asked, decisions.ask, and the
+ * home of the rule. A value that is no level asks him every choice and says so;
+ * it never throws, since that would drop the manager's whole reminder.
+ * @param {object} settings the merged view (loadSettings)
+ * @returns {string}
+ */
+export function askRule(settings) {
+  const level = settings.decisions?.ask;
+  return ASK_LEVELS.includes(level)
+    ? `decisions.ask is ${level}: ask the owner by docs/project-state.md § Who decides.`
+    : `decisions.ask must be all, some or few (got ${shownValue(level)}), so ask the owner every choice and tell him (docs/project-state.md § Who decides).`;
 }

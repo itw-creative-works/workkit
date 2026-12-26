@@ -15,6 +15,8 @@ const { recordArgvJs, readArgv, isCall, fmtCalls } = require('../lib/argv-log');
 const { OPT_IN_SHAPES } = require('../lib/git-repo');
 const { mkKit } = require('./workkit-cli/helpers');
 const { OFFLINE, NO_LABEL } = require('../lib/gh-stub-answers');
+const { sectionsOf, CAPTURED_REST } = require('../tower/spec-bodies');
+const { misses } = require('../../tower/app/targets/web/src/assets/js/libs/tower/github/issue-format.js');
 
 const WORKFLOW_DIR = path.join(__dirname, '..', '..', 'workflow');
 const SCRIPT = path.join(WORKFLOW_DIR, 'note.js');
@@ -132,7 +134,7 @@ describe('note.js: which capture file a note lands in', () => {
     cleanup(t.dir);
   });
 
-  test('a non-participating cwd files the note as an issue on the home repo', async () => {
+  test('case 22: a non-participating cwd files the note as an issue on the home repo, under ## Problem, passing at filing and not at specced', async () => {
     // A capture that belongs to no project goes straight to the home repo:
     // the owner ran the command, so it is his yes.
     const t = makeTree();
@@ -145,10 +147,12 @@ describe('note.js: which capture file a note lands in', () => {
     const argv = calls[0];
     assert.ok(isCall(argv, 'issue', 'create'), `it creates an issue: ${fmtCalls(calls)}`);
     assert.strictEqual(argv[argv.indexOf('--repo') + 1], 'owner/workkit', 'on the home repo');
-    assert.strictEqual(argv[argv.indexOf('--title') + 1], 'a stray thought', 'the note is the title');
+    const issue = { title: argv[argv.indexOf('--title') + 1], body: argv[argv.indexOf('--body') + 1] };
+    assert.strictEqual(issue.title, 'note: a stray thought', 'the note is the title');
     assert.strictEqual(argv[argv.indexOf('--label') + 1], 'status:inbox,type:idea', 'labelled for triage');
-    const body = argv[argv.indexOf('--body') + 1];
-    assert.match(body, /^## Description\n\na stray thought\n\n## Spec\n\nNone needed: small item\.$/, `the body is the spec's issue anatomy, got: ${body}`);
+    assert.deepStrictEqual(sectionsOf(issue.body), { '## Problem': 'a stray thought', ...CAPTURED_REST });
+    assert.deepStrictEqual(misses(issue, 'inbox'), [], 'it passes at filing');
+    assert.notDeepStrictEqual(misses(issue, 'specced'), [], 'and not at specced');
 
     assert.ok(!fs.existsSync(path.join(t.tower, W)), 'and nothing at all is written into the clone');
     assert.ok(!fs.existsSync(t.repoCapture), 'the repo capture file stayed out of it');
@@ -169,12 +173,13 @@ describe('note.js: which capture file a note lands in', () => {
     cleanup(t.dir);
   });
 
-  test('a note longer than a title is truncated, and the body keeps it whole', async () => {
+  test('case T5: a note longer than a title is truncated, and the body keeps it whole', async () => {
     const t = makeTree();
     const long = `the tower poller keeps ${'x'.repeat(90)} losing its place`;
     assert.strictEqual(runScript(t.outside, [long], t).code, 0, 'exit 0');
     const argv = t.ghCalls()[0];
     const title = argv[argv.indexOf('--title') + 1];
+    assert.ok(title.startsWith('note: the tower poller keeps x'), `the note is still the title: ${title}`);
     assert.strictEqual(title.length, 72, `the title is one line: ${title}`);
     assert.ok(title.endsWith('…'), 'and says it was cut');
     assert.ok(argv[argv.indexOf('--body') + 1].includes(long), 'while the body carries the whole thought');
@@ -185,7 +190,7 @@ describe('note.js: which capture file a note lands in', () => {
     // A cut that counted bytes under LC_ALL=C could land inside a multibyte
     // character and hand gh a title no API accepts.
     const t = makeTree();
-    const long = `${'a'.repeat(70)}→ the rest of the thought`;
+    const long = `${'a'.repeat(64)}→ the rest of the thought`;
     assert.strictEqual(runScript(t.outside, [long], t, { LC_ALL: 'C' }).code, 0, 'exit 0');
 
     // Read the log as bytes: a string read would have replaced whatever
@@ -195,7 +200,7 @@ describe('note.js: which capture file a note lands in', () => {
 
     const argv = t.ghCalls()[0];
     const title = argv[argv.indexOf('--title') + 1];
-    assert.ok(title.startsWith('a'.repeat(70)), `the note is still the title: ${title}`);
+    assert.ok(title.startsWith(`note: ${'a'.repeat(64)}`), `the note is still the title: ${title}`);
     assert.ok(title.endsWith('…'), 'and still says it was cut');
     assert.ok(argv[argv.indexOf('--body') + 1].includes(long), 'while the body carries the whole thought');
     cleanup(t.dir);
@@ -210,7 +215,7 @@ describe('note.js: which capture file a note lands in', () => {
     assert.strictEqual(code, 0, `exit 0: ${out}`);
 
     const argv = t.ghCalls()[0];
-    assert.strictEqual(argv[argv.indexOf('--title') + 1], 'a short note', 'the title is the note with the severed bytes dropped, once');
+    assert.strictEqual(argv[argv.indexOf('--title') + 1], 'note: a short note', 'the title is the note with the severed bytes dropped, once');
     cleanup(t.dir);
   });
 
@@ -270,7 +275,7 @@ describe('note.js: which capture file a note lands in', () => {
     // The deliberate no. The note still has somewhere to go: the home repo.
     const t = makeTree({ settings: '{ "enabled": false }\n' });
     assert.strictEqual(runScript(t.deep, ['declined repo'], t).code, 0, 'exit 0');
-    assert.ok(t.ghCalls()[0].includes('declined repo'), 'filed on the home repo');
+    assert.ok(t.ghCalls()[0].includes('note: declined repo'), 'filed on the home repo');
     assert.ok(!fs.existsSync(t.repoCapture), 'and never into the repo that said no');
     cleanup(t.dir);
   });
@@ -299,7 +304,7 @@ describe('note.js: which capture file a note lands in', () => {
     // Only "enabled": true is the repo's yes; the note goes to the home repo.
     const t = makeTree({ settings: '{}\n' });
     assert.strictEqual(runScript(t.deep, ['unanswered repo'], t).code, 0, 'exit 0');
-    assert.ok(t.ghCalls()[0].includes('unanswered repo'), 'filed on the home repo');
+    assert.ok(t.ghCalls()[0].includes('note: unanswered repo'), 'filed on the home repo');
     assert.ok(!fs.existsSync(t.repoCapture), 'and never into the repo that gave no answer');
     cleanup(t.dir);
   });

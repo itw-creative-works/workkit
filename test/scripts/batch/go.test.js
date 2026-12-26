@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
+const { grantLines } = require('../../lib/ship-pass');
 const {
   mkBatchWorld, shownWorld, ghIssue, issue, batchOf, UNLISTED, idsOn, said, saysInOrder, outLines, UNREAD, APP, SESSION,
 } = require('./helpers');
@@ -116,7 +117,7 @@ describe('workkit batch go', () => {
 });
 
 describe('workkit batch go: the owner\'s yes held as a mark', () => {
-  /** Batches a building and b, c waiting, shown to SESSION, whose marks pass holds `marks` of their ids; `left()` the lines after a run. */
+  /** Batches a building and b, c waiting, shown to SESSION, whose marks pass holds `marks` of their ids; `left()` its marks and asks after a run. */
   const marked = (marks, labels = { 2: 'status:specced', 3: 'status:specced' }) => {
     const world = mkBatchWorld({
       issues: { [APP]: [ghIssue(1, ['status:building']), ghIssue(2, [labels[2]]), ghIssue(3, [labels[3]])] },
@@ -127,7 +128,7 @@ describe('workkit batch go: the owner\'s yes held as a mark', () => {
     const file = path.join(world.workflowHome, 'markers', 'claude-marks-pass', SESSION);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, marks(ids).join('\n'));
-    return { world, ids, left: () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : []) };
+    return { world, ids, left: () => grantLines(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null) };
   };
   const asked = (id) => `ask new 8.1 go ${id} 1 Go on this batch?`;
 

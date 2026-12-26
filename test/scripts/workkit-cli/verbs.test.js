@@ -24,7 +24,7 @@ const {
 // Each verb and every subcommand it runs; ship's are below, since bare ship runs too.
 const VERBS = {
   public: ['intake', 'mirror', 'close'],
-  issue: ['comment', 'create', 'edit', 'close', 'transfer'],
+  issue: ['comment', 'create', 'edit', 'close', 'transfer', 'check'],
   review: ['covers', 'mark'],
   triage: ['mark'],
   batch: ['show', 'add', 'edit', 'remove', 'move', 'go'],

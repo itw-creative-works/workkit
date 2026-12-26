@@ -4,8 +4,9 @@
  * wrong is fixed in its rules (owner-reader.js), never by judging his words here (docs/hooks.md § Owner words).
  */
 
+import { ACTS } from './acts.js';
 import {
-  ACTS, NO_WORDS, WORDS_MAX, letterOf, numberOf, numbersAt, questionOf, questionsIn,
+  NO_WORDS, WORDS_MAX, letterOf, numberOf, numbersAt, questionOf, questionsIn,
 } from './asks.js';
 import { anyOf, lowered } from './text.js';
 
@@ -94,9 +95,6 @@ export function plainYes(text, open, said) {
 
 // --- the model's answer ---
 
-// The two asks a filing on a named repo makes, each by the other.
-const HALVES = { file: 'create', create: 'file' };
-
 /**
  * The reader's answer as the passes take it. It is kept but for three things: a deploy goes where he keeps it back (the
  * reader's `stay`); a yes to one half of a filing on a named repo is one to the other, unless he refused that; and of two
@@ -109,7 +107,7 @@ export function answersKept(answer, open) {
   const asks = open.filter(({ isGrant }) => !isGrant);
   const yeses = asks.filter(({ line, act }) => answer.approved.includes(line) && !(act === 'deploy' && answer.noes.includes('deploy')));
   const isOneChoice = (a, b) => questionOf(a) === questionOf(b) && letterOf(a) === letterOf(b);
-  const isHalf = (ask) => !answer.refused.includes(ask.line) && yeses.some((yes) => yes.act === HALVES[ask.act] && isOneChoice(yes, ask))
+  const isHalf = (ask) => !answer.refused.includes(ask.line) && yeses.some((yes) => yes.act === ACTS[ask.act].half && isOneChoice(yes, ask))
     && !yeses.some((yes) => yes.act === ask.act && isOneChoice(yes, ask));
   const chosen = asks.filter((ask) => yeses.includes(ask) || isHalf(ask));
   const lowest = (ask) => chosen.filter((each) => questionOf(each) === questionOf(ask)).map(letterOf).sort()[0];
@@ -138,7 +136,7 @@ const AND = '(?: ?, ?(?:and )?| ?& ?| and | )';
 const NUMS = `${NUM}(?:${AND}${NUM})*(?!${AND}${NUM})`;
 const POLITE = 'ok|okay|please';
 const YESES = `(?:(?:${POLITE}) )*(?:${anyOf(YES)})(?: (?:${anyOf(YES)}|${POLITE}))*`;
-const ANSWER = `(?:(?<yes>${YESES})|(?<no>${NO_WORDS.no.join('|')})|(?<pass>${anyOf(ACTS.pass.words)}|good)|(?:(?:choice|option) )?(?<letter>[a-z]))`;
+const ANSWER = `(?:(?<yes>${YESES})|(?<no>${NO_WORDS.no.join('|')})|(?<pass>${anyOf(ACTS.pass.answers)}|good)|(?:(?:choice|option) )?(?<letter>[a-z]))`;
 const BUT = 'but|except(?: for)?|apart from|other than|besides';
 // What parts two answers: a mark, a line's end, or a word that joins them.
 const PARTS = String.raw`[\s,;.!]*(?:[,;.!\n]\s*|\s(?:and|then|but)\s+)(?:(?:and|then|but)\s+)*`;

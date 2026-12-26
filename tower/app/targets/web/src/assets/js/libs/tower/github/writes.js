@@ -8,19 +8,16 @@
 
 import { NO_TOKEN, limitMark, rest } from './wire.js';
 import { fetchSlugs } from './roster.js';
+import {
+  TITLE_MAX, captured, dueAtMove, misses,
+} from './issue-format.js';
 
 // The intake rules, restated from tower/api/server/validate.js across the copy
 // boundary: a published copy has no endpoint to refuse a bad intake, so the
 // refusals are made here in its words, each value pinned by the suite.
 
-/** The longest title the endpoint accepts. */
-export const TITLE_MAX = 256;
-
 /** The longest body it accepts. */
 export const BODY_MAX = 4000;
-
-/** What a filed issue says when the dialog was submitted with no body. */
-export const DEFAULT_BODY = 'Filed from Workkit.';
 
 /** What every filed issue is labelled: captured, and an idea until triage says otherwise. */
 export const INTAKE_LABELS = ['status:inbox', 'type:idea'];
@@ -54,36 +51,6 @@ const SLUG_SHAPE = /^[\w.-]+\/[\w.-]+$/;
  */
 const PROOF_LINE = /(^|\n)[ \t]*Proof:/;
 const PROOF_GATED = 'complete';
-
-/**
- * The status that demands a Contract, and the test it is held to - the
- * endpoint's `SPEC_GATED` and `specOk`, restated across the copy boundary for
- * the reason `MOVE_STATUSES` is. The rule is the spec's (docs/project-state.md,
- * "Specs"): the `## Spec` holds a `### Contract` heading or says only the
- * small-item line, and a `## ` line inside a code fence is never the next section.
- */
-const SPEC_GATED = 'specced';
-const specOk = (body) => {
-  if (typeof body !== 'string') return { ok: false, reason: 'no-spec' };
-  let fence = false;
-  let section = null;
-  for (const line of body.replace(/\r/g, '').split('\n')) {
-    if (line.startsWith('```')) fence = !fence;
-    if (line.startsWith('## ') && !fence) {
-      if (section) break;
-      if (/^## Spec\s*$/.test(line)) {
-        section = [];
-        continue;
-      }
-    }
-    if (section) section.push(line);
-  }
-  if (!section) return { ok: false, reason: 'no-spec' };
-  if (section.some((line) => /^### Contract\s*$/.test(line))) return { ok: true };
-  const said = section.map((line) => line.trim()).filter(Boolean);
-  if (said.length === 1 && said[0] === 'None needed: small item.') return { ok: true };
-  return { ok: false, reason: 'no-contract' };
-};
 
 /**
  * The statuses a move may name - the label vocabulary's `status` group,
@@ -172,22 +139,6 @@ export const moveIssueStatus = async (move, ctx = {}) => {
   const read = await rest(`/repos/${repo}/issues/${number}`, ctx);
   if (!read.ok) return read;
 
-  // The Contract gate, off the body this read already carries: the endpoint
-  // refuses in the same words, and safety:spec-guard holds it on the shell path.
-  if (to === SPEC_GATED) {
-    const spec = specOk((read.data || {}).body);
-    if (!spec.ok) {
-      return {
-        ok: false,
-        data: null,
-        status: read.status,
-        reason: spec.reason === 'no-spec'
-          ? `issue #${number} has no ## Spec, so it cannot move to status:specced.`
-          : `issue #${number} has a written Spec with no ### Contract, so it cannot move to status:specced. Add Files, Names and Cases, or the small-item line None needed: small item., then move the card.`,
-      };
-    }
-  }
-
   // A PATCH sends the whole label set, so a read that answered without one is
   // not a base to write from: relabelling off nothing would take every label
   // the issue carries with it.
@@ -198,6 +149,20 @@ export const moveIssueStatus = async (move, ctx = {}) => {
       data: null,
       status: read.status,
       reason: 'GitHub answered the read without the issue’s labels, so the move had nothing safe to write from - nothing was changed.',
+    };
+  }
+
+  // The issue format, off the text this read already carries, once it proved to
+  // be an issue: the endpoint refuses in the same words, and safety:spec-guard
+  // holds it on the shell path.
+  const stage = dueAtMove(from, to);
+  const missed = stage === null ? [] : misses(read.data, stage);
+  if (missed.length > 0) {
+    return {
+      ok: false,
+      data: null,
+      status: read.status,
+      reason: `issue #${number} is not in the issue format: ${missed.join('; ')}, so it cannot move to status:${to}.`,
     };
   }
 
@@ -215,7 +180,8 @@ export const moveIssueStatus = async (move, ctx = {}) => {
 /**
  * What an intake may do, or why it may not: the endpoint's `validateIntake`,
  * restated. The repo must be on the site's own slug list, and the roster's
- * spelling is what gets filed, since GitHub names are case-insensitive.
+ * spelling is what gets filed, since GitHub names are case-insensitive. The
+ * title and body it answers are the dialog's words in the issue format.
  *
  * @param {object} payload - `{ repo, title, body }`
  * @param {string[]} slugs - the roster this site sweeps
@@ -231,7 +197,7 @@ export const validateIntake = (payload, slugs) => {
   if (!title) return { ok: false, reason: 'title is required' };
   if (title.length > TITLE_MAX) return { ok: false, reason: `title is longer than ${TITLE_MAX} characters` };
   if (body.length > BODY_MAX) return { ok: false, reason: `body is longer than ${BODY_MAX} characters` };
-  return { ok: true, repo, title, body: body || DEFAULT_BODY };
+  return { ok: true, repo, ...captured(title, body) };
 };
 
 /**

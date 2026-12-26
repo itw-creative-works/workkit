@@ -50,7 +50,7 @@ describe('workkit batch: each chat\'s own plan', () => {
     assert.match(`${added.out}\n${added.err}`, /(acme\/)?app#12 is in the plan of docs/, 'the refusal names the work holding it');
     assert.strictEqual(w.planText('harness'), '', 'nothing written to harness');
     const claims = [12, 30].map((number) => ({
-      repo: APP, number, kind: 'claim', session: A,
+      repo: APP, number, kind: 'claim', session: A, ms: Date.now(),
     }));
     const fed = w.batchFeed({
       op: 'events', folder: w.kitFolder('harness'), session: A, events: claims,
@@ -69,7 +69,7 @@ describe('workkit batch: each chat\'s own plan', () => {
     assert.match(added.err, docsPlan, `the add names docs's batch.json (${said(added)})`);
     const fed = w.batchFeed({
       op: 'events', folder: w.kitFolder('harness'), session: A, events: [{
-        repo: APP, number: 20, kind: 'claim', session: A,
+        repo: APP, number: 20, kind: 'claim', session: A, ms: Date.now(),
       }],
     });
     assert.strictEqual(fed.code, 1, `the events run exits 1 (${said(fed)})`);

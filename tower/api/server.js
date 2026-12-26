@@ -14,7 +14,7 @@ const {
   defaultExec, hostnameOf, corsOrigin, allowedHosts, sendJson, urlFrom, MAX_REQUEST_BYTES,
 } = require('./server/http');
 const {
-  validateIntake, validateMove, MOVE_STATUSES, TITLE_MAX, BODY_MAX, DEFAULT_BODY,
+  validateIntake, validateMove, MOVE_STATUSES, TITLE_MAX, BODY_MAX,
 } = require('./server/validate');
 const { createFeeds } = require('./server/feeds');
 const { createWrites } = require('./server/writes');
@@ -175,7 +175,6 @@ module.exports = {
   DEFAULT_BIND,
   TITLE_MAX,
   BODY_MAX,
-  DEFAULT_BODY,
   MAX_REQUEST_BYTES,
 };
 

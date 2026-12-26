@@ -56,6 +56,11 @@ describe('tower/app: token - the card the Settings page owns', () => {
     assert.ok(token.tokenCard({ problem: 'the token was refused' }).includes('the token was refused'), 'and a refusal is shown when there is one');
   });
 
+  test('the box saying GitHub refused the token is one a screen reader says when it appears', () => {
+    const box = token.tokenCard({ problem: 'the token was refused' }).split('<').find((tag) => tag.includes('data-token-problem'));
+    assert.ok(box.includes('role="alert"'), `the box's own tag, got: <${box}`);
+  });
+
   test('the clear button is drawn only where there is a token to forget', () => {
     // Clear forgets and reloads, on the page that also types the replacement.
     const held = token.tokenCard({ held: true });

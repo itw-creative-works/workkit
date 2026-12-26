@@ -4,7 +4,7 @@
  * ladder under the merged settings' `manager` block (docs/hooks.md § manager:resolver).
  */
 
-import { isPlain, parseJson } from './settings.js';
+import { askRule, isPlain, parseJson } from './settings.js';
 
 const CLASSES = new Set(['scout', 'worker', 'verifier', 'advisor']);
 
@@ -36,9 +36,10 @@ export function crewClass(subagentType) {
 /**
  * The effective config: the ladder's `classes` and `ladder`, then `mode`,
  * `enabled` and `tiers` from the merged settings' `manager` block (the kit
- * defaults, the machine's file, the repo's: loadSettings in settings.js). A
- * ladder that cannot be read adds nothing; `enabled: false` stays in the
- * result for the readers to honour.
+ * defaults, the machine's file, the repo's: loadSettings in settings.js), and
+ * `asks`, the sentence on how often the owner is asked (askRule). A ladder
+ * that cannot be read adds nothing; `enabled: false` stays in the result for
+ * the readers to honour.
  * @param {object|string|null} ladder the ladder file, parsed or as text
  * @param {object} settings the merged settings (loadSettings)
  * @returns {object}
@@ -46,7 +47,7 @@ export function crewClass(subagentType) {
 export function managerConfig(ladder, settings) {
   const global = parsed(ladder);
   const block = isPlain(settings.manager) ? settings.manager : {};
-  return { ...(isPlain(global) ? global : {}), mode: block.mode, enabled: block.enabled, tiers: block.tiers };
+  return { ...(isPlain(global) ? global : {}), mode: block.mode, enabled: block.enabled, tiers: block.tiers, asks: askRule(settings) };
 }
 
 /**

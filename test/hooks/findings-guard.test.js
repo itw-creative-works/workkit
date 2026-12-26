@@ -1,20 +1,17 @@
 // Tests for safety:findings-guard's findingsVerdict({ steps, cwd, repo, facts: { route } }) in hooks/mods/findings-guard.js:
 // an `issue create` step whose title starts "review notes from" bounces unless findings.file reads true, `route` being
 // findingsRoute's answer over the repo and machine settings. How an argv spells the title is the caller's; the wiring,
-// a real gh call through the shim and the session's pass that lets it through, is test/scripts/identity/gh-shim.test.js.
-// spendFindingsPass: a create the grant was needed for passes only when its own edit used the grant up. findingsRouteOf,
-// over a real fork clone: the repo gh acts on from the folder reads the folder's own settings. A used grant held
-// again: giveBackPass in ./owner-pass.test.js.
+// a real gh call through the shim and the session's pass that lets it through, is test/scripts/identity/gh-shim.test.js;
+// the grant a create takes, another call's before it among them: test/scripts/identity/gate.test.js. findingsRouteOf,
+// over a real fork clone: the repo gh acts on from the folder reads the folder's own settings.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test, mkTmp } = require('../lib/harness');
 const { spawnSync } = require('../lib/platform');
-const {
-  mods, textOf, mergedSettings, chainFacts, passFacts,
-} = require('../lib/mods-inputs');
-const { USED_FIRST, isUnrecorded, OPENS } = require('../lib/ship-pass');
+const { mods, textOf, mergedSettings } = require('../lib/mods-inputs');
+const { OPENS } = require('../lib/ship-pass');
 const { mkOriginRepo } = require('../lib/git-repo');
 const { scratchWorkflowHome } = require('../lib/workflow-home');
 const { ioIn } = require('../../workflow/lib/io');
@@ -66,39 +63,6 @@ describe('findings-guard: a review-notes create while findings.file is off', () 
 
   test('the title ... bounces, letter case ignored', async () => {
     await bounces(create('Review notes from the 0.19.0 ship'), NO_KEY, 'the title in another case');
-  });
-});
-
-describe('findings-guard: spendFindingsPass, one grant for one create', () => {
-  const spend = (facts, needed) => mods('findings-guard').spendFindingsPass(facts, needed);
-
-  test('a pass with no file line: a create the grant was needed for gets the deny that another call used the grant; one it was not needed for passes', async () => {
-    const { facts } = chainFacts('findings', '');
-    const line = denyOf(await spend(facts, true));
-    assert.match(line, USED_FIRST, `the line says another call used the grant, got: ${line}`);
-    assert.strictEqual(await spend(facts, false), null, 'a create the grant was not needed for');
-  });
-
-  test('case 3.3: a pass holding one file: the needed create passes and the pass file is gone; one holding file twice keeps one file', async () => {
-    const once = chainFacts('findings', 'file');
-    assert.deepStrictEqual(await spend(once.facts, true), { spent: true }, 'the create the grant was needed for');
-    assert.strictEqual(fs.existsSync(once.file), false, 'the emptied pass removed');
-    const twice = chainFacts('findings', 'file\nfile');
-    assert.deepStrictEqual(await spend(twice.facts, true), { spent: true }, 'the first of two creates');
-    assert.strictEqual(fs.readFileSync(twice.file, 'utf8'), 'file', 'one file line left');
-  });
-
-  test('a pass that cannot be written: the create is refused with the one refusal of a grant that could not be recorded', async () => {
-    const { facts } = passFacts({ text: 'file', writeFails: true });
-    const line = denyOf(await spend(facts, true));
-    assert.ok(isUnrecorded(line, 'findings-guard', 'gh issue create'), `the one unrecorded refusal, got: ${line}`);
-  });
-
-  test('a pending ask to file is no grant: the needed create is refused and the ask stays', async () => {
-    const ask = 'ask new 6.1 file - 1 File the guard bug?';
-    const { facts, file } = chainFacts('findings', ask);
-    assert.match(denyOf(await spend(facts, true)), USED_FIRST, 'the needed create');
-    assert.strictEqual(fs.readFileSync(file, 'utf8'), ask, 'the ask still waits');
   });
 });
 

@@ -13,14 +13,19 @@ user-invocable: true
 
 - When the work has an issue, check its stage before anything else.
 - A build starts ONLY from `status:specced` with a real `## Spec`: the implementation layer, or the literal `None needed: small item.`
-- A written Spec (anything but the literal) opens with one plain sentence stating the behaviour rule, then carries its `### Contract` part (Files, Names, Cases; spec § Specs); one with no Contract is refused the same way: it goes back through the spec pass below for its Contract.
+- A written Spec (anything but the literal) has two parts, its `### Plan` and its `### Contract` (spec § Specs).
+- The flips to `status:specced` and `status:building` ask for the whole issue format, and a refused one names what is missing (spec § Issue anatomy). Rewrite the issue first, by the rules of the rewrite there:
+  - one that needs a Spec, or whose Spec lacks a part, goes through the spec pass below, whose draft is the rewrite;
+  - a small item is yours to rewrite, the agent making the flip.
 - An issue at `status:inbox`, or a specced one whose Spec lacks the implementation layer, gets the SPEC PASS first, one `workkit:worker`'s, its brief from `briefs/spec-worker.md` (the shape: `docs/agents.md` § File-handoff convention):
-  - the brief carries the issue, the owner's words and rulings on it, the guides, and the path of the draft file;
-  - the worker drafts from the issue and the code, which it reads itself: the whole draft body to that file (`## Description`, `## Spec` with the rule sentence first, `### Contract`), changing nothing in the repo or on GitHub;
-  - its report lists the file, each design choice with the option it turned down, each decision only the owner can make, and each fact it could not find;
-  - the manager rules on the design choices and runs the [workkit:interview](../interview/SKILL.md) on the owner's decisions in chat (§ 2), BEFORE the flip to `status:specced`, never a draft flipped and left for the go to rubber-stamp (spec § Specs; `agent:ok` issues are exempt);
+  - the brief carries the issue, the owner's words and rulings on it, the `decisions.ask` level (spec § Who decides), the guides, and the path of the draft file;
+  - the worker drafts from the issue and the code, which it reads itself: the whole issue in the issue format, its body to that file, changing nothing in the repo or on GitHub;
+  - its report lists the file, the title, the issue's `updatedAt` as the worker read it, each choice it made with the option it turned down, each choice of the owner's as a question, and each fact it could not find;
+    - which choice goes in which list: spec § Who decides;
+  - the manager rules on the first list and runs the [workkit:interview](../interview/SKILL.md) on the second in chat (§ 2), BEFORE the flip to `status:specced` (spec § Specs);
   - the rulings and answers go back to the same worker, which finishes the draft;
-  - the manager lands the body on the issue and flips it to `status:specced`, with no accept asked; on an issue whose repo is not the session's own, as `workkit issue edit <owner/name> <N> --body` (the body on stdin), then `workkit issue edit <owner/name> <N> --remove-label ... --add-label status:specced` (spec § Labels).
+  - the manager lands the title and the body with `workkit issue edit <owner/name> <N> --title <title> --body --read-at <updatedAt>`, the body on stdin, on the session's own repo too (spec § Issue anatomy, the rewrite), then flips the issue to `status:specced` in a call of its own, with no accept asked;
+    - on an issue whose repo is not the session's own, the flip is `workkit issue edit <owner/name> <N> --remove-label ... --add-label status:specced` (spec § Labels).
 - The literal `None needed: small item.` is no draft and no handoff.
 - The flip authorizes nothing (spec § Queue semantics, the Batches bullet).
   - A Spec the owner rejects before its go sends the issue back to `status:inbox` and this pass, which revises it with his words.
@@ -51,9 +56,9 @@ user-invocable: true
 
 ### Plan mode (large automatically, any size on request)
 
-- A large task enters plan mode (EnterPlanMode) BEFORE exploring. The session goes read-only, phases 1–3 run inside it, and the plan approved at exit IS the phase-4 gate.
+- A large task enters plan mode (EnterPlanMode) BEFORE exploring. The session goes read-only, phases 1–3 run inside it, and the plan approved at exit IS the phase-4 go.
 - The whole-system thinking happens where nothing can be edited yet.
-- Any size enters it on the owner's word ("plan this", or the plan-mode toggle). A standard task without it keeps the chat gate in phase 4.
+- Any size enters it on the owner's word ("plan this", or the plan-mode toggle). A standard task without it keeps the go in phase 4.
 
 ## 1. Explore
 
@@ -62,11 +67,11 @@ user-invocable: true
 - Find the existing utilities and patterns the feature must reuse. Never propose new code where a suitable implementation exists.
 - Note every consumer a contract change would imply (global §4).
 
-## 2. Clarify: interview, never skip
+## 2. Clarify: interview on the owner's choices
 
-- Run [workkit:interview](../interview/SKILL.md) on the decisions the spec worker's report lists (§ 0a): the full category sweep, asked in chat rounds, never the AskUserQuestion tool.
+- Run [workkit:interview](../interview/SKILL.md) on the choices that are the owner's (spec § Who decides), the questions the spec worker's report lists (§ 0a): asked in chat rounds, never the AskUserQuestion tool.
 - It closes by sending the answers to that worker, which finishes the draft.
-- Standard and large tasks NEVER skip this phase. One round of "zero open decisions" is cheap; building the wrong thing is not.
+- With no choice of his, one line in chat says so, and the work goes on.
 
 ## 3. Approaches (large only)
 
@@ -77,7 +82,7 @@ user-invocable: true
 
 ## 4. Gate, then build
 
-- Standard and large: get explicit approval of the approach before writing code. Large: the plan-mode approval at exit. Standard: a stated go-ahead in chat.
+- Standard and large: no code before the owner's go, which covers the approach (spec § Queue semantics, the Batches bullet); in plan mode, the approval at exit is that go. Which choices of approach he is asked: spec § Who decides.
 - Build with the test obligation scaled per global §6. Red first where possible.
 - On large tasks, tracer-bullet the thinnest end-to-end slice (`js:patterns` `resources/tdd.md`).
 
@@ -87,7 +92,7 @@ user-invocable: true
 - A batch builds in parallel groups on the shared tree, grouped and launched as `docs/agents.md` § Batches says. It spawns by that section's start rule bullet: never held for a neighbour's Spec or a question about other work.
 - Build: ONE pair of `workkit:worker` briefs per group, a feature-developer and a test-developer on the shared tree. The rule is `docs/agents.md` § Crew sizing.
   - The feature-developer's brief starts from `briefs/feature-developer.md` and names its source paths and the issue's `### Contract`.
-  - The test-developer's brief starts from `briefs/test-developer.md` and names its test paths, the Contract and the Description.
+  - The test-developer's brief starts from `briefs/test-developer.md` and names its test paths, the Contract and the issue's text above its Spec.
   - A group with no test surface gets one worker, its brief from `briefs/docs-developer.md`.
 - Verify: one blind `workkit:verifier` per group over the pair's merged diff, its brief from `briefs/group-verifier.md`, red first proven through `workkit proof red` (the form: `docs/agents.md` § Crew sizing), one fix round; then ONE review panel over the batch diff (phase 5), then park every issue.
 - The `workkit:verifier` runs twice: when the build claims done, and after the review (phase 5). The full review panel assembles only in phase 5. `workkit:scout` is recon: dispatch it at any point.

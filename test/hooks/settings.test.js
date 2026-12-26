@@ -245,6 +245,31 @@ describe('settings: findingsOn and findingsRoute over the merged view', () => {
   });
 });
 
+describe('settings: askRule over the merged view', () => {
+  test('askRule: no decisions key in either file reads the default, some, in one sentence naming the rule\'s home', async () => {
+    assert.strictEqual(mods('settings').askRule(await view(world({ repo: { enabled: true }, user: {} }))),
+      'decisions.ask is some: ask the owner by docs/project-state.md § Who decides.', 'the sentence');
+  });
+
+  test('askRule: the machine file sets few for a repo that sets none', async () => {
+    assert.strictEqual(mods('settings').askRule(await view(world({ repo: { enabled: true }, user: { decisions: { ask: 'few' } } }))),
+      'decisions.ask is few: ask the owner by docs/project-state.md § Who decides.', 'the machine value');
+  });
+
+  test('askRule: a repo all wins over a machine few', async () => {
+    const w = world({ repo: { enabled: true, decisions: { ask: 'all' } }, user: { decisions: { ask: 'few' } } });
+    assert.strictEqual(mods('settings').askRule(await view(w)),
+      'decisions.ask is all: ask the owner by docs/project-state.md § Who decides.', 'the repo value');
+  });
+
+  test('askRule: a value that is none of the three asks every choice, the sentence showing it, and nothing is thrown', async () => {
+    for (const [ask, shown] of [['often', '"often"'], [true, 'true']]) {
+      assert.strictEqual(mods('settings').askRule(await view(world({ repo: { enabled: true, decisions: { ask } } }))),
+        `decisions.ask must be all, some or few (got ${shown}), so ask the owner every choice and tell him (docs/project-state.md § Who decides).`, `the value ${shown}`);
+    }
+  });
+});
+
 describe('settings: autoEnableOn over the view with no repo', () => {
   test('autoEnableOn: the machine file\'s true alone is on; absent, false, null, an object or a string is off', async () => {
     const { autoEnableOn } = mods('settings');

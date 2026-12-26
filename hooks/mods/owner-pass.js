@@ -1,49 +1,24 @@
 /**
  * hooks/mods/owner-pass.js: safety:owner-pass. The session's passes, as text only: the agent's asks each
  * holds (asksText), what each pass file (passPath in markers.js) takes for what an owner prompt said
- * (wordsIn in triggers.js), the stamp of each owner message beside them, the edits an owner prompt and a stop
- * make (promptEdits, askEdits), and the one writer the guards, the gate, the ship program and the batch go change
- * a pass through, with its give-back (editPass, giveBackPass) (docs/hooks.md § safety:owner-pass).
+ * (wordsIn in triggers.js), the edits an owner prompt and a stop make (promptEdits, askEdits), the one question
+ * every guard asks of a pass (opening), what a run takes and gives back (taken, givenBack), and those over the
+ * files (takeFor, endRun), through the one writer of a pass (editPass) (docs/hooks.md § safety:owner-pass).
  * A pass whose empty file means nothing (the findings pass) has no file while it holds nothing.
  */
 
 import {
-  ACTS, MAX_ORDERS, NONE, askLine, askOf, choiceOf, letterOf, questionOf, unnumbered, wordOf,
-} from './asks.js';
-import { passPath, passStampPath, sessionPassPath } from './markers.js';
-import { ghRepoIsHere } from './optin.js';
+  ACTS, AGENT_OK, GIT_ACTS, ORDER_WORDS, PASSES, SHIP_NO_DEPLOY, actOf, coveredBy, lineOf, ordersShip, wordOf,
+} from './acts.js';
 import {
-  AGENT_OK, COVERED_BY, DEFAULT_STAGE, GIT_ACTS, SHIP_NO_DEPLOY, STAGES, stagesCall,
-} from './stages.js';
-import { andList, anyOf, lowered, wholeWord } from './text.js';
+  MAX_ORDERS, NONE, askLine, askOf, choiceOf, letterOf, questionOf, unnumbered,
+} from './asks.js';
+import { heldPass, passPath, sessionPassPath } from './markers.js';
+import { ghRepoIsHere, homeRepoOf } from './optin.js';
+import { DEFAULT_STAGE, STAGES, stagesCall } from './stages.js';
+import { anyOf, lowered, wholeWord } from './text.js';
 import { gitSubcommand } from './tree-guard.js';
-import { ONCE } from './triggers.js';
 import { commandsRun, programOf, writesOf } from './writes.js';
-
-/**
- * Every pass, by name: the order words whose grants it holds (`triggers`), and
- * whether an empty pass file means something a missing one does not
- * (`keepsEmpty`): an empty ship pass refuses where a missing one stands
- * safety:ship-guard down. Each holds the asks of its acts (ACTS in asks.js) beside its grants.
- */
-export const PASSES = {
-  findings: { triggers: ['file'], keepsEmpty: false },
-  ship: { triggers: ['ship', 'commit', 'push', 'deploy'], keepsEmpty: true },
-  // A slug line for each creation he said yes to or ordered, held until a creation uses it (spendRepo) or he takes
-  // it back; and one message's cross-repo step words (reposGrants).
-  repos: { triggers: [], keepsEmpty: false },
-  // What no guard checks, each line `<act> <target>`: a go and a QA pass until used, the rest until his next message.
-  marks: { triggers: [], keepsEmpty: false },
-};
-
-/**
- * The stamp of the owner message after the one `held` stamps (passStampPath in markers.js): its count
- * plus one, so a give-back can tell the passes of a newer message from its own; none, or a text that is
- * no count, starts at 1.
- * @param {string|null} held the stamp file's text, null where there is none
- * @returns {string}
- */
-export const nextStamp = (held) => String((Number.parseInt(String(held ?? ''), 10) || 0) + 1);
 
 /** What a ship pass's line for a repo whose ship has ended starts with, the root after it. */
 export const SHIPPED = 'shipped ';
@@ -51,31 +26,20 @@ export const SHIPPED = 'shipped ';
 /** What joins the parts of an act's `at` in one word: no ref's name and no commit may hold it. */
 export const AT_JOIN = '~';
 
-// What a ship pass's line for the last one-time grant an act used starts with: the act, then the repo's root, then its `at`.
-const USED = 'used ';
-const usedStart = (kind, root) => `${USED}${kind} ${root} `;
-// Whether a line is the act's used line in the repo at `root`, the root matched whole: the `at` after it is its last
-// word, since none of its parts holds a space, so `/w/my` never reads `/w/my repo`'s line.
-const isUsedIn = (kind, root) => (line) => line.slice(0, line.lastIndexOf(' ') + 1) === usedStart(kind, root);
+// Whether a pass line is a record, which grants nothing: `used <run> <at> <line>`, the grant a run took, or `kept <run> -
+// <line>`, a run that takes nothing more and gives nothing back. One of any other form is a record too.
+const isRecord = (line) => /^(?:used|kept) /.test(line);
 
-// A deploy run's records, each its id after it (runId in workflow/lib/run-id.js): the run that took the `deploy` grant,
-// and a run that takes nothing and gives nothing back.
-const USED_DEPLOY = `${USED}deploy `;
-const KEPT_DEPLOY = 'kept deploy ';
+// A record's parts, `act` the one its grant is of (null for none); null for a line of any other form.
+function recordOf(record) {
+  const [, kind, run, at, line] = /^(used|kept) (\S+) (\S+) (.+)$/.exec(record) ?? [];
+  return kind === undefined ? null : { kind, run, at, line, act: actOf(line) };
+}
+const keptLine = (run, line) => `kept ${run} ${NONE} ${line}`;
 
-// The run a deploy run's record names, null for any other line.
-const runOf = (line) => {
-  const start = [USED_DEPLOY, KEPT_DEPLOY].find((each) => line.startsWith(each));
-  return start === undefined ? null : line.slice(start.length);
-};
-const runLines = (run) => [`${USED_DEPLOY}${run}`, `${KEPT_DEPLOY}${run}`];
-
-/**
- * Whether a ship pass line is a record, which grants nothing: a `used <act> ...` line, or a `kept deploy <run>` line.
- * @param {string} line the line
- * @returns {boolean}
- */
-export const isRecord = (line) => /^used \S+ /.test(line) || line.startsWith(KEPT_DEPLOY);
+// Whether an act's grant lasts until a ship ended, and whether a held line is one that covers each repo until its own did.
+const lastsShip = (act) => ACTS[act]?.lasts === 'ship';
+const isShipLine = (line) => lastsShip(actOf(line)) && ACTS[actOf(line)].line === 'word';
 
 /**
  * A pass's lines, blank ones dropped; null or empty text holds none.
@@ -90,8 +54,8 @@ const without = (lines, line) => {
   const at = lines.indexOf(line);
   return at === -1 ? lines : lines.toSpliced(at, 1);
 };
-// A pass's lines without those `isOld` holds for, then `line`: one line of its kind at a time.
-const inPlace = (held, isOld, line) => textOf([...linesOf(held).filter((each) => !isOld(each)), line]);
+// The lines with one more grant of an act: one more of what each repo or issue takes one of, any other held once.
+const withGrant = (lines, act, line) => (ACTS[act].per === null ? withLine(lines, line) : [...lines, line]);
 
 /**
  * Whether a pass's text holds a line of the word.
@@ -104,19 +68,8 @@ export const holds = (held, word) => linesOf(held).includes(word);
 // What every ask's line starts with (askLine in asks.js); a line askOf does not read past it is no ask.
 const ASK = 'ask ';
 
-/** The repos pass's step words, each held for one owner message, in their order. */
-export const STEPS = ['triage', 'checkpoint', 'ship'];
-
-// The grants a later message may speak of: `deploy`, `ship`, a go, a QA pass and a creation's slug.
-const GRANT = /^(?:(deploy|ship)|(go|pass) (\S+)|([^\s/]+\/[^\s/]+))$/;
-
-// An unused grant's act and target, null for any other line: an owner word, a step word, a mark that ends at his next message.
-function grantOf(line) {
-  const m = GRANT.exec(line);
-  if (!m) return null;
-  if (m[4]) return { act: 'create', target: m[4] };
-  return { act: m[1] ?? m[2], target: m[3] ?? NONE };
-}
+// Whether a grant is open to a later message: one held until its use, but for a word his own no takes back.
+const isOpenGrant = ({ line, once, lasts }) => (line === 'word' ? once !== null && lasts !== 'message' : lasts === 'run');
 
 /**
  * The lines of one pass that wait on the owner or on their act, in their order: each ask he has not answered and
@@ -131,8 +84,12 @@ export function openLines(held) {
   return lines.flatMap((line) => {
     const ask = askOf(line);
     if (ask) return [{ line, ...ask, isGrant: false }];
-    const grant = line.startsWith(ASK) || (line === 'ship' && isShipped) ? null : grantOf(line);
-    return grant ? [{ line, ...grant, at: NONE, when: NONE, count: 1, words: '', isGrant: true }] : [];
+    const act = actOf(line);
+    if (act === null || !isOpenGrant(ACTS[act]) || (isShipped && lastsShip(act))) return [];
+    const target = { word: NONE, target: line, both: line.slice(act.length + 1) }[ACTS[act].line];
+    return [{
+      line, act, target, at: NONE, when: NONE, count: 1, words: '', isGrant: true,
+    }];
   });
 }
 
@@ -170,17 +127,7 @@ export function asksText(pass, held, asks, { asked, numbers, first = [] }) {
   return textOf(mine.map((ask) => askLine(ask, 'new')).reduce(withLine, kept));
 }
 
-// Whether a held line ends at the owner's next message, whatever it says: a step word, a mark of an act that ends then,
-// and a record whose act is over, every one but a deploy run's whose run still goes (`alive`).
-const endsNow = (pass, line, alive) => (pass === 'repos' && STEPS.includes(line))
-  || (pass === 'marks' && ACTS[line.split(' ')[0]]?.ends === 'message')
-  || (pass === 'ship' && isRecord(line) && !goes(line, alive));
-
-// Whether a line is the record of a deploy run that still goes.
-const goes = (line, alive) => {
-  const run = runOf(line);
-  return run !== null && alive(run);
-};
+// --- what an owner message does to a pass ---
 
 // Every run read as gone: the reading of every caller but the pass program (workflow/identity/pass-write.js).
 const NONE_ALIVE = () => false;
@@ -205,11 +152,8 @@ const CREATE_WORD = new RegExp(wholeWord(anyOf(ACTS.create.words)));
 const isFiling = (ask) => ask.act === 'create'
   && (CREATE_WORD.exec(lowered(choiceOf(ask))) ?? CREATE_WORD.exec(lowered(ask.words)))?.[0] === 'file';
 
-// Whether an owner message shuts the deploy, by wordsIn's own reading or by his no to it.
-const isShut = (said) => said.noDeploy === true || said.noes.includes('deploy');
-
-// The ship pass's words for what a ship runs before its deploy.
-const BEFORE_DEPLOY = PASSES.ship.triggers.filter((word) => word !== 'deploy');
+// The words whose act a deploy rides on: each that covers a step before it.
+const BEFORE_DEPLOY = ORDER_WORDS.filter((word) => ACTS[word].covers.some((act) => ACTS[SHIP_NO_DEPLOY].covers.includes(act)));
 
 // Whether two asks are two choices of one question.
 const isOtherChoice = (a, b) => questionOf(a) === questionOf(b) && letterOf(a) !== letterOf(b);
@@ -227,7 +171,7 @@ export function isDeployAlone({ noes, approved, refused }) {
     const picked = yeses.filter((yes) => isOtherChoice(yes, ask));
     if (picked.length === 0) return true;
     // A "Ship it" beside a choice that deploys is recorded as SHIP_NO_DEPLOY (besideDeploys in asks.js), so either ship counts.
-    const isWhole = turned.some((each) => ['deploy', 'ship'].includes(wordOf(each.act)) && questionOf(each) === questionOf(ask) && letterOf(each) === letterOf(ask));
+    const isWhole = turned.some((each) => coveredBy('deploy').includes(wordOf(each.act)) && questionOf(each) === questionOf(ask) && letterOf(each) === letterOf(ask));
     return isWhole && picked.every(({ act }) => act === 'deploy');
   };
   // A grant he takes back stands in `refused` as its own line, the word it is.
@@ -235,146 +179,193 @@ export function isDeployAlone({ noes, approved, refused }) {
     || turned.some((ask) => BEFORE_DEPLOY.includes(wordOf(ask.act)) && isNo(ask));
 }
 
-// Whether an owner message orders a deploy with every step before it, the whole process as his ship is.
+// Whether an owner message orders a deploy with every step before it, the whole process as his ship is, and whether it
+// orders either, which starts a new ship.
 const deploysWhole = (said) => said.counts.deploy > 0 && !isDeployAlone(said);
+const startsShip = (said) => deploysWhole(said) || Object.keys(ACTS).some((act) => ordersShip(act) && said.counts[wordOf(act)] > 0);
 
-// A ship pass's line once a message shut the deploy: `deploy` goes, his ship and an ask to ship go on with the deploy left
-// out, and any other line stays, since the no is to the deploy alone.
-function shutLine(line) {
-  if (line === 'deploy') return [];
-  const ask = askOf(line);
-  if (ask?.act === 'ship') return [askLine({ ...ask, act: SHIP_NO_DEPLOY }, ask.when)];
-  return [line === 'ship' ? SHIP_NO_DEPLOY : line];
-}
+// The acts a message says no to, the deploy among them where wordsIn reads it shut.
+const noesOf = (said) => [...said.noes, ...(said.noDeploy === true ? ['deploy'] : [])].filter((no) => Object.hasOwn(ACTS, no));
+
+// What an act turns into where a message keeps out an act that one never holds (`without` in ACTS); null for nothing.
+const turnedBy = (noes, act) => (ACTS[ACTS[act]?.without]?.never.some((out) => noes.includes(out)) ? ACTS[act].without : null);
 
 // The held lines an owner message leaves, in order. An ask stays unless he answered it, approved another choice of its
-// question, ordered the ship it asks for (or a deploysWhole), or said no to its word (a no to `file` one to the filing's repo
-// too); a grant, unless he said no to a word of its pass, `deploy` taking the deploy (shutLine), or took it back; a line that
-// ends at his next message (endsNow), never. A going run's record stays, a no turning it kept: a failure gives nothing back.
+// question, ordered the ship it asks for (or a deploysWhole), or said no to its word, a no to `file` one to the filing's repo
+// too. A grant stays unless he said no to it (its `no`), took it back, or it lasts one message; a run's record while the
+// run goes, a no to its grant leaving it nothing to give back.
 function keptLines(pass, held, said, approved, alive) {
-  const { triggers } = PASSES[pass];
+  const noes = noesOf(said);
   const chosen = [...approved, ...said.approved].map(askOf).filter(Boolean);
-  const isOther = (ask) => chosen.some((each) => isOtherChoice(each, ask));
-  const isNo = triggers.some((word) => word !== 'deploy' && said.noes.includes(word));
-  const isOff = pass === 'ship' && isShut(said);
-  const isShip = said.counts.ship > 0 || deploysWhole(said);
-  const kept = linesOf(held).flatMap((line) => {
-    if (endsNow(pass, line, alive)) return [];
-    if (isRecord(line)) return [(isNo || isOff) && line.startsWith(USED_DEPLOY) ? `${KEPT_DEPLOY}${runOf(line)}` : line];
-    if (!line.startsWith(ASK)) return isNo ? [] : [line];
+  const isShip = startsShip(said);
+  const isOff = (act) => noes.some((no) => no === wordOf(act) || (ACTS[no].no === 'pass' && ACTS[no].pass === pass)
+    || (ACTS[no].with.includes(act) && holds(held, no)));
+  const kept = linesOf(held).filter((line) => {
     const ask = askOf(line);
-    const isShipped = isShip && wordOf(ask?.act) === 'ship';
-    const stays = ask !== null && !approved.includes(line) && !isOther(ask) && !isShipped && !said.noes.includes(wordOf(ask.act))
-      && !(said.noes.includes('file') && isFiling(ask));
-    return stays ? [line] : [];
+    if (ask === null) return !line.startsWith(ASK);
+    return !approved.includes(line) && !chosen.some((each) => isOtherChoice(each, ask)) && !(isShip && lastsShip(ask.act))
+      && !said.noes.includes(wordOf(ask.act)) && !(said.noes.includes('file') && isFiling(ask));
+  }).flatMap((line) => {
+    if (line.startsWith(ASK)) return [line];
+    if (isRecord(line)) {
+      const record = recordOf(line);
+      if (record === null || !alive(record.run)) return [];
+      return [isOff(record.act) || noes.includes(ACTS[record.act]?.half) ? keptLine(record.run, record.line) : line];
+    }
+    const act = actOf(line);
+    return isOff(act) || (act !== null && (ACTS[act].lasts === 'message' || ACTS[act].pass !== pass)) ? [] : [line];
   });
-  const left = said.refused.reduce((lines, line) => without(lines, line), kept);
-  if (!isOff) return left;
-  // The steps his deploy opened beside it go with it.
-  return left.filter((line) => line !== SHIP_NO_DEPLOY || !holds(held, 'deploy')).flatMap(shutLine);
+  return said.refused.reduce((lines, line) => without(lines, line), kept).map((line) => {
+    const ask = askOf(line);
+    const turned = turnedBy(noes, ask ? ask.act : actOf(line));
+    if (turned === null) return line;
+    return ask ? askLine({ ...ask, act: turned }, ask.when) : lineOf(turned);
+  });
 }
 
-// What a message adds to the repos pass: each approved ask's slug, once for each creation it is worth, MAX_ORDERS in all at
-// most, each it orders beside them (`said.repos`), then its step words, never from a reader outage's count (`guessed`).
-function reposGrants(approved, said) {
-  const granted = approved.filter(({ act }) => act === 'create').flatMap(({ target, count }) => Array(count).fill(target)).slice(0, MAX_ORDERS);
-  const heard = (word) => said.counts[word] > 0 && !said.guessed.includes(word);
-  // A deploy alone makes no issue, so an order for one covers none; one with the steps before it is a ship.
-  const steps = { triage: heard('triage'), checkpoint: heard('compact'), ship: BEFORE_DEPLOY.some(heard) || deploysWhole(said) };
-  return [...granted, ...said.repos, ...STEPS.filter((step) => steps[step])];
+// What an owner message grants, each `[act, line]`: the approved creations, MAX_ORDERS in all at most, and those it orders
+// beside them; the other yeses no word of his counts; then each word it orders, the entries that come with it first, but for
+// a deploy alone. A count no model gave (`guessed`) grants nothing.
+function grantsOf(said, approved) {
+  const slugs = approved.filter(({ act }) => act === 'create').flatMap(({ target, count }) => Array(count).fill(target)).slice(0, MAX_ORDERS);
+  const marks = approved.filter(({ act }) => ACTS[act].line === 'both').map(({ act, target }) => [act, lineOf(act, target)]);
+  const orders = Object.keys(ACTS).filter((act) => ACTS[act].ordered && ACTS[act].line === 'word').flatMap((act) => {
+    const { counts, with: beside, without: other } = ACTS[act];
+    const count = said.guessed.includes(counts) ? 0 : said.counts[counts] ?? 0;
+    if (count === 0) return [];
+    const isLeftOut = turnedBy(noesOf(said), act) !== null || approved.some((ask) => ask.act === other);
+    return [...(act === 'deploy' && isDeployAlone(said) ? [] : beside), ...Array(count).fill(isLeftOut ? other : act)];
+  });
+  return [...[...slugs, ...said.repos].map((slug) => ['create', slug]), ...marks, ...orders.map((name) => [name, lineOf(name)])];
 }
 
 /**
- * The text a pass file takes for what an owner prompt said: the lines he leaves (keptLines), first and in their order;
- * then each order of the pass's words once per count, a word of ONCE (triggers.js) once at most, a `ship` order dropping
- * every `shipped` line and SHIP_NO_DEPLOY, and written SHIP_NO_DEPLOY where he shuts the deploy (isShut) or says yes to a
- * ship without it; a `deploy` order not alone (isDeployAlone) drops both too, and a `ship` some repo used up, SHIP_NO_DEPLOY
- * beside it unless `ship` is held; then the approved asks' grants no word counts. Null for no line ever, no `keepsEmpty`.
+ * The text a pass file takes for what an owner prompt said: the lines he leaves (keptLines), first and in their order,
+ * then each grant of the pass's the message gives (grantsOf). A `ship` he orders, or a deploy with the steps before it,
+ * starts a new ship: every `shipped` line goes, and SHIP_NO_DEPLOY, and before a deploy a `ship` some repo used up; those
+ * steps are SHIP_NO_DEPLOY unless `ship` is held. Null for no line before or after, in a pass that keeps no empty file.
  * @param {'findings'|'ship'|'repos'|'marks'} pass the pass (PASSES)
  * @param {string|null} held the file's text now, null where there is no file
  * @param {{counts: object, noes: string[], repos: string[], approved: string[], refused: string[], guessed: string[], noDeploy?: boolean}} said wordsIn's (triggers.js), `repos` the granted slugs
- * @param {(run: string) => boolean} [alive] whether a deploy run still goes (runAlive in workflow/lib/run-id.js), none by default
+ * @param {(run: string) => boolean} [alive] whether a run still goes (runAlive in workflow/lib/run-id.js), none by default
  * @returns {string|null} the text, or null where the prompt writes no file
  */
 export function passText(pass, held, said, alive = NONE_ALIVE) {
-  const { triggers, keepsEmpty } = PASSES[pass];
   // An answer that names a line the pass does not hold grants nothing here.
   const yeses = approvedIn(held, said);
-  const approved = yeses.map(askOf).filter(Boolean);
   let lines = keptLines(pass, held, said, yeses, alive);
-  for (const word of triggers) {
-    const count = said.counts[word];
-    // A session started before a word was added sends no count of it, which orders nothing.
-    if (!(count > 0)) continue;
-    const isWhole = word === 'deploy' && deploysWhole(said);
-    // With its `shipped` lines gone, a `ship` one repo used up would cover every later deploy there.
-    const isOver = isWhole && lines.some((line) => line.startsWith(SHIPPED));
-    if (word === 'ship' || isWhole) lines = lines.filter((line) => !line.startsWith(SHIPPED) && line !== SHIP_NO_DEPLOY && !(isOver && line === 'ship'));
-    if (isWhole && !lines.includes('ship')) lines = [...lines, SHIP_NO_DEPLOY];
-    const isLeftOut = word === 'ship' && (isShut(said) || approved.some(({ act }) => act === SHIP_NO_DEPLOY));
-    const line = isLeftOut ? SHIP_NO_DEPLOY : word;
-    lines = ONCE.includes(word) ? withLine(lines, line) : [...lines, ...Array(count).fill(line)];
+  if (pass === ACTS.ship.pass && startsShip(said)) {
+    // With its `shipped` lines gone, a ship one repo used up would cover every later deploy there, but for one he orders again.
+    const isShipped = lines.some((line) => line.startsWith(SHIPPED));
+    const isOver = (act) => ACTS[act].never.length > 0 || (isShipped && !(said.counts[wordOf(act)] > 0));
+    lines = lines.filter((line) => !line.startsWith(SHIPPED) && !(isShipLine(line) && isOver(actOf(line))));
   }
-  if (pass === 'repos') lines = [...lines, ...reposGrants(approved, said)];
-  if (pass === 'marks') lines = approved.map(({ act, target }) => `${act} ${target}`).reduce(withLine, lines);
-  if (!keepsEmpty && lines.length === 0 && linesOf(held).length === 0) return null;
-  return textOf(lines);
+  for (const [act, line] of grantsOf(said, yeses.map(askOf))) {
+    const isCovered = lines.some((each) => ACTS[actOf(each)]?.without === act);
+    if (ACTS[act].pass === pass && !isCovered) lines = withGrant(lines, act, line);
+  }
+  return !PASSES[pass].keepsEmpty && lines.length === 0 && linesOf(held).length === 0 ? null : textOf(lines);
 }
 
+// The ship pass's text for a blocked command's grant note, `said` grantRead's (triggers.js): held lines first, then each
+// word it grants, once and not at all where the pass holds it, so one allowed call stays one grant beside his own order for it.
+const grantText = (held, said) => textOf(PASSES.ship.triggers.filter((word) => said.counts[word] > 0).reduce(withLine, linesOf(held)));
+
+// --- what opens an act, and what its run takes ---
+
+// The held line that opens an act: a whole ship's while it covers the repo at `root` (any of them for a root of null),
+// before the act's own.
+function lineFor(lines, act, root, target) {
+  const isOver = (line) => isShipLine(line) && lines.includes(`${SHIPPED}${root}`);
+  const heldAs = (name) => (lastsShip(name)
+    ? lines.find((line) => actOf(line) === name && (root === null || (line === lineOf(name, root) && !isOver(line))))
+    : lines.find((line) => ghRepoIsHere(line, lineOf(name, target))));
+  return coveredBy(act).toSorted((a, b) => lastsShip(b) - lastsShip(a)).map(heldAs).find((line) => line !== undefined) ?? null;
+}
+
+// Whether a record is of an act that did not land: the same one at `at`, nothing it would move having moved. One that
+// knows only its repo tells no landed act from any other, so none is a retry: the safe side.
+const isUnlanded = (record, act, at) => record.kind === 'used' && record.act === act && record.at.includes(AT_JOIN)
+  && at.split(AT_JOIN).every((part) => record.at.split(AT_JOIN).includes(part));
+
 /**
- * The ship pass's text for a blocked command's grant note (grantRead in triggers.js): each word it grants
- * added once, and not at all where the pass already holds it, so one allowed call stays one grant beside
- * the owner's own order for it; held lines first, in their order.
- * @param {string|null} held the ship pass's text, null where there is no file
- * @param {{counts: object}} said grantRead's read
- * @returns {string}
+ * What opens an act, the one question every guard, the ship's preflight and orderCovers ask of a pass, the first that
+ * holds: the record of a run it stands in, whatever that run started but for what its grant never lets out; the record of
+ * the same act not landed; a held word that covers it.
+ * @param {string|null} held the pass's text
+ * @param {string} act the act: a stage of the ship, `file`, `create`, `go` or `pass`
+ * @param {{runs?: string[], at?: string|null, root?: string|null, target?: string}} [use] `runs` the runs the call stands
+ *   in; `at` what a commit or a push would move, its repo's digest first; `root` the repo root, null for one not known,
+ *   which a whole ship covers while held; `target` what the act is on
+ * @returns {{by: 'run'}|{by: 'retry'}|{by: 'word', word: string}|null}
  */
-export function grantText(held, said) {
-  return textOf(PASSES.ship.triggers.filter((word) => said.counts[word] > 0).reduce(withLine, linesOf(held)));
+export function opening(held, act, {
+  runs = [], at = null, root = null, target,
+} = {}) {
+  const lines = linesOf(held);
+  const records = lines.map(recordOf).filter((record) => record !== null && record.act !== null);
+  if (records.some((record) => runs.includes(record.run) && !ACTS[record.act].never.includes(act))) return { by: 'run' };
+  if (at !== null && records.some((record) => isUnlanded(record, act, at))) return { by: 'retry' };
+  const line = lineFor(lines, act, root, target);
+  return line === null ? null : { by: 'word', word: actOf(line) };
 }
 
-// The owner's words that cover a whole ship in each repo, each held with no `shipped <root>`: his `ship`, and his ship
-// with a no to its deploy (SHIP_NO_DEPLOY).
-const SHIPS = ['ship', SHIP_NO_DEPLOY];
-
-// The words of COVERED_BY that cover a whole ship in one repo, each until that repo's ship ends (endShip): SHIPS, and
-// AGENT_OK, held as the repo's own `agent:ok <root>` line (openShip).
-const WHOLE = [...SHIPS, AGENT_OK];
-
-// Whether a WHOLE word covers the repo at `root`; a root of null, a repo not known, is covered while any line of it is held.
-const wholeCovers = (lines, word, root) => {
-  if (word === AGENT_OK) return lines.some((line) => (root === null ? line.startsWith(`${AGENT_OK} `) : line === `${AGENT_OK} ${root}`));
-  return lines.includes(word) && (root === null || !lines.includes(`${SHIPPED}${root}`));
-};
+// Whether a run holds a record of the ship pass already: its every event, workspace and hook goes on the one grant it took.
+// Each filing, creation and mark takes its own.
+const tookIt = (held, act, { run }) => ACTS[act].pass === 'ship' && linesOf(held).some((line) => recordOf(line)?.run === run);
 
 /**
- * The word of a ship pass that covers an act in the repo at `root`, the one reader the guard and the ship's preflight
- * share: of the act's COVERED_BY words (stages.js), a whole-ship word while it covers that repo (SHIPS, else `agent:ok`),
- * else the word's own line where the pass holds it, else none.
- * @param {string|null} held the ship pass's text
- * @param {string} act a COVERED_BY act (`commit`, `push`, a ship stage)
- * @param {string|null} root the repo root (repoRoot in workflow/lib/git.js); null where the repo is not known, a whole-ship word covering while held
+ * A pass's text once a run took what opens its act (opening), the act's open asks gone. A held line of the act's own, under a
+ * wider word too, turns into `used <run> <at> <line>`; the repo's last record of the act turns into its own run's `kept`, so that
+ * one is no retry after it, and what its run still starts goes through. A wider word stays held, and with no line of the act's
+ * own the run is marked `kept`. A retry's record names the new run. npm's own dry run takes nothing: marked `kept` alone.
+ * Unchanged for a run that took it already or stands inside one that did.
+ * @param {string|null} held the pass's text
+ * @param {string} act the act
+ * @param {{run: string, runs?: string[], at?: string|null, root?: string|null, target?: string, dry?: boolean}} use
+ *   opening's, `run` the run's own id and `runs` those it stands in; `dry`: npm's own `--dry-run`
  * @returns {string|null}
  */
-export function coveringWord(held, act, root) {
+export function taken(held, act, {
+  run, runs = [], at = null, root = null, target, dry = false,
+}) {
   const lines = linesOf(held);
-  const whole = COVERED_BY[act].find((word) => WHOLE.includes(word) && wholeCovers(lines, word, root));
-  return whole ?? COVERED_BY[act].find((word) => !WHOLE.includes(word) && lines.includes(word)) ?? null;
+  const opens = opening(held, act, { runs, at, root, target });
+  if (tookIt(held, act, { run }) || opens?.by === 'run') return held;
+  const line = lineFor(lines, act, root, target);
+  if (dry && line !== null) return textOf([...lines, keptLine(run, line)]);
+  const done = (text) => doneAsks(textOf(text), [act, target].filter(Boolean).join(' '));
+  if (opens === null) return done(lines);
+  const isRetry = opens.by === 'retry';
+  const own = lines.find((each) => ghRepoIsHere(each, lineOf(act, target)));
+  if (!isRetry && own === undefined) return done([...lines, keptLine(run, line)]);
+  const last = at === null ? undefined : lines.map(recordOf).find((record) => record?.kind === 'used' && record.act === act
+    && record.at.split(AT_JOIN)[0] === at.split(AT_JOIN)[0]);
+  const left = (isRetry ? lines : without(lines, own)).map((each) => (last && recordOf(each)?.run === last.run ? keptLine(last.run, last.line) : each));
+  return done([...left, `used ${run} ${at ?? NONE} ${isRetry ? last.line : own}`]);
 }
 
+// The records of a pass that name what a run took.
+const tookBy = (held, run) => linesOf(held).filter((line) => line.startsWith(`used ${run} `));
+
 /**
- * Whether a ship pass holds the repo's `used <kind>` record (spendAt): a grant of the act was used there before the
- * owner's next message.
- * @param {string|null} held the ship pass's text
- * @param {'commit'|'push'} kind the act
- * @param {string} root the repo root
- * @returns {boolean}
+ * A pass's text once the run `run` failed: each grant it took held again, one held once at most staying one, and its record
+ * kept, so nothing the run still starts takes the grant again.
+ * @param {string|null} held the pass's text
+ * @param {string} run the run's id
+ * @returns {string|null} the text as it was where the run took nothing
  */
-export const hasUsed = (held, kind, root) => linesOf(held).some(isUsedIn(kind, root));
+export function givenBack(held, run) {
+  const lines = linesOf(held);
+  const took = tookBy(held, run);
+  if (took.length === 0) return held;
+  const kept = lines.map((line) => (took.includes(line) ? keptLine(run, recordOf(line).line) : line));
+  return textOf(took.map(recordOf).reduce((left, { act, line }) => withGrant(left, act, line), kept));
+}
 
 /**
  * The sentence every refusal for want of an owner word ends with: what opens the act. An owner word's act opens on its
- * word, `or "ship"` where the act's COVERED_BY words (stages.js) hold `ship`; a new issue or pull request on another repo
+ * word, `or "ship"` where a ship covers the act (coveredBy); a new issue or pull request on another repo
  * (`create`) on the repo's name, but on the home repo on his yes alone. Each opens on his yes to a question that asks for it.
  * @param {string} act the act the refusal names (`commit`, `push`, `deploy`, `file`, `ship`, `create`)
  * @param {{repo?: string, home?: boolean}} [creation] a creation's repo (`<owner/name>` for several), and whether it is the home repo
@@ -385,9 +376,10 @@ export const opensLine = (act, { repo = null, home = false } = {}) => {
   const question = creates ? `File it on ${repo}?` : `${act[0].toUpperCase()}${act.slice(1)} ...?`;
   const yes = `his yes, in any words, to a question of yours that asks for it ("${question}"), which the kit records from your reply`;
   if (home) return `Only ${yes}, opens it.`;
-  const ship = Object.hasOwn(COVERED_BY, act) && COVERED_BY[act].includes('ship') ? ' or "ship"' : '';
+  const ship = coveredBy(act).includes('ship') ? ' or "ship"' : '';
   const noun = creates ? 'name' : 'word';
-  return `The ${noun} "${creates ? repo : act}"${ship} in the owner's own message opens it, and the ${noun} alone on its line always does. So does ${yes}.`;
+  const unlisted = creates ? ' (for a repo not on this machine\'s list, once you have asked him for it)' : '';
+  return `The ${noun} "${creates ? repo : act}"${ship} in the owner's own message opens it, and the ${noun} alone on its line always does${unlisted}. So does ${yes}.`;
 };
 
 /**
@@ -396,10 +388,10 @@ export const opensLine = (act, { repo = null, home = false } = {}) => {
  */
 export const DEPLOY_AT_TERMINAL = 'This session has no id, so no word of his in chat can reach this check. He can run the deploy from his own terminal, where it asks for none.';
 
-// The act of COVERED_BY one simple command makes: git's commit or push (GIT_ACTS, each the git subcommand of its name,
-// past git's global options), or the stage a `workkit ship` call runs to, a bare one (or a flag first) through
-// DEFAULT_STAGE, the ship program's own default; null for any other command.
-function actOf(words) {
+// The act one simple command makes: git's commit or push (GIT_ACTS, each the git subcommand of its name, past git's global
+// options), or the stage a `workkit ship` call runs to, a bare one (or a flag first) through DEFAULT_STAGE, the ship
+// program's own default; null for any other command.
+function commandAct(words) {
   const call = programOf(words);
   if (call?.program === 'git') return GIT_ACTS.find((act) => act === gitSubcommand(call.args).sub) ?? null;
   if (call?.program !== 'workkit' || !stagesCall(call.args)) return null;
@@ -407,18 +399,18 @@ function actOf(words) {
 }
 
 /**
- * The acts of COVERED_BY a command makes, in order, one for each command it runs (commandsRun in writes.js, a shell's
+ * The acts a command makes, in order, one for each command it runs (commandsRun in writes.js, a shell's
  * `-c` script read as writesOf reads it): git's commit or push past git's global options, or the stage a `workkit ship`
  * call runs to, a bare one (or a flag first) through DEFAULT_STAGE; none for any other command.
  * @param {string[]} words the command's words (commandsIn in shell.js), its program found past wrappers (programOf in writes.js)
  * @returns {string[]}
  */
-export const commandActs = (words) => commandsRun(words).map(actOf).filter((act) => act !== null);
+export const commandActs = (words) => commandsRun(words).map(commandAct).filter((act) => act !== null);
 
 /**
  * Whether an order a ship pass holds covers the writes a command makes, the owner's question guard's one question
- * (the `$.workkit` noun's): it makes one at least (writesOf), and each is an act (commandActs' reading) whose covering
- * word the pass holds (coveringWord, the repo not known, so a whole-ship word covers while held and the guard at the act
+ * (the `$.workkit` noun's): it makes one at least (writesOf), and each is an act (commandActs' reading) the pass opens
+ * (opening, the repo not known, so a whole-ship word covers while held and the guard at the act
  * judges the repo). A write that is no such act (a `git add`, a `gh pr merge`), alone or beside a covered one in a script, is covered
  * by no order; a `file`, a slug or a step word orders an issue record or a creation, which waits on no order.
  * @param {string|null} held the ship pass's text, null for none
@@ -428,21 +420,9 @@ export const commandActs = (words) => commandsRun(words).map(actOf).filter((act)
 export function orderCovers(held, words) {
   const writes = writesOf(words);
   return writes.length > 0 && writes.every((write) => {
-    const act = actOf(write.words);
-    return act !== null && coveringWord(held, act, null) !== null;
+    const act = commandAct(write.words);
+    return act !== null && opening(held, act) !== null;
   });
-}
-
-/**
- * Whether a whole ship covers the repo at `root`: the pass holds a word of SHIPS and no `shipped <root>` line, or that
- * repo's `agent:ok <root>` line (openShip).
- * @param {string|null} held the ship pass's text
- * @param {string|null} root the repo root (repoRoot in workflow/lib/git.js); null where the repo is not known, which either covers while held
- * @returns {boolean}
- */
-export function shipCovers(held, root) {
-  const lines = linesOf(held);
-  return WHOLE.some((word) => wholeCovers(lines, word, root));
 }
 
 /**
@@ -460,165 +440,32 @@ export function doneAsks(held, act) {
 }
 
 /**
- * A pass's text with one grant of a one-time word used up: one line of it removed, and with it the
- * open asks of its act (doneAsks); a text holding no line of the word is unchanged.
- * @param {string|null} held the pass's text
- * @param {string} word the word used (`file`, `commit`, `push`, `deploy`, `go <target>`, `pass <target>`)
- * @returns {string}
- */
-export function spend(held, word) {
-  const lines = linesOf(held);
-  return lines.includes(word) ? doneAsks(textOf(without(lines, word)), word) : textOf(lines);
-}
-
-/**
- * A ship pass's text with one commit or push grant used up at `at` in the repo at `root`: spend's, and the one line
- * `used <kind> <root> <at>` in the place of the act's line before it in that repo alone (isUsedIn). Unchanged where the
- * pass holds no such grant.
- * @param {string|null} held the ship pass's text
- * @param {'commit'|'push'} kind the act
- * @param {string} root the repo root
- * @param {string|null} at what the act would move (commitAt, pushAt in ship-guard.js), null for nothing known, which writes no `used` line
- * @returns {string}
- */
-export function spendAt(held, kind, root, at) {
-  if (at === null || !holds(held, kind)) return spend(held, kind);
-  return inPlace(spend(held, kind), isUsedIn(kind, root), `${usedStart(kind, root)}${at}`);
-}
-
-/**
- * Whether an act at `at` is the one that used the repo's last grant of it up (spendAt) and did not land: each part of `at`
- * stands in that repo's `used` line (isUsedIn) as it is now, so nothing the grant was used on has moved.
- * @param {string|null} held the ship pass's text
- * @param {'commit'|'push'} kind the act
- * @param {string} root the repo root
- * @param {string|null} at what the act would move now, null for nothing known, which is no retry
- * @returns {boolean}
- */
-export function isRetry(held, kind, root, at) {
-  if (at === null) return false;
-  const start = usedStart(kind, root);
-  const used = linesOf(held).filter(isUsedIn(kind, root)).flatMap((line) => line.slice(start.length).split(AT_JOIN));
-  return at.split(AT_JOIN).every((part) => used.includes(part));
-}
-
-/**
- * A pass's text once the act of a word is done: one line of it removed where the pass holds one (spend), and its open asks
- * in any case (doneAsks).
- * @param {string|null} held the pass's text
- * @param {string} word the word used (spend's)
- * @returns {string}
- */
-export const useUp = (held, word) => doneAsks(spend(held, word), word);
-
-/**
- * Whether the deploy is covered for an event, a commit or a push of a deploy run in the repo at `root`: a word of
- * COVERED_BY's deploy covers it there (coveringWord: `deploy` held, or the owner's `ship` over that repo), or the pass holds
- * that very run's record (`used deploy <run>`, `kept deploy <run>`), which ends once the run is gone (endsNow).
- * @param {string|null} held the ship pass's text
- * @param {string|null} run the deploy run's id (WORKKIT_DEPLOY), null outside one, which nothing covers
- * @param {string} root the repo root (repoRoot in workflow/lib/git.js)
- * @returns {boolean}
- */
-export const deployCovers = (held, run, root) => Boolean(run)
-  && (coveringWord(held, 'deploy', root) !== null || runLines(run).some((line) => holds(held, line)));
-
-/**
- * A ship pass's text once an event of the deploy run `run` starts in the repo at `root`; unchanged where the run holds a
- * record or nothing covers the deploy (coveringWord). A held `deploy`, under a `ship` too, turns into `used deploy <run>`;
- * under the owner's `ship` alone, which the ship's end uses up, the run takes nothing and is marked `kept deploy <run>`.
- * Either way the open deploy asks go (doneAsks). npm's own dry run takes nothing: `kept deploy <run>` added alone.
- * @param {string|null} held the ship pass's text
- * @param {string} run the deploy run's id (WORKKIT_DEPLOY)
- * @param {string} root the repo root
- * @param {{dry?: boolean}} [options] `dry`: npm's own `--dry-run`
- * @returns {string|null}
- */
-export function deployStart(held, run, root, { dry = false } = {}) {
-  const lines = linesOf(held);
-  if (coveringWord(held, 'deploy', root) === null || runLines(run).some((line) => lines.includes(line))) return held;
-  const kept = textOf([...lines, `${KEPT_DEPLOY}${run}`]);
-  if (dry) return kept;
-  if (!lines.includes('deploy')) return doneAsks(kept, 'deploy');
-  return doneAsks(textOf(lines.map((line) => (line === 'deploy' ? `${USED_DEPLOY}${run}` : line))), 'deploy');
-}
-
-/**
- * A ship pass's text once an event of the deploy run `run` failed or proved it dry: its `used deploy <run>` turned back
- * into `deploy` (giveBack, held once at most) and `kept deploy <run>` in its place, so no later event of it takes the grant
- * again; a run that took nothing is marked kept alone.
- * @param {string|null} held the ship pass's text
- * @param {string} run the deploy run's id (WORKKIT_DEPLOY)
- * @returns {string}
- */
-export function deployKept(held, run) {
-  const [used, kept] = runLines(run);
-  const lines = linesOf(held);
-  if (!lines.includes(used)) return textOf(withLine(lines, kept));
-  return textOf(withLine(lines.map((line) => (line === used ? kept : line)), 'deploy'));
-}
-
-/**
- * The line of the grant a yes to an ask writes, as the passes hold it: its act's word, a ship's either line (SHIPS), a
- * creation's repo, else its mark.
- * @param {string[]} lines the lines of every pass (linesOf)
- * @param {{act: string, target: string}} ask the ask he approved
- * @returns {string|undefined} undefined where no pass holds it, a ship's once it ended in a repo
- */
-export function heldGrant(lines, { act, target }) {
-  if (act === 'create') return lines.find((line) => ghRepoIsHere(line, target));
-  if (wordOf(act) === 'ship') return lines.some((line) => line.startsWith(SHIPPED)) ? undefined : SHIPS.find((word) => lines.includes(word));
-  return lines.find((line) => line === (ACTS[act].pass === 'marks' ? `${act} ${target}` : act));
-}
-
-/**
- * A pass's text with one grant of a one-time word given back, spend undone: one line of it added.
- * @param {string|null} held the pass's text, null where there is no file
- * @param {string} word the word given back (`file`, a repos pass's slug, a mark)
- * @returns {string}
- */
-export function giveBack(held, word) {
-  return textOf([...linesOf(held), word]);
-}
-
-/**
- * A repos pass's text with one creation on `slug` used up: one line of the slug, any letter case,
- * removed (spend); an ask or a word is no such line.
- * @param {string|null} held the repos pass's text
- * @param {string} slug the repo the creation landed on, owner/name
- * @returns {string}
- */
-export function spendRepo(held, slug) {
-  const granted = linesOf(held).find((line) => ghRepoIsHere(slug, line));
-  return granted === undefined ? textOf(linesOf(held)) : spend(held, granted);
-}
-
-/**
- * A ship pass's text once the repo at `root` has finished its ship: under a word of SHIPS, `shipped <root>` added once,
- * so it covers that repo no more; that repo's `agent:ok <root>` line dropped; and the open ship asks removed (doneAsks).
- * The text unchanged where it holds neither.
+ * A ship pass's text once the repo at `root` has finished its ship, which ends every grant that lasts one (`lasts` in ACTS):
+ * under a word of his (`ship`, with its deploy or without), `shipped <root>` added once, so it covers that repo no more; a line
+ * of that repo alone (`agent:ok <root>`) dropped, and the open asks of each. Unchanged where it holds none.
  * @param {string|null} held the ship pass's text
  * @param {string} root the repo root
  * @returns {string|null}
  */
 export function endShip(held, root) {
-  const own = `${AGENT_OK} ${root}`;
-  const shipping = SHIPS.some((word) => holds(held, word));
-  if (!shipping && !holds(held, own)) return held;
-  const ended = without(linesOf(doneAsks(held, 'ship')), own);
-  return textOf(shipping ? withLine(ended, `${SHIPPED}${root}`) : ended);
+  const lines = linesOf(held);
+  const isShipping = lines.some(isShipLine);
+  const isRoots = (line) => lastsShip(actOf(line)) && !isShipLine(line) && line === lineOf(actOf(line), root);
+  if (!isShipping && !lines.some(isRoots)) return held;
+  const left = lines.filter((line) => !isRoots(line) && !lastsShip(askOf(line)?.act));
+  return textOf(isShipping ? withLine(left, `${SHIPPED}${root}`) : left);
 }
 
 /**
  * A ship pass's text once an `agent:ok` commit opened a ship in the repo at `root`: `agent:ok <root>` added once, which
- * covers every stage there but the deploy (COVERED_BY), never the owner's `ship`, whose `shipped` lines stay as they are.
+ * covers every stage there but the deploy, never the owner's `ship`, whose `shipped` lines stay as they are.
  * @param {string|null} held the ship pass's text
  * @param {string} root the repo root
  * @returns {string}
  */
-export function openShip(held, root) {
-  return textOf(withLine(linesOf(held), `${AGENT_OK} ${root}`));
-}
+export const openShip = (held, root) => textOf(withLine(linesOf(held), lineOf(AGENT_OK, root)));
+
+// --- the files ---
 
 // <edit> as <pass> takes it: a pass that keeps no empty file (PASSES' `keepsEmpty`) answers null, no
 // file, where the edit empties it; an empty one the edit leaves empty is unchanged.
@@ -628,28 +475,23 @@ const passEdit = (pass, edit) => (PASSES[pass].keepsEmpty ? edit : (held) => {
 });
 
 /**
- * The edits an owner prompt makes, in order: the stamp one message on (nextStamp), then each pass of
- * PASSES its passText text as passEdit hands it on, null for no file there. A blocked command's grant
- * note (`said.outcome` `grant`, grantRead in triggers.js) is no owner message: its one edit is the ship
- * pass's grantText, no stamp and no other pass. The pass program (workflow/identity/pass-write.js) runs each under its file's lock.
+ * The edits an owner prompt makes, in order: each pass of PASSES its passText text as passEdit hands it on, null for no
+ * file there. A blocked command's grant note (`said.outcome` `grant`, grantRead in triggers.js) is no owner message: its
+ * one edit is the ship pass's grantText. The pass program (workflow/identity/pass-write.js) runs each under its file's lock.
  * @param {string} session the session id
  * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
  * @param {object} said wordsIn's read of the prompt (triggers.js), `repos` the granted slugs, or grantRead's
- * @param {(run: string) => boolean} [alive] whether a deploy run still goes, handed to passText; none reads every run as gone
+ * @param {(run: string) => boolean} [alive] whether a run still goes, handed to passText; none reads every run as gone
  * @returns {Array<{path: string, edit: (held: string|null) => string|null}>}
  */
 export const promptEdits = (session, home, said, alive) => {
   if (said.outcome === 'grant') return [{ path: passPath('ship', session, home), edit: (held) => grantText(held, said) }];
-  return [
-    { path: passStampPath(session, home), edit: nextStamp },
-    ...Object.keys(PASSES).map((pass) => ({ path: passPath(pass, session, home), edit: passEdit(pass, (held) => passText(pass, held, said, alive)) })),
-  ];
+  return Object.keys(PASSES).map((pass) => ({ path: passPath(pass, session, home), edit: passEdit(pass, (held) => passText(pass, held, said, alive)) }));
 };
 
 /**
  * The edits a stop makes for the asks of its final reply, every pass of PASSES its asksText text as passEdit hands
- * it on, and no stamp, since a stop is no owner message. A ship pass that is not there is left so (null), since
- * safety:ship-guard stands down for a missing one.
+ * it on. A ship pass that is not there is left so (null), since safety:ship-guard stands down for a missing one.
  * @param {string} session the session id
  * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
  * @param {{asks: object[], asked: boolean, numbers?: string[], first?: object[]}} reply asksIn's (asks.js), each target
@@ -658,36 +500,31 @@ export const promptEdits = (session, home, said, alive) => {
  */
 export const askEdits = (session, home, { asks, ...reply }) => Object.keys(PASSES).map((pass) => ({
   path: passPath(pass, session, home),
-  edit: passEdit(pass, (held) => {
-    const isLeft = held === null && PASSES[pass].keepsEmpty;
-    return isLeft ? null : asksText(pass, held, asks, reply);
-  }),
+  edit: passEdit(pass, (held) => (held === null && PASSES[pass].keepsEmpty ? null : asksText(pass, held, asks, reply))),
 }));
 
 /**
  * The one writer a guard, the gate, the ship program and the batch go change a session's pass through: the facts'
  * locked edit (editMarker in workflow/lib/lock.js) of the session's pass file (sessionPassPath in markers.js). No session
- * id, no pass file (unless `create`, a give-back's: the edit handed null) or an unchanged text
- * writes nothing. A pass that keeps no empty file is removed where the edit empties it (passEdit).
+ * id, no pass file or an unchanged text writes nothing. A pass that keeps no empty file is removed where the edit empties
+ * it (passEdit).
  * @param {string} pass the pass (`findings`, `ship`, `repos`, `marks`)
  * @param {{env: object, editMarker: function}} facts the call's facts (facts.js bashFacts)
  * @param {(held: string|null) => string} edit the text edit
- * @param {{create?: boolean}} [options]
  * @returns {Promise<{wrote: boolean, failed: string|null}>} whether it changed or removed the pass; null or why the write failed, the path in it
  */
-export async function editPass(pass, facts, edit, { create = false } = {}) {
+export async function editPass(pass, facts, edit) {
   const path = sessionPassPath(pass, facts.env);
   if (!path) return { wrote: false, failed: null };
   try {
-    return { wrote: await facts.editMarker(path, passEdit(pass, edit), { create }), failed: null };
+    return { wrote: await facts.editMarker(path, passEdit(pass, edit)), failed: null };
   } catch (err) {
     return { wrote: false, failed: `the ${pass} pass at ${path} could not be written (${err?.message ?? err})` };
   }
 }
 
 /**
- * The one refusal of an act a guard let through whose grant could not be written down (editPass's `failed`): the ship
- * guard's commit, push or deploy event, the findings guard's create and the reach guard's creation.
+ * The one refusal of an act a guard let through whose grant could not be written down (editPass's `failed`).
  * @param {string} guard the guard, as its refusals name it (`ship-guard`)
  * @param {string} act the act (`push`, `gh issue create on <owner/name>`)
  * @param {string} failed why the pass could not be written (editPass's `failed`)
@@ -695,24 +532,66 @@ export async function editPass(pass, facts, edit, { create = false } = {}) {
  */
 export const unrecorded = (guard, act, failed) => `${guard}: BLOCKED this ${act}: it passed every check, but ${failed}, so the grant it uses could not be recorded.\nFix the file or its folder, then run it again.`;
 
-// What a lost give-back names, by the pass: whose line it is and the grant in it.
-const LOST = {
-  findings: () => 'findings-guard: the file grant this create used',
-  repos: (lines) => `reach-guard: the grant this new issue or pull request used on ${andList(lines)}`,
-  marks: (lines) => `gh: the owner's word this call used (${lines.join(', ')})`,
+// Whose refusals and notices speak for each pass's grants.
+const GUARDS = {
+  ship: 'ship-guard', findings: 'findings-guard', repos: 'reach-guard', marks: 'gh',
 };
 
 /**
- * Gives back the lines a call used up in one pass (a spend's) once a later spend refused the call, or the call it let
- * through ended non-zero: each added through editPass (giveBack), the pass made when the spend removed it, so a call
- * that did nothing uses no grant.
- * @param {string} pass the pass (`findings`, `repos`, `marks`)
- * @param {{env: object, editMarker: function}} facts the call's facts (facts.js bashFacts)
- * @param {string[]} lines the lines it used (`file`, a repo's slug, a mark)
- * @returns {Promise<string|null>} the line saying the grant is lost when the pass could not be written; else null
+ * Takes every grant one call that passed its guards needs, or none: each through its pass's locked edit (taken), which
+ * decides, never the read before it. A grant gone by then, or one that cannot be written down, refuses the call and gives
+ * the others back (endRun), but not where the act goes without it (`isOpen`, or a wider word, a retry or a run that opens
+ * it): then a pass that cannot be written is a notice.
+ * @param {{env: object, read: function, editMarker: function}} facts the call's facts (facts.js bashFacts)
+ * @param {Array<{act: string, call: string, run: string, isOpen?: boolean}>} takes each with taken's own values, `call` the
+ *   call as its refusal names it
+ * @returns {Promise<{deny: string}|{context?: string, took?: true}|null>} null where nothing was taken
  */
-export async function giveBackPass(pass, facts, lines) {
-  const { failed } = await editPass(pass, facts, (held) => lines.reduce((text, line) => giveBack(text, line), held), { create: true });
-  if (failed === null) return null;
-  return `${LOST[pass](lines)} is lost, since ${failed}.`;
+export async function takeFor(facts, takes) {
+  const notices = [];
+  let took = false;
+  for (const { call, isOpen = false, act, ...use } of takes) {
+    const { pass } = ACTS[act];
+    // Whether the act goes, and whether it goes without the one grant that is its own.
+    const read = (held) => {
+      const opens = opening(held, act, use);
+      const isMine = tookIt(held, act, use);
+      return { goes: isOpen || isMine || opens !== null, isFree: isOpen || isMine || (opens !== null && opens.word !== act) };
+    };
+    const { isFree } = read(await heldPass(pass, facts));
+    let goes = isFree;
+    const { wrote, failed } = await editPass(pass, facts, (held) => {
+      ({ goes } = read(held));
+      return taken(held, act, use);
+    });
+    took ||= wrote;
+    if (failed !== null && isFree) notices.push(`${GUARDS[pass]}: a word of his covers this ${call}, but ${failed}, so the grant it would use up is still held.`);
+    else if (failed !== null || !goes) {
+      const { target } = use;
+      const creation = act === 'create' ? { repo: target, home: ghRepoIsHere(target, await homeRepoOf(facts.env, facts.read)) } : {};
+      const deny = failed !== null ? unrecorded(GUARDS[pass], call, failed)
+        : `${GUARDS[pass]}: BLOCKED this ${call}: another call used "${lineOf(act, target)}" first, so no grant is left for this one.\n${opensLine(act, creation)}`;
+      return { deny: [deny, ...await endRun(facts, use.run)].join('\n') };
+    }
+  }
+  return took || notices.length > 0 ? { ...(notices.length > 0 && { context: notices.join('\n') }), ...(took && { took }) } : null;
+}
+
+/**
+ * Gives back what a run that failed took, in every pass (givenBack), so an act that did nothing uses no grant.
+ * @param {{env: object, editMarker: function}} facts the call's facts (facts.js bashFacts)
+ * @param {string} run the run's id
+ * @returns {Promise<string[]>} a line for each pass that could not be written, naming the grants lost
+ */
+export async function endRun(facts, run) {
+  const lost = [];
+  for (const pass of Object.keys(PASSES)) {
+    let lines = [];
+    const { failed } = await editPass(pass, facts, (held) => {
+      lines = tookBy(held, run).map((record) => recordOf(record).line);
+      return givenBack(held, run);
+    });
+    if (failed !== null && lines.length > 0) lost.push(`${GUARDS[pass]}: the grant this call used (${lines.join(', ')}) is lost, since ${failed}.`);
+  }
+  return lost;
 }

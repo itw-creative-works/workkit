@@ -11,8 +11,8 @@ const NOTICE = 'workkit changed since this session loaded. /reload-plugins picks
 /**
  * The load-time surface files, relative to the plugin root: `agents/*.md`,
  * each skill's SKILL.md, hooks/register.js, hooks/engine.js, every file under hooks/mods
- * at any depth, and the two files a session's mod loads from outside it, the
- * lexer and serial-name.js.
+ * at any depth, and the three files a session's mod loads from outside it, the
+ * lexer, serial-name.js and the issue format's definition.
  * @param {function} list async, a folder's entries (`{ name, kind }`) by its
  *   path from the root, [] when it is not there, a rejection when it cannot be read
  * @returns {Promise<string[]>}
@@ -28,6 +28,7 @@ export async function surfacePaths(list) {
     'hooks/engine.js',
     'packages/core/test/lib/lexer.js',
     'packages/core/test/lib/serial-name.js',
+    'tower/app/targets/web/src/assets/js/libs/tower/github/issue-format.js',
     ...mods,
   ];
 }

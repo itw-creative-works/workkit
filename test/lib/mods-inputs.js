@@ -122,6 +122,17 @@ const said = (given = {}, noes = [], repos = [], approved = [], refused = []) =>
   counts: counts(given), noes, repos, approved, refused,
 });
 
+/** The line the repos pass holds for the new issues of what he ships, until his next message. */
+const shippingLine = 'ship';
+
+/**
+ * What wordsIn resolves for a message whose reader is `read`: `skip` the words left out, `names` repoNames' entries, each
+ * on the list as `me/<name>`, and `open` the open lines.
+ */
+const heard = (prompt, read, { skip = [], names = [], open = [] } = {}) => mods('triggers').wordsIn(
+  prompt, read, skip, names, open, (slug) => names.some(({ name }) => slug === `me/${name}`),
+);
+
 /** A stand-in clock for a model's reader (askUntilRead's in hooks/mods/owner-reader.js): a pause moves it on at once. */
 const movingClock = () => {
   let at = 0;
@@ -165,9 +176,8 @@ const PASS_SID = 'sess-1';
 /**
  * A session's pass facts, as a guard's (bashFacts in hooks/mods/facts.js): `sessionId` the CLAUDE_CODE_SESSION_ID
  * (null for none), `text` the pass's text in memory (null for no file), `writeFails` the facts' `editMarker`
- * rejecting as a read-only file does. Else `editMarker` awaits the edit over the text (handed null for no file under
- * `create`, else no edit runs) and resolves whether it changed it, as the real one does, an edit answering null removing
- * the file (no file after, `held` null).
+ * rejecting as a read-only file does. Else `editMarker` runs the edit over the text (none runs for no file) and resolves
+ * whether it changed it, as the real one does, an edit answering null removing the file (no file after, `held` null).
  * `edits` records each `{ path, edit }` handed to `editMarker`, in order.
  */
 const passFacts = ({ sessionId = PASS_SID, text = '', writeFails = false } = {}) => {
@@ -175,16 +185,11 @@ const passFacts = ({ sessionId = PASS_SID, text = '', writeFails = false } = {})
   let held = text;
   const io = {
     pluginRoot: KIT,
-    editMarker: async (p, edit, { create = false } = {}) => {
+    editMarker: async (p, edit) => {
       edits.push({ path: p, edit });
       if (writeFails) throw new Error(`EACCES: permission denied, open '${p}'`);
-      if (held === null && !create) return false;
-      const next = await edit(held);
-      if (next === null) {
-        const had = held !== null;
-        held = null;
-        return had;
-      }
+      if (held === null) return false;
+      const next = edit(held);
       const changed = next !== held;
       held = next;
       return changed;
@@ -194,10 +199,13 @@ const passFacts = ({ sessionId = PASS_SID, text = '', writeFails = false } = {})
   return { facts: mods('facts').bashFacts(io, env, { cwd: '/w/repo' }), edits };
 };
 
+/** The run a call of `chainFacts` stands in, in its env's WORKKIT_RUN as the gh shim or git's hooks add one. */
+const CHAIN_RUN = '4242-Sun_Dec_20_09:14:03_2026';
+
 /**
  * A session's pass facts over the real chain (bashFacts on ioIn) in a scratch machine folder from mkTmp: the
- * session `s-1`, its <kind> pass (`ship` or `findings`) at `file` holding <text>, no file for null; `root` the
- * folder the call runs in.
+ * session `s-1`, its <kind> pass (`ship`, `findings`, `repos` or `marks`) at `file` holding <text>, no file for null;
+ * `root` the folder the call runs in, its run CHAIN_RUN.
  */
 const chainFacts = (kind, text) => {
   const root = mkTmp('pass-chain-');
@@ -207,12 +215,14 @@ const chainFacts = (kind, text) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text);
   }
-  const env = nodeHomeEnv(root, { PATH: process.env.PATH, WORKKIT_USER_DIR: home, CLAUDE_CODE_SESSION_ID: 's-1' });
+  const env = nodeHomeEnv(root, {
+    PATH: process.env.PATH, WORKKIT_USER_DIR: home, CLAUDE_CODE_SESSION_ID: 's-1', WORKKIT_RUN: CHAIN_RUN,
+  });
   return { facts: mods('facts').bashFacts(ioIn(env), env, { cwd: root }), file, root };
 };
 
 module.exports = {
   mods, textOf, mergedSettings, runResult, stateFacts, reminderFacts, standardsState, REMINDER_ROOT,
   sessionFacts, daysBefore, briefMarker, MODELS, row, ghEntry, planIssue, planBatch, ghView, WORDS, ORDER_WORDS, counts, said,
-  movingClock, readerOver, passFacts, PASS_HOME, chainFacts,
+  shippingLine, heard, movingClock, readerOver, passFacts, PASS_HOME, chainFacts,
 };

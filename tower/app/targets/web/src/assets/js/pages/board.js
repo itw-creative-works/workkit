@@ -7,7 +7,7 @@ import { startPage } from '../libs/tower/page.js';
 import { issuesFor, board, feed, issueByKey } from '../libs/tower/state.js';
 import { selectedSlugs } from '../libs/tower/scope.js';
 import {
-  esc, empty, problem, loading, issueChips, issueKey, STATUSES, statusColor, chipGlyph, byPriority, noStatusAlert,
+  esc, empty, problem, refusal, loading, issueChips, issueKey, STATUSES, statusColor, chipGlyph, byPriority, noStatusAlert,
 } from '../libs/tower/format.js';
 import { swap } from '@omega.js/client/modules/live-page';
 import { loadGraph, graphReady, graphSlot, drawGraph } from '__main_assets__/js/libs/graph.js';
@@ -174,25 +174,26 @@ const graph = (definition) => (definition
  *
  * Draws are serialized and the newest definition wins: a slower old render
  * landing last would stand stale, since swap compares only what it last wrote.
- * A definition strict mermaid refuses says so in the host.
+ * A definition strict mermaid refuses says so in the host, read aloud unless
+ * the page already said it before this paint.
  */
+const NOT_DRAWN = 'the diagram could not be drawn';
 let drawing = Promise.resolve();
-let queuedDefinition = null;
+let queued = null;
 
-const paintGraph = (root, state, definition) => {
+const paintGraph = (root, state, definition, isTold) => {
   if (!graphReady()) {
     loadGraph().then((ok) => { if (ok) render(root, state); });
     return;
   }
-  queuedDefinition = definition;
+  queued = { definition, isTold };
   drawing = drawing.then(() => {
-    const next = queuedDefinition;
+    const next = queued;
     if (next === null) return null;
-    queuedDefinition = null;
-    return drawGraph('board-graph', next).catch(() => {
+    queued = null;
+    return drawGraph('board-graph', next.definition).catch(() => {
       const host = document.getElementById('board-graph');
       if (!host) return;
-      host.innerHTML = problem('the diagram could not be drawn');
       // The wrapper's image role makes its contents presentational - right for
       // an SVG, wrong for this message, which must be announced.
       const wrap = host.parentElement;
@@ -200,6 +201,7 @@ const paintGraph = (root, state, definition) => {
         wrap.removeAttribute('role');
         wrap.removeAttribute('aria-label');
       }
+      host.innerHTML = next.isTold ? problem(NOT_DRAWN) : refusal(NOT_DRAWN);
     });
   });
 };
@@ -298,7 +300,7 @@ const render = (root, state, { instant = false } = {}) => {
   else {
     if (view === 'graph') definition = boardGraph(shown, sweep);
     const drawn = view === 'graph' ? graph(definition) : columns(shown, showRepo, open);
-    body = `${moveError ? problem(moveError) : ''}${noStatusAlert(all, showRepo)}${counts(shown.length, labelled.length)}${drawn}`;
+    body = `${moveError ? refusal(moveError) : ''}${noStatusAlert(all, showRepo)}${counts(shown.length, labelled.length)}${drawn}`;
   }
 
   // A repaint must not take the caret out of the search box mid-word.
@@ -309,7 +311,13 @@ const render = (root, state, { instant = false } = {}) => {
   // Measured before the swap, unless this paint redraws instantly.
   const first = instant || matchMedia('(prefers-reduced-motion: reduce)').matches ? null : measure(root);
 
+  // A screen reader says a `role="alert"` box each time it is written, so one
+  // that was on the page already loses the role before it can be said again.
+  const told = new Set([...root.querySelectorAll('.alert')].map((box) => box.textContent));
+
   if (!swap(root, `${toolbar(labelled, filters, view)}${body}`)) return;
+
+  for (const box of root.querySelectorAll('.alert')) if (told.has(box.textContent)) box.removeAttribute('role');
 
   if (focusId) {
     const again = root.querySelector(`#${focusId}`);
@@ -344,7 +352,7 @@ const render = (root, state, { instant = false } = {}) => {
   if (first && first.spots.size) play(root, first);
 
   // Only after a write: an unchanged diagram is left standing.
-  if (view === 'graph' && definition) paintGraph(root, state, definition);
+  if (view === 'graph' && definition) paintGraph(root, state, definition, told.has(NOT_DRAWN));
 };
 
 /**

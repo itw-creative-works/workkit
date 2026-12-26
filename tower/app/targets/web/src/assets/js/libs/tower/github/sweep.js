@@ -3,6 +3,8 @@
 // It sits on the app's side because the app is what gets copied out to
 // `~/.workkit/tower`; board.js `require()`s this ES module.
 
+import { DEPENDS_LINE } from './issue-format.js';
+
 // Per repo, per request: GitHub caps a connection page at 100, so a bigger repo
 // is paged by the cursor each page ended on.
 export const PAGE_SIZE = 100;
@@ -94,8 +96,7 @@ export const parseLabels = (nodes, groups) => {
 };
 
 // The inline `Depends on:` fallback the spec defines: only a line headed by the
-// label counts, and the expression reads every reference on that line.
-const DEPENDS_LABEL = 'depends on:';
+// label (DEPENDS_LINE) counts, and the expression reads every reference on that line.
 const DEPENDS_RE = /(?:^|[\s,;(])(?:([\w.-]+\/[\w.-]+))?#(\d+)\b/g;
 
 /**
@@ -128,11 +129,10 @@ export const blockersFor = (node, slug) => {
   // The whole body, not the cut one the issue carries: a line past the body
   // limit is still a dependency somebody wrote down.
   for (const line of String(node.body || '').split('\n')) {
-    const lower = line.toLowerCase();
     // Issue bodies are markdown: a list bullet or bold marker around the label
     // ("- Depends on:", "**Depends on:**") is the same line, still at its start.
-    if (!lower.trim().replace(/^[-*>\s]+/, '').startsWith(DEPENDS_LABEL)) continue;
-    const refs = line.slice(lower.indexOf(DEPENDS_LABEL) + DEPENDS_LABEL.length).replace(/^\*+/, '');
+    if (!DEPENDS_LINE.test(line)) continue;
+    const refs = line.replace(DEPENDS_LINE, '').replace(/^[*_]+/, '');
     DEPENDS_RE.lastIndex = 0;
     let match = DEPENDS_RE.exec(refs);
     while (match) {

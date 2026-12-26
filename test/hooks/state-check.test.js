@@ -1,14 +1,15 @@
 // Tests for docs:state-check's logic, stateCheckContext(facts) in
 // hooks/mods/state-check.js: the announcements a session start makes about
 // the inbox count, the capture file, a repo CLAUDE.md and an AGENTS.md past
-// its budget. The facts' shape is test/lib/mods-inputs.js's. The cases about
-// gh, the cache and the folder are test/mods/session-start.test.ts.
+// its budget; and the folder the look for issues out of the format keeps its
+// marks in. The facts' shape is test/lib/mods-inputs.js's. The cases about
+// gh, the cache, the look and the folder are test/mods/session-start.test.ts.
 
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
 const { mods, textOf, stateFacts } = require('../lib/mods-inputs');
 
-const { FIX_NOW, stateCheckContext } = mods('state-check');
+const { FIX_NOW, inboxCacheDir, lookDir, stateCheckContext } = mods('state-check');
 const say = (facts) => textOf(stateCheckContext(stateFacts(facts)));
 
 describe('state-check: status:inbox issues', () => {
@@ -21,6 +22,14 @@ describe('state-check: status:inbox issues', () => {
   test('one issue: singular grammar', () => {
     const out = say({ inbox: 1 });
     assert.ok(out.includes('1 open status:inbox issue.'), `singular form, got: ${out}`);
+  });
+});
+
+describe('state-check: the folder of the look\'s marks', () => {
+  test('it sits beside the inbox counts\', never in it, since a gh call that moves the inbox empties each file there, and WORKKIT_STATE_CHECK_CACHE moves both', () => {
+    const moved = { HOME: '/w/home', WORKKIT_STATE_CHECK_CACHE: '/w/cache' };
+    assert.strictEqual(lookDir({ HOME: '/w/home' }), '/w/home/.claude/logs/state-check-format');
+    assert.deepStrictEqual([inboxCacheDir(moved), lookDir(moved)], ['/w/cache', '/w/cache-format']);
   });
 });
 

@@ -120,6 +120,9 @@ export function rowsOf(text) {
   return rows;
 }
 
+// The kit's one fence rule, whose home is the issue format's definition, since a published dashboard holds the app and no hooks.
+export { fenceAfter } from '../../tower/app/targets/web/src/assets/js/libs/tower/github/issue-format.js';
+
 // A row that is no content: blank, a heading, a blockquote or an HTML comment.
 const NOT_CONTENT = /^\s*$|^\s*#|^\s*>|^\s*<!--/;
 

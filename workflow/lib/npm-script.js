@@ -49,10 +49,12 @@ const plain = (args, onStart = () => {}) => sh(args, (child) => {
  * What npm appended to the package's own script (`npm_lifecycle_script`), the arguments of the call, each bare or quoted;
  * '' for none. So a script's own flag for another tool is no flag of the run.
  * @param {string} script the script text npm handed the shell
- * @param {string} [own] the package's own script
  * @returns {string}
  */
-const addedTo = (script, own = process.env.npm_lifecycle_script || '') => (own !== '' && script.length > own.length && script.startsWith(own) ? script.slice(own.length) : '');
+const addedTo = (script) => {
+  const own = process.env.npm_lifecycle_script || '';
+  return own !== '' && script.startsWith(own) ? script.slice(own.length) : '';
+};
 
 module.exports = {
   sh, plain, addedTo, shUnstarted,

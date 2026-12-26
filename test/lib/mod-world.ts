@@ -9,6 +9,7 @@ import { askEdits, promptEdits } from '../../hooks/mods/owner-pass.js'
 import { workFeedRun } from './mod-work.ts'
 import { ok, touchedGit, commitGit, checkAttr } from './mod-git.ts'
 import { pauseOf, worldClock } from './mod-clock.ts'
+import { isLook, lookAnswer } from './mod-format.ts'
 
 export { MODELS, OPT_IN_SHAPES, DEFAULTS, row, SESSION_NOW, daysBefore, briefMarker, ghEntry, journalText, planIssue, planBatch, ghView, SID, issueLink, readerReply } from './mod-fixtures.mjs'
 
@@ -397,7 +398,7 @@ export const mkWorld = (on: any, opts: any = {}) => {
     if (cmd === 'gh') {
       if (world.gh === 'absent') return { deny: 'spawn gh ENOENT' }
       if (world.gh === 'offline') return ok('', 'error connecting to api.github.com\n', 1)
-      return ok(JSON.stringify(world.gh.issues))
+      return isLook({ argv }) ? lookAnswer(world.gh.changed) : ok(JSON.stringify(world.gh.issues))
     }
     const script = argv.find((a) => /(standards|workkit|changelog\/lint)\.(sh|js)$/.test(a)) || ''
     if (script.endsWith('changelog/lint.js')) return ok(world.lint.stdout || '', world.lint.stderr || '', world.lint.exitCode)

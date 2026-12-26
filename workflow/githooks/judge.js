@@ -24,6 +24,8 @@ const fs = require('fs');
 const path = require('path');
 const { ioIn } = require('../lib/io');
 const { repoRoot } = require('../lib/git');
+const { spawnSync } = require('../lib/run');
+const { runId, procStart, standingRuns } = require('../lib/run-id');
 const { readOrNull } = require('../lib/read');
 const { stdinText } = require('../lib/stdin');
 
@@ -70,10 +72,25 @@ function messageRulings(g, root, message, facts) {
   };
 }
 
+// The runs git's hook stands in, git's own last: hook.sh adds git's process, which stands in for a hook started without it.
+function runsIn() {
+  const runs = standingRuns(process.env, spawnSync);
+  return runs.length > 0 ? runs : [runId(process.ppid, procStart(process.ppid, spawnSync))];
+}
+
+// What a commit or a push let through takes (takeFor), an `agent:ok` commit's ship opened first, one that cannot be written
+// refusing it; null for one not judged.
+async function takeShip(g, root, verdict) {
+  if (!verdict) return null;
+  const {
+    editPass, openShip, takeFor, unrecorded,
+  } = mod('owner-pass');
+  const { failed } = verdict.grant ? await editPass('ship', g, (held) => openShip(held, root)) : { failed: null };
+  return failed === null ? takeFor(g, [verdict.take]) : { deny: unrecorded('ship-guard', 'commit', failed) };
+}
+
 // commit-msg's five rulings in order, the first deny ending it, the notices
-// kept; a ship-guard spend or grant writes the ship pass once every ruling
-// passed; a pass that cannot be written refuses the commit, and so does a
-// word another call used first, unless `ship` covers the commit.
+// kept; the ship guard's grant is taken once every ruling passed.
 async function commitMsg(g, root, file) {
   const message = messageOf(fs.readFileSync(path.resolve(root, file), 'utf8'));
   const facts = mod('commit-gate').commitFacts(g, root, message);
@@ -83,7 +100,7 @@ async function commitMsg(g, root, file) {
   const steps = [
     gate,
     () => mod('ship-guard').shipGuardOf(g, {
-      kind: 'commit', root, at: () => mod('ship-guard').commitAt(g, root), message, issueViews: facts.issueViews,
+      kind: 'commit', root, runsIn, at: () => mod('ship-guard').commitAt(g, root), message, issueViews: facts.issueViews,
     }),
     language,
     attribution,
@@ -94,10 +111,10 @@ async function commitMsg(g, root, file) {
   for (const step of steps) {
     const verdict = await step();
     if (verdict?.deny) return verdict;
-    if (verdict?.spend || verdict?.retry || verdict?.grant) guard = verdict;
+    if (verdict?.take) guard = verdict;
     if (verdict?.context) notices.push(verdict.context);
   }
-  const settled = await mod('ship-guard').settleShipPass(g, 'commit', root, guard);
+  const settled = await takeShip(g, root, guard);
   if (settled?.deny) return settled;
   if (settled?.context) notices.push(settled.context);
   return notices.length > 0 ? { context: notices.join('\n') } : null;
@@ -113,15 +130,13 @@ const pushRefs = (lines) => lines.split('\n').filter(Boolean).map((line) => {
   return { ref, sha };
 });
 
-// pre-push's one ruling, the ship guard; a push let through on `push` or
-// `ship` uses up a held `push`; a pass that cannot be written, or a word
-// another call used first, refuses the push, unless `ship` covers it.
+// pre-push's one ruling, the ship guard; what a push let through takes is taken for git's own run.
 async function prePush(g, root, [, url]) {
   const refs = pushRefs(stdinText() ?? '');
-  const at = () => mod('ship-guard').pushAt({ url, refs });
-  const verdict = await mod('ship-guard').shipGuardOf(g, { kind: 'push', root, at });
-  if (verdict?.deny) return verdict;
-  return mod('ship-guard').settleShipPass(g, 'push', root, verdict);
+  const verdict = await mod('ship-guard').shipGuardOf(g, {
+    kind: 'push', root, runsIn, at: () => mod('ship-guard').pushAt({ url, refs }),
+  });
+  return verdict?.deny ? verdict : takeShip(g, root, verdict);
 }
 
 /**

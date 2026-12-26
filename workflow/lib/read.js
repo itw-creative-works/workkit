@@ -1,9 +1,9 @@
 /**
  * workflow/lib/read.js: the one read of a file that may not be there, as text
- * (an unreadable one null, or a throw) or as JSON, whether anything is there at all, the names a folder
+ * (an unreadable one null, or a throw) or as JSON, whether it holds a given text, whether anything is there at all, the names a folder
  * holds and the plain files under it, for the kit's Node scripts; every caller keeps its own reaction to null.
  * The one listing rule: a folder not there, or no folder, lists nothing; one that cannot be read throws.
- * Usage: const { readOrNull, readIfThere, readJsonOrNull, present, gone, namesIn, entriesIn, filesUnder } = require('../lib/read');
+ * Usage: const { readOrNull, isSameText, readIfThere, readJsonOrNull, present, gone, namesIn, entriesIn, filesUnder } = require('../lib/read');
  */
 
 const fs = require('fs');
@@ -21,6 +21,15 @@ const readOrNull = (file) => {
     return null;
   }
 };
+
+/**
+ * Whether a file read is the text it should hold, whatever line ends git
+ * checked it out with: a Windows checkout may give `\r\n`.
+ * @param {string|null} held the file's text (readOrNull), null for none
+ * @param {string} want
+ * @returns {boolean}
+ */
+const isSameText = (held, want) => held !== null && held.replaceAll('\r', '') === want.replaceAll('\r', '');
 
 /**
  * A file's text, or null only when no file is there, so a caller that writes
@@ -122,5 +131,5 @@ const filesUnder = (root, skipName = () => false) => {
 };
 
 module.exports = {
-  readOrNull, readIfThere, readJsonOrNull, present, gone, namesIn, entriesIn, filesUnder,
+  readOrNull, isSameText, readIfThere, readJsonOrNull, present, gone, namesIn, entriesIn, filesUnder,
 };

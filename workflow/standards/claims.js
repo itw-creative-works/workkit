@@ -126,8 +126,10 @@ const flipClaimedSpecced = (run) => {
       'issue', 'edit', `${n}`, '--remove-label', SPECCED_LABEL, '--add-label', BUILDING,
     ]);
     if (!flipped.ok) {
-      warn(`claims: could not flip #${n} to ${BUILDING}, left as it was: ${ghSaid(flipped)}`);
-      failed = true;
+      const said = ghSaid(flipped);
+      warn(`claims: could not flip #${n} to ${BUILDING}, left as it was: ${said}`);
+      // The format gate's refusal waits for a rewrite, which no second heal makes, so it leaves the day done.
+      if (!said.startsWith('spec-guard: BLOCKED')) failed = true;
       continue;
     }
     // The comment follows the edit: the trail records what happened.

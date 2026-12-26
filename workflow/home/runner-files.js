@@ -77,6 +77,8 @@ module.exports = [
   ['tower/api/lib/board.js', 'brief/tower/api/lib/board.js'],
   ['workflow/labels.json', 'brief/workflow/labels.json'],
   ['tower/app/targets/web/src/assets/js/libs/tower/github/sweep.js', 'brief/tower/app/targets/web/src/assets/js/libs/tower/github/sweep.js'],
+  ['tower/app/targets/web/src/assets/js/libs/tower/github/issue-format.js', 'brief/tower/app/targets/web/src/assets/js/libs/tower/github/issue-format.js'],
+  ['tower/app/targets/web/src/assets/js/libs/tower/github/package.json', 'brief/tower/app/targets/web/src/assets/js/libs/tower/github/package.json'],
   ['tower/api/lib/health.js', 'brief/tower/api/lib/health.js'],
   ['tower/api/lib/brief.js', 'brief/tower/api/lib/brief.js'],
   ['tower/api/lib/summaries.js', 'brief/tower/api/lib/summaries.js'],

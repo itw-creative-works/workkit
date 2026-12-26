@@ -12,7 +12,7 @@ const { queriedIn } = require('./issues-read-answers');
 
 /**
  * A `gh` on its own bin folder answering from `repos`, each slug's issues as
- * `{ number, title, body, author, labels: [names], state, comments: [{ author, body }] }` (author `octocat`, state `open` by default).
+ * `{ number, title, body, author, labels: [names], state, comments: [{ author, body }], url }` (author `octocat`, state `open`, `url` its issue page by default).
  * @param {object} repos - `owner/name` to its issue list
  * @param {{fail?: Array<{slug: string, number: number, op: string}>, unreadable?: string[], releases?: string[], viewWaitMs?: number}} [opts] - each `fail`
  *   entry refuses the first label edit (`op` 'labels') or comment (`op` 'comment') of that issue once, as GitHub's 502; every

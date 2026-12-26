@@ -1,15 +1,18 @@
 // Tests for `workkit public mirror <N>...`: a linked private issue's status:
 // label replaces every status: label on its public issue, silently; and the
 // `Public:` line is the only link mirror and close follow. Each case runs the
-// verb whole against the fake GitHub in ./helpers.js.
+// verb whole against the fake GitHub in ./helpers.js, one group of them as a
+// session's, through the kit's gh shim.
 
 const assert = require('node:assert/strict');
 const {
   describe, test,
 } = require('../../lib/harness');
 const {
-  mkPublicWorld, publicLine, said, PRIVATE, PUBLIC,
+  mkPublicWorld, publicLine, said, shimSession, PRIVATE, PUBLIC,
 } = require('./helpers');
+const { BLOCK: PROOF_BLOCK } = require('../../hooks/proof-guard/helpers');
+const { TITLE, SMALL_ITEM, OLD_SHAPE } = require('../../tower/spec-bodies');
 
 describe('workkit public mirror', () => {
   test('mirror sets the public label to the private one\'s and removes any other status: label, posting no comment', () => {
@@ -83,6 +86,45 @@ describe('workkit public mirror', () => {
     assert.ok(res.err.includes('public: the status of #12 did not reach its public issue'), said(res));
     assert.deepStrictEqual(world.gh.issue(PUBLIC, 44).labels, ['status:building'], 'the public label as it was');
     assert.deepStrictEqual(world.gh.answered(), [], 'no slow view had answered when mirror ended');
+  });
+});
+
+describe('workkit public mirror: in a session, through the gh shim\'s gate', () => {
+  /** One private issue at `status` holding `body`, its public copy a stranger's words, still at `was`. */
+  const pairAt = (status, was, body) => mkPublicWorld({
+    issues: {
+      private: [{ number: 12, title: TITLE, body, labels: [`status:${status}`, 'type:bug'] }],
+      public: [{ number: 44, title: 'It broke', body: 'nothing loads\n\n## Version\n\n1.2', author: 'proxyfan', labels: [`status:${was}`] }],
+    },
+  });
+
+  test('case 36: the private one\'s specced and building reach the public issue, whose text no gate judges', () => {
+    for (const [status, was] of [['specced', 'inbox'], ['building', 'specced']]) {
+      const world = pairAt(status, was, `${publicLine(44)}\n\n${SMALL_ITEM}`);
+      const res = world.run(['mirror', '12'], shimSession(world));
+      assert.strictEqual(res.code, 0, `${status}: mirror exits 0 (${said(res)})`);
+      assert.deepStrictEqual(world.gh.issue(PUBLIC, 44).labels, [`status:${status}`], `${status}: the public issue carries it, got: ${said(res)}`);
+    }
+  });
+
+  test('case 36: the private issue itself, in the old shape, is still refused at specced', () => {
+    const world = pairAt('inbox', 'inbox', `${publicLine(44)}\n\n${OLD_SHAPE}`);
+    const res = world.workkit(['issue', 'edit', PRIVATE, '12', '--remove-label', 'status:inbox', '--add-label', 'status:specced'], shimSession(world));
+    assert.strictEqual(res.code, 1, said(res));
+    assert.ok(res.err.includes('spec-guard: BLOCKED this flip: #12 is not in the issue format: '), `the refusal, got: ${said(res)}`);
+    assert.deepStrictEqual(world.gh.writes(), [], 'nothing is written');
+  });
+
+  test('a repo whose public key names itself holds no copies: its issue with no Proof: line is refused at complete and at its close', () => {
+    const world = mkPublicWorld({ paired: PRIVATE, issues: { private: [{ number: 12, title: TITLE, body: OLD_SHAPE, labels: ['status:qa', 'type:bug'] }] } });
+    const session = shimSession(world);
+    const flip = world.workkit(['issue', 'edit', PRIVATE, '12', '--remove-label', 'status:qa', '--add-label', 'status:complete'], session);
+    const close = world.workkit(['issue', 'close', PRIVATE, '12'], session, 'Shipped.\n');
+    for (const [res, what] of [[flip, 'move to status:complete'], [close, 'be closed']]) {
+      assert.strictEqual(res.code, 1, `${what}: ${said(res)}`);
+      assert.ok(res.err.includes(PROOF_BLOCK(12, what)), `${what}: the proof-guard's line, got: ${said(res)}`);
+    }
+    assert.deepStrictEqual(world.gh.writes(), [], 'nothing is written');
   });
 });
 

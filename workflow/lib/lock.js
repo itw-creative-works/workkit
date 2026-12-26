@@ -383,14 +383,14 @@ const writeMarker = (file, home, text = '') => {
 };
 
 /**
- * Change the marker <file>'s text under `<file>.lock`: its text read, <edit> applied and its answer awaited, a
+ * Change the marker <file>'s text under `<file>.lock`: its text read, <edit> applied, a
  * changed text written through writeMarker (the sweep runs), an edit answering null removing the file.
  * With no file nothing is taken, made or written, unless `create` hands the edit null under the
  * lock; a file there it cannot read then rejects, never written over. A lock not taken in time
  * (takeLock's wait, or by `deadline`) edits anyway; one taken is dropped on every way out.
  * @param {string} file the marker's path (sessionMarkerPath of hooks/mods/markers.js)
  * @param {string} home the machine folder
- * @param {(text: string|null) => string|null|Promise<string|null>} edit the text edit, null for no file
+ * @param {(text: string|null) => string|null} edit the text edit, null for no file
  * @param {{create?: boolean, deadline?: number}} [options] `create`: a missing file is made from the edit of null; `deadline`: takeLock's
  * @returns {Promise<boolean>} whether it wrote or removed, false for an unreadable file without `create`; a failed write or removal rejects
  */
@@ -401,7 +401,7 @@ const editMarker = async (file, home, edit, { create = false, deadline } = {}) =
   try {
     const held = create ? readIfThere(file) : readOrNull(file);
     if (held === null && !create) return false;
-    const text = await edit(held);
+    const text = edit(held);
     if (text === held) return false;
     if (text === null) {
       fs.rmSync(file);

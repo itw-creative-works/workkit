@@ -5,8 +5,9 @@
 const { errLine } = require('../../../workflow/lib/say');
 const { sendJson, readPayload, urlFrom } = require('./http');
 const {
-  validateIntake, validateMove, PROOF_LINE, PROOF_GATED, SPEC_GATED, specOk,
+  validateIntake, validateMove, PROOF_LINE, PROOF_GATED,
 } = require('./validate');
+const { misses, dueAtMove } = require('../../app/targets/web/src/assets/js/libs/tower/github/issue-format.js');
 
 /** A thrown `exec` error's detail: the first line of its stderr, else of its message, so a hint after the cause never replaces it. */
 const detailOf = (err) => errLine({ stderr: String(err.stderr || err.message || '') });
@@ -55,17 +56,17 @@ const createWrites = ({ exec, slugsNow }) => {
     sendJson(res, 200, { ok: true, url });
   };
 
-  // The one read a gated move pays for: the issue's field, or the refusal
+  // The one read a gated move pays for: the issue's fields, or the refusal
   // already sent. Unreadable is a refusal, never a pass: a gate that cannot ask
   // the question must not answer it yes. Soft, so the page reverts the card.
-  const readGated = (res, checked, field, noun) => {
+  const readGated = (res, checked, fields, noun) => {
     try {
       const view = exec('gh', [
         'issue', 'view', String(checked.number),
         '--repo', checked.repo,
-        '--json', field,
+        '--json', fields,
       ]);
-      return { ok: true, value: JSON.parse(view)[field] };
+      return { ok: true, issue: { ...JSON.parse(view) } };
     } catch (err) {
       sendJson(res, 200, {
         ok: false,
@@ -94,7 +95,7 @@ const createWrites = ({ exec, slugsNow }) => {
     if (checked.to === PROOF_GATED) {
       const seen = readGated(res, checked, 'comments', 'proof');
       if (!seen.ok) return;
-      const comments = seen.value;
+      const { comments } = seen.issue;
       const proved = Array.isArray(comments)
         && comments.some((comment) => PROOF_LINE.test(String((comment && comment.body) || '')));
       if (!proved) {
@@ -106,18 +107,17 @@ const createWrites = ({ exec, slugsNow }) => {
       }
     }
 
-    // The Contract rule (docs/project-state.md § Specs) on the drag, as
-    // safety:spec-guard holds it on the shell, read only by a move to specced.
-    if (checked.to === SPEC_GATED) {
-      const seen = readGated(res, checked, 'body', 'Spec');
+    // The issue format (docs/project-state.md § Issue anatomy) on the drag, as
+    // safety:spec-guard holds it on the shell, read only by a move it asks of.
+    const stage = dueAtMove(checked.from, checked.to);
+    if (stage !== null) {
+      const seen = readGated(res, checked, 'title,body', 'text');
       if (!seen.ok) return;
-      const spec = specOk(seen.value);
-      if (!spec.ok) {
+      const missed = misses(seen.issue, stage);
+      if (missed.length > 0) {
         sendJson(res, 200, {
           ok: false,
-          reason: spec.reason === 'no-spec'
-            ? `issue #${checked.number} has no ## Spec, so it cannot move to status:specced.`
-            : `issue #${checked.number} has a written Spec with no ### Contract, so it cannot move to status:specced. Add Files, Names and Cases, or the small-item line None needed: small item., then move the card.`,
+          reason: `issue #${checked.number} is not in the issue format: ${missed.join('; ')}, so it cannot move to status:${checked.to}.`,
         });
         return;
       }

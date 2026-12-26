@@ -33,7 +33,7 @@ const { cacheDirOf } = require('../../hooks/mods/log.js');
 const { shellEnvOf } = require('../../hooks/mods/markers.js');
 const { STATE_DIR } = require('../../hooks/mods/settings.js');
 const { healDayDir } = require('../../hooks/mods/standards.js');
-const { inboxCacheDir } = require('../../hooks/mods/state-check.js');
+const { inboxCacheDir, lookDir } = require('../../hooks/mods/state-check.js');
 
 const USAGE_CODE = 64;
 const NAME = 'leftovers';
@@ -122,9 +122,9 @@ const sweepMarks = async (say) => {
   for (const lock of await sweepLocks(home())) say(removedLine(lock, 'its run is gone'));
 };
 
-/** The session start's two folders of one small file per repo: the heal's days and the inbox counts. */
+/** The session start's folders of one small file per repo: the heal's days, the inbox counts and the format look's marks. */
 const sweepDays = (say) => {
-  for (const dir of [healDayDir(shellEnv()), inboxCacheDir(shellEnv())]) {
+  for (const dir of [healDayDir, inboxCacheDir, lookDir].map((dirIn) => dirIn(shellEnv()))) {
     for (const file of removeOld(dir, MARKER_KEEP_DAYS)) say(removedLine(file, OLD));
   }
 };

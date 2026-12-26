@@ -2,7 +2,8 @@
 // document holds an operation opening with the mutation keyword at its top level, never the word in a string, a
 // comment or a selection; creations(document), how many names of CREATE_FIELDS a mutation holds outside a string
 // and a comment, and createsIn(document), whether it holds one, a variable or an alias with one of those names
-// counting; and stringsIn(text), the string
+// counting; writesIssueText(document), whether a mutation files an issue or updates one, which safety:spec-guard
+// refuses by (test/hooks/spec-guard.test.js); and stringsIn(text), the string
 // literals a text holds, decoded, the ones inside them too. The guard's verdict on a whole
 // call: test/hooks/reach-guard.test.js; the wiring through the gh shim: test/scripts/identity/gh-shim.test.js.
 
@@ -94,5 +95,23 @@ describe('graphql: whether a document creates an issue or a pull request', () =>
       [`query { createIssue: viewer { login } }`, 0],
     ];
     assert.deepStrictEqual(table.map(([doc]) => [doc, mods('graphql').creations(doc)]), table, 'each document beside its count');
+  });
+});
+
+describe('graphql: whether a document writes an issue\'s text', () => {
+  test('case 59: a mutation that files an issue, updates one or turns a project item into one does; a pull request, a transfer, a close, a query and the word in a string or a comment do not', () => {
+    const table = [
+      [`mutation { createIssue(input: {repositoryId: "${REPO_ID}", title: "A thing"}) { issue { number } } }`, true],
+      [`mutation($body: String!) { updateIssue(input: {id: "${ISSUE_ID}", body: $body}) { issue { number } } }`, true],
+      [`mutation { convertProjectV2DraftIssueItemToIssue(input: {itemId: "PVTI_lADOAbc123", repositoryId: "${REPO_ID}"}) { item { id } } }`, true],
+      [`mutation { convertProjectCardNoteToIssue(input: {projectCardId: "MDExOlByb2plY3RDYXJkMQ==", repositoryId: "${REPO_ID}"}) { projectCard { id } } }`, true],
+      [`mutation { createPullRequest(input: {repositoryId: "${REPO_ID}", baseRefName: "main", headRefName: "fix", title: "A fix"}) { pullRequest { number } } }`, false],
+      [`mutation { transferIssue(input: {issueId: "${ISSUE_ID}", repositoryId: "${REPO_ID}"}) { issue { number } } }`, false],
+      [`mutation { closeIssue(input: {issueId: "${ISSUE_ID}"}) { clientMutationId } }`, false],
+      [`mutation { addComment(input: {subjectId: "${ISSUE_ID}", body: "Run updateIssue next."}) { clientMutationId } }`, false],
+      [`mutation {\n  # updateIssue comes later\n  ${ADD_COMMENT}\n}`, false],
+      ['query { updateIssue: viewer { login } }', false],
+    ];
+    assert.deepStrictEqual(table.map(([doc]) => [doc, mods('graphql').writesIssueText(doc)]), table, 'each document beside whether it writes one');
   });
 });

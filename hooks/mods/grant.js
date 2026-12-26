@@ -5,10 +5,11 @@
  * of it is read.
  */
 
+import { PASSES } from './acts.js';
 import { NPM_RUNS, NPM_VALUED, positionalsAt } from './argv.js';
 import { runsDeploy } from './deploy-command.js';
 import { GRANT_HEAD } from './frame.js';
-import { PASSES, commandActs } from './owner-pass.js';
+import { commandActs } from './owner-pass.js';
 import { commandsIn } from './shell.js';
 import { commandsRun, programOf } from './writes.js';
 

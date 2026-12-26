@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // workflow/batch/feed.js: the program the workflow:batch hook runs, never a verb. One JSON request, `{ op, folder, session,
 // events?, n?, id? }`, `folder` the work folder the session holds, of an opted-in repo: `events` moves its plan, and no
-// other (planAfterEvents, through changePlan), a claim of an issue another work folder's plan holds left out
-// (ownEvents; one of those plans that does not read fails the run, its path said), then catches it up when it lists a park's issue, or a claim's issue it listed before the events
-// (catchUpPlan); `start` catches it up the same way, alone; `line` blanks number n in the session's list when its batch
-// there is not <id>, the one the plan's line printed (blankLine), and writes no plan. Its answer is one JSON line.
-// Usage: node feed.js '{"op":"events"|"start"|"line","folder":"<work folder>","session":"<id>"|null,"events":[...],"n":<n>,"id":"<id>"|null}'
+// other (planAfterEvents, through changePlan), each event with its journal line's time `ms`, a claim of an issue another
+// work folder's plan holds left out (ownEvents; one of those plans that does not read fails the run, its path said), then
+// catches it up when it lists a park's issue, or a claim's issue it listed before the events (catchUpPlan); `start`
+// catches it up the same way, alone; `line` blanks number n in the session's list when its batch there is not <id>, the
+// one the plan's line printed (blankLine), and writes no plan. Its answer is one JSON line.
+// Usage: node feed.js '{"op":"events"|"start"|"line","folder":"<work folder>","session":"<id>"|null,"events":[{"repo","number","kind","session","ms"},...],"n":<n>,"id":"<id>"|null}'
 
 const { sayAs, writeOut } = require('../lib/say');
 const { optedIn } = require('../lib/settings');
@@ -13,10 +14,12 @@ const {
   claimCap, changePlan, unchanged, notOptedIn, blankLine, catchUpPlan,
 } = require('./lib');
 const { otherPlans } = require('../work/lib');
-const { batchIndexOf, ownEvents, planAfterEvents } = require('../../hooks/mods/batch.js');
+const {
+  batchIndexOf, isStamp, ownEvents, planAfterEvents,
+} = require('../../hooks/mods/batch.js');
 const { rootOfFolder, sessionFileOf, workFileOf } = require('../../hooks/mods/work.js');
 
-const USAGE = 'usage: feed.js \'{"op":"events"|"start"|"line","folder":"<work folder>","session":"<id>"|null,"events":[...],"n":<n>,"id":"<id>"|null}\'';
+const USAGE = 'usage: feed.js \'{"op":"events"|"start"|"line","folder":"<work folder>","session":"<id>"|null,"events":[{"repo","number","kind","session","ms"},...],"n":<n>,"id":"<id>"|null}\'';
 const KINDS = ['claim', 'leave', 'park'];
 
 const say = sayAs('batch');
@@ -24,10 +27,15 @@ const say = sayAs('batch');
 // Whether a value is an id, a session's or a batch's, or null for none.
 const isId = (value) => value === null || (typeof value === 'string' && value !== '');
 
-// Whether a value is an event as journalEvents gives one.
-const isEvent = (event) => typeof event?.repo === 'string' && event.repo !== ''
-  && Number.isInteger(event.number) && event.number > 0
-  && KINDS.includes(event.kind) && isId(event.session);
+// The line for an event with no time, which the hooks a chat loaded before events had one still send: an old move
+// would read as a new one. The owner reads it in the hook's `workflow:batch: the plan was not updated (...)`.
+const OLD_HOOKS = 'this chat runs older hooks, which send no time with a move; type /reload-plugins in it';
+
+// Whether a value is an event as journalEvents gives one, its time judged where it has one (isUntimed).
+const isEvent = (event) => isStamp({ ms: 1, ...event }) && KINDS.includes(event.kind) && isId(event.session);
+
+// Whether a request that reads holds an event with no time.
+const isUntimed = ({ op, events }) => op === 'events' && events.some(({ ms }) => ms === undefined);
 
 // Each op, with whether a request of it holds what the op needs beside its folder.
 const OPS = {
@@ -68,11 +76,14 @@ const catchesUp = (before, after, event) => batchIndexOf(after, event) !== -1
  * claim's issue, GitHub asked with no lock held (catchUpPlan); each of its lines one note.
  * @param {string} folder
  * @param {string|null} session
- * @param {object[]} events
+ * @param {object[]} sent the request's events
  * @returns {Promise<number>} the exit code; 1, said, when the events did not land (unchanged)
  * @throws {Error} for a claim, a bad `batch.maxSize` (claimCap), before any plan is read
  */
-const applied = async (folder, session, events) => {
+const applied = async (folder, session, sent) => {
+  // A time ahead of the clock is taken as now: left as it is, it would clear the other issues' stamps (planStamped).
+  const now = Date.now();
+  const events = sent.map((event) => ({ ...event, ms: Math.min(event.ms, now) }));
   // Read for a claim alone, so a bad cap never stops a park or a leave.
   const cap = events.some(({ kind }) => kind === 'claim') ? claimCap(folder) : undefined;
   let own = [];
@@ -120,6 +131,10 @@ const main = async (argv) => {
   const request = requestOf(argv);
   if (request === null) {
     say(USAGE);
+    return 2;
+  }
+  if (isUntimed(request)) {
+    say(OLD_HOOKS);
     return 2;
   }
   const root = rootOfFolder(request.folder);

@@ -38,6 +38,7 @@ export const DEFAULTS = {
   public: null,
   proof: { rootOnly: null },
   tests: { budget: null, check: 5 },
+  decisions: { ask: 'some' },
   findings: { file: false },
   logs: { dir: '.workkit/logs' },
   commit: { attribution: true },

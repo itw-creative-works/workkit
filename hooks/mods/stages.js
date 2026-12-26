@@ -1,9 +1,9 @@
 /**
  * hooks/mods/stages.js: the ship's stage words and which `workkit` calls run its
- * stages program, the owner's words that cover each act, a repo's deploy script, and the pipeline the next-step line
- * walks (the ship's stages, then the work), one home for both sides: the mods import it (the `$.workkit`
- * noun's stagesCall, workflow:next's nextContext, the command list in commands.js), the engine `require()`s it
- * (the ship, workflow/ship/next.js, the route and the command log).
+ * stages program, a repo's deploy script, and the pipeline the next-step line walks (the ship's stages, then the
+ * work), one home for both sides: the mods import it (the `$.workkit` noun's stagesCall, workflow:next's nextContext,
+ * the command list in commands.js, the owner's words in acts.js), the engine `require()`s it (the ship,
+ * workflow/ship/next.js, the route and the command log).
  */
 
 import { andList, plural } from './text.js';
@@ -19,35 +19,6 @@ export const STAGES = ['commit', 'push', 'merge', 'release', 'publish', 'deploy'
  * no deploy script, which has no deploy stage, ends at publish (the ship program, commandActs).
  */
 export const DEFAULT_STAGE = STAGES.at(-1);
-
-/** The grant an `agent:ok` commit opens in the repo (openShip in owner-pass.js): the owner's `ship` given in advance, but the deploy. */
-export const AGENT_OK = 'agent:ok';
-
-/**
- * The grant for every stage but the deploy (passText in owner-pass.js): the line the owner's `ship` takes once he shuts the
- * deploy, the one his `deploy` writes beside its own, and the act that asks for it.
- */
-export const SHIP_NO_DEPLOY = 'ship:no-deploy';
-
-/**
- * The words that cover each act, the one home the guard and the ship's preflight read (coveringWord in owner-pass.js):
- * a commit by `commit`, a push by `push`, a deploy by `deploy`, and every stage by the owner's `ship`; SHIP_NO_DEPLOY and
- * AGENT_OK cover every stage but the deploy, which only the owner's own word opens.
- */
-export const COVERED_BY = {
-  commit: ['commit', 'ship', SHIP_NO_DEPLOY, AGENT_OK],
-  push: ['push', 'ship', SHIP_NO_DEPLOY, AGENT_OK],
-  merge: ['ship', SHIP_NO_DEPLOY, AGENT_OK],
-  release: ['ship', SHIP_NO_DEPLOY, AGENT_OK],
-  publish: ['ship', SHIP_NO_DEPLOY, AGENT_OK],
-  deploy: ['deploy', 'ship'],
-};
-
-/**
- * The acts git's own hooks judge, commit-msg a commit and pre-push a push. A grant note opens them by the git subcommand
- * of their name, and their `used` record lets one that did not land run again.
- */
-export const GIT_ACTS = ['commit', 'push'];
 
 /** deployName's answer for a root package.json that does not parse as JSON, so no deploy script can be told. */
 export const UNPARSED = Symbol('the root package.json does not parse');
@@ -96,6 +67,12 @@ const pushWords = (ahead) => {
   return ahead > 0 ? `push (${ahead} commit${plural(ahead)})` : null;
 };
 
+// The plan's words: the high priority count only when there is one.
+const planWords = ({ open, high }) => {
+  const words = `plan a batch from ${open} open issue${plural(open)}`;
+  return high > 0 ? `${words} (${high} high priority)` : words;
+};
+
 /**
  * The pipeline in its order: the ship's stages (merge rides push's pull-request
  * path, publish rides release), then the work, a step not in STAGES. Each `has`
@@ -110,7 +87,7 @@ export const PIPELINE = [
   { step: 'deploy', has: (s) => s.deploy, pending: () => null },
   // A waiting batch is not built until the owner's go on it.
   { step: 'build', has: () => true, pending: (s) => (s.batch ? `${s.batch.status === 'waiting' ? 'go on' : 'build'} batch ${s.batch.number} (${s.batch.name})` : null) },
-  { step: 'plan', has: () => true, pending: (s) => (s.open > 0 ? `plan a batch from ${s.open} open issue${plural(s.open)}` : null) },
+  { step: 'plan', has: () => true, pending: (s) => (s.open > 0 ? planWords(s) : null) },
 ];
 
 // Whether a pipeline step is work, past the ship.
@@ -120,10 +97,11 @@ const isWork = ({ step }) => !STAGES.includes(step);
  * The next-step line: the first pending stage the repo has, then the later
  * ship stages it has, then the first pending work stage; a work stage that leads stands alone.
  * @param {{changed: number, origin: boolean, ahead: number|null, unreleased: number, version: boolean,
- *   deploy: boolean, batch: {number: number, name: string, status: string}|null, open: number}} state the paths the
- *   commit would take, whether an `origin` remote exists, the commits origin lacks (null for a branch it
+ *   deploy: boolean, batch: {number: number, name: string, status: string}|null, open: number, high: number}} state the
+ *   paths the commit would take, whether an `origin` remote exists, the commits origin lacks (null for a branch it
  *   lacks), the work commits past the newest release commit, whether a version file carries one,
- *   whether a deploy script exists, the batch in hand and its status, the open issues no batch holds
+ *   whether a deploy script exists, the batch in hand and its status, the open issues no batch holds,
+ *   and how many of those are labelled `priority:high`
  * @returns {string|null} `Next: <stage>, then <stages>, then <work>`, or null when nothing is pending
  */
 export function nextLine(state) {
@@ -150,5 +128,5 @@ const stepsOr = () => andList(PIPELINE.map((stage) => stage.step), 'or');
  */
 export function nextContext(line) {
   if (!line) return null;
-  return `workkit next: ${line}. It is a nudge: the owner's word decides each step, and a step the owner has not asked for is suggested, never started. Put the next step to the owner as one decision at the end of your final reply, in the interview skill's question shape (§ How questions are asked): each choice an owner word for a step this line names (commit, commit and push, push, ship, its work step), then waiting, never a ${stepsOr()} of your own, and never this line copied as text. Word the question so that a plain yes means choice a. The kit records the choices as asks, so his yes or his letter opens the step. The stop prints the line itself, as the repo then stands, under your final reply. A plan step proposes one batch from those open issues, inbox and specced alike, grouped by the work they share on the owner's word and specced inside it; never a batch only to write Specs.`;
+  return `workkit next: ${line}. It is a nudge: the owner's word decides each step, and a step the owner has not asked for is suggested, never started. Put the next step to the owner as one decision at the end of your final reply, in the interview skill's question shape (§ How questions are asked): each choice an owner word for a step this line names (commit, commit and push, push, ship, its work step), then waiting, never a ${stepsOr()} of your own, and never this line copied as text. Word the question so that a plain yes means choice a. The kit records the choices as asks, so his yes or his letter opens the step. The stop prints the line itself, as the repo then stands, under your final reply. A plan step proposes a batch from those open issues, inbox and specced alike, grouped by the work they share, and makes it on the owner's word. It starts from the priority:high ones and takes in every issue related to them, whatever its own priority; high ones that share nothing get a batch each, and with none high the normal ones lead, then the priority:low ones (docs/project-state.md § Queue semantics, the Batches bullet). A batch's issues are specced inside it; never a batch only to write Specs.`;
 }

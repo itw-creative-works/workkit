@@ -7,14 +7,30 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Added
+- [#694](../../issues/694) - `workkit issue check <owner/name>` lists each open issue that is not in the issue format, and what it misses. `workkit issue edit` now takes `--title`, and a new body needs `--read-at`, the time the issue was read, so an edit another chat made is never written over.
+- [#696](../../issues/696) - You set how often Claude asks you to decide: `"decisions": { "ask": "some" }` in a settings file, or `all`, or `few`. A choice it makes without you is written on the issue, and the ones you would notice are listed when it asks for your go on a batch.
+
+### Changed
+- [#694](../../issues/694) - Every issue now has one format: the same headings in the same order, and a title of area then problem in 10 words or fewer. Claude cannot file or edit one out of it, and a new chat rewrites up to five it finds in an older shape.
+- [#694](../../issues/694) - The daily heal now writes the kit's four issue forms again whenever a repo's copy differs, so every repo gets the new headings. A form you changed is replaced: give your own another name, and it is never touched.
+- [#694](../../issues/694) - A status change or a close on the public repo yours is paired with needs no `Proof:` line any more. Its issues are copies, and the private issue, where the proof is, is still checked.
+- [#693](../../issues/693) - Claude now plans a batch from your `priority:high` issues first and brings along every open issue that goes with them, whatever its priority. A waiting batch holding a high one goes ahead of those with none. The `Next:` line counts them: `from 5 open issues (2 high priority)`.
+
 ### Fixed
-- [#682](../../issues/682) - Your yes opens what Claude asked, in any words. "ship" runs every step your repo has, the deploy included; "ship, no deploy" and `agent:ok` never deploy. Every deploy workkit recognizes needs your word, even under `WORKKIT_HOOKS_OFF=1`. A commit or push that did not land retries until your next message.
+- [#694](../../issues/694) - The changelog check reads code blocks as GitHub does: one opened with `~~~`, with a longer run, or behind a list marker ends only at its own closing line, so an entry shown inside it as a sample is not judged.
+- [#682](../../issues/682) - Your yes opens what Claude asked, in any words, and each order covers all it starts, so a push inside your push goes through. Only "ship" or "deploy" deploys, even under `WORKKIT_HOOKS_OFF=1`; "ship, no deploy" never does. A repo's short name opens an issue there; a shared one asks which.
 - [#684](../../issues/684) - A numbered question and the closing question that repeats it are one ask, so "15.1 yes" opens it. Each yes or no counts for its own item, as the model reads it, and that model is now Sonnet. No message is dropped because the model was slow.
 - [#687](../../issues/687) - The ship no longer repeats a full review when nothing changed after it. `workkit review covers` compares every changed file with what the last full review saw, never a file's or folder's time, so a later edit or deletion always counts. Each repo runs one full review after updating.
 - [#687](../../issues/687) - A test run started with git's own variables set, as a git hook does, keeps to its own repo. `workkit prove`, `workkit proof red`, the ship's publish and `npm test` drop them first, so none unstages your work or writes over your index.
 - [#687](../../issues/687) - On Windows the daily cleanup's log, and the other kit lines that still printed backslashes, name each path with forward slashes.
 - [#687](../../issues/687) - The public dashboard builds again. A new release of the `wonderful-fetch` library broke the build, so the page pins the version before it until its framework's fix is out.
 - [#688](../../issues/688) - Your "deploy" now covers every step still left, as "ship" does, and Claude is told the one command, `workkit ship deploy`. An `npx` call of the command your deploy script runs is that same deploy: it needs your word before it starts, then runs to its end.
+- [#698](../../issues/698) - An issue you took out of a batch stays out, and one you added stays in, until something newer moves it. An old move to building or blocked, read again when a slow command ended, used to undo your change. Each open chat needs one `/reload-plugins`.
+- [#699](../../issues/699) - A screen reader now says why the dashboard refused a change, such as a card moved too early, or a token GitHub did not take. Both boxes used to appear in silence.
+- (no issue) - Claude Code's notice that another session is idle is never read as your message, even when it quotes a question, so it holds back no work and answers nothing. Nor is a teammate's message, or the line Claude Code sends when it takes up a chat again.
+- (no issue) - In a clone of a fork, a new chat counts the inbox issues of your own repo, no longer those of the repo it was forked from.
+- (no issue) - On Windows the daily heal no longer rewrites the CI workflow in a fresh clone, where only the line ends differ from the kit's.
 
 ## [0.127.0] - 2026-12-24
 

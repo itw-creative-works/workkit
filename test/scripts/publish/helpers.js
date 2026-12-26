@@ -50,7 +50,8 @@ const omegaStub = (project, mintLog, mint, { failCode = 1 } = {}) => {
  * The engine and the libs the slug list reads, copied into `kit` so a run's
  * engine is the copy and never this checkout. The engine requires the hooks
  * module's shared rules (the tower's temp folder, the changelog's closed
- * issues), so its mods/ travel whole; the package.json makes the copy a module.
+ * issues), so its mods/ travel whole, beside the issue format's one definition,
+ * which the page's app holds (copySettingsKit); the package.json makes the copy a module.
  * The root package.json holds the floor every entry checks.
  */
 const copyEngine = (kit) => {
@@ -200,11 +201,13 @@ const mkWorld = ({
     fs.writeFileSync(path.join(workflowHome, '.repos.json'), `${JSON.stringify({ repos: registered }, null, 2)}\n`);
   }
 
-  // Native, as the publish's node reads it.
+  // Native, as the publish's node reads it. The copied kit holds no app but the
+  // issue format's file, so the sync is told of none.
   const env = nodeHomeEnv(homeDir, {
     PATH: joinPath(bin, SYSTEM_PATH, NODE_DIR),
     WORKKIT_USER_DIR: workflowHome,
     WORKKIT_HOME_REMOTE: bare,
+    WORKKIT_TOWER_APP: path.join(root, 'no-app'),
   });
 
   // The copied clone still names the seed's bare as its origin; this world's

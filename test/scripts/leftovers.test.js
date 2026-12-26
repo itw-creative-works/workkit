@@ -388,7 +388,7 @@ describe('leftovers: the rest of the machine', () => {
   test('a marker file and the session start\'s day files go 7 days after their last write', () => {
     const w = mkWorld();
     const kinds = [path.join(w.workflowHome, 'markers', 'claude-review-marker'),
-      ...['workflow-standards', 'state-check'].map((name) => path.join(w.home, '.claude', 'logs', name))];
+      ...['workflow-standards', 'state-check', 'state-check-format'].map((name) => path.join(w.home, '.claude', 'logs', name))];
     const old = kinds.map((dir) => agedFile(path.join(dir, 'old'), 8));
     const newer = kinds.map((dir) => agedFile(path.join(dir, 'newer'), 6));
     cleaned(w);

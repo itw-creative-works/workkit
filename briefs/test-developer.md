@@ -4,14 +4,14 @@
 - Repo: {{repo}}
 - Kit: {{kit}} (the workkit plugin's root; every docs/, agents/, workflow/ and skills/ path here is the kit's).
 - Read first: {{guides}}
-- Spec: the `### Contract` and the Description of {{issue}}.
+- Spec: the `### Contract` of {{issue}}, and its text above `## Spec`.
   - Where this brief and the Contract differ, the Contract wins; say so in the report.
 
 ## Task
 
 {{task}}
 
-- Write one test per Contract case, from the Contract and the Description, never from the source.
+- Write one test per Contract case, from the Contract and that text, never from the source.
   - A feature-developer builds the source at the same time, and its files are not yours to read.
 - Red first.
 

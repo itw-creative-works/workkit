@@ -27,17 +27,24 @@ const FRAME = /\[SYSTEM NOTIFICATION - NOT USER INPUT\]|Another Claude session s
 const GRANT_OPENING = String.raw`^\s*Permission granted for (this|these) exact `;
 export const GRANT = new RegExp(GRANT_OPENING);
 export const GRANT_HEAD = new RegExp(String.raw`${GRANT_OPENING}[^:\n]*:`);
+// Claude Code's notice that another session is idle, which may quote a question: its one line and nothing else, that
+// session's quoted address right after the tag, so the owner's words after the tag or under a pasted notice stay his.
+const IDLE_NOTICE = /^\s*\[Cross-session idle notice\] "uds:[^"\r\n]+"[^\r\n]*(?:[\r\n]\s*)?$/;
+// The line Claude Code sends when it takes up a chat again: the whole prompt, letter for letter.
+const RESUMED = /^\s*Continue from where you left off\.\s*$/;
+// A teammate's message or idle notice, its tag named, so a prompt opening with any other tag that holds fields stays his.
+const TEAMMATE = /^\s*<teammate-message /;
 
 /**
- * Whether Claude Code delivered the prompt (a task notification, a subagent
- * hand-back, an agent message, a plugin's prompt framed by a line of its own,
- * `The <name> plugin sent a message:`, a blocked command's permission grant) rather than the owner typing it.
+ * Whether Claude Code delivered the prompt (a task notification, a subagent hand-back, an agent's or a teammate's
+ * message, another session's idle notice, its line for taking up a chat again, a plugin's prompt framed by a line of
+ * its own, `The <name> plugin sent a message:`, a blocked command's permission grant) rather than the owner typing it.
  * @param {string} text the prompt
  * @returns {boolean}
  */
 export function isSystemPrompt(text) {
   const prompt = String(text ?? '');
-  return FRAME.test(prompt) || GRANT.test(prompt) || (TAG.test(prompt) && !PASTE.test(prompt));
+  return [FRAME, GRANT, IDLE_NOTICE, RESUMED, TEAMMATE].some((frame) => frame.test(prompt)) || (TAG.test(prompt) && !PASTE.test(prompt));
 }
 
 /**

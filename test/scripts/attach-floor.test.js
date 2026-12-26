@@ -11,6 +11,7 @@ const {
 const { NODE_DIR, jsPath, systemPathWith, homeEnv } = require('../lib/platform');
 const { COLOR_ON } = require('../lib/supervise-world');
 const { deadPid } = require('../lib/supervise');
+const { copyHooksReach } = require('../lib/hooks-reach');
 
 const ROOT = path.join(__dirname, '..', '..');
 const ESC = '\x1b';
@@ -20,6 +21,7 @@ const copyKit = seeded((seed, engines) => {
   for (const part of ['workflow', 'hooks', 'defaults', path.join('packages', 'core')]) {
     fs.cpSync(path.join(ROOT, part), path.join(seed, part), { recursive: true });
   }
+  copyHooksReach(seed);
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   fs.writeFileSync(path.join(seed, 'package.json'), `${JSON.stringify({ ...pkg, engines: { node: engines } }, null, 2)}\n`);
 });

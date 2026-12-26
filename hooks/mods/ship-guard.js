@@ -11,7 +11,7 @@
 import { closedIssues } from './commit-gate/checks.js';
 import { absolutePath, heldPass, sha1Hex } from './markers.js';
 import {
-  AT_JOIN, DEPLOY_AT_TERMINAL, coveringWord, deployCovers, doneAsks, editPass, holds, isRetry, linesOf, openLines, openShip, opensLine, spendAt, unrecorded, useUp,
+  AT_JOIN, DEPLOY_AT_TERMINAL, holds, linesOf, opening, opensLine,
 } from './owner-pass.js';
 import { agentOkUnread, allAgentOk } from './proof.js';
 import { parseJson } from './settings.js';
@@ -33,7 +33,7 @@ const NO_COMMIT = '0'.repeat(40);
  * What a commit in the repo at `root` would move: the commit HEAD is at, NO_COMMIT for a branch with none yet, with how
  * many commits HEAD's log says were made on it, so the two differ once a commit landed, even where HEAD came back to it
  * (a reset, a new branch). Null for a HEAD that keeps no log (`core.logAllRefUpdates` false, no `logs/HEAD`): with
- * nothing to tell a landed commit from one that did not land, none is a retry, the safe side (isRetry).
+ * nothing to tell a landed commit from one that did not land, none is a retry, the safe side (opening in owner-pass.js).
  * @param {{run: function, read: function}} g the judge's facts (facts.js bashFacts)
  * @param {string} root the repo root
  * @returns {Promise<string|null>}
@@ -62,29 +62,23 @@ export async function pushAt({ url, refs }) {
 // --- the verdict ---
 
 /**
- * The guard's verdict on one commit or push, its first that holds. Null, using nothing up: a cloud session, no pass, a deploy
- * run's call the deploy is covered for (deployCovers), whatever else is held, then a retry (isRetry, `{ retry: true }` with an
- * ask of the word open), its word held or not. Then a covering whole-ship word (WHOLE in owner-pass.js): `{ spend:
- * true, ship: true }` where it takes what is held of the word too, else null; `{ spend: true }` its one-time word; `{ grant: true }` a commit on `agent:ok`.
- * @param {{kind: 'commit'|'push', held: string|null, root: string, cloud: boolean, agentOk: boolean, deployRun?: string|null, at?: string|null, script?: string|symbol|null}} call
+ * The guard's verdict on one commit or push, over what opens it in the ship pass (opening in owner-pass.js). Null, using
+ * nothing up: no pass, a run the pass holds a record of. `{ take: true }` through, on its own word or the same one again, not
+ * landed; `ship` beside it on a wider word, `grant` for a commit on `agent:ok`.
+ * @param {{kind: 'commit'|'push', held: string|null, root: string, agentOk: boolean, runs?: string[], at?: string|null, script?: string|symbol|null}} call
  *   `held` the ship pass's text, null for no file or no session id; `agentOk` whether every `Fixes` issue (one at least)
- *   carries `agent:ok`; `deployRun` the call's deploy run (WORKKIT_DEPLOY), null outside one; `at` what the act would move
- *   (commitAt, pushAt); `script` the repo's deploy script (deployName), which the deny names while `deploy` is held,
- *   null for none, which names no deploy, UNPARSED for a root package.json that does not parse, which the deny says
- * @returns {{deny: string}|{spend: true, ship?: true}|{retry: true}|{grant: true}|null} the caller settles the pass for all but null and a deny (settleShipPass)
+ *   carries `agent:ok`; `runs` the runs the call stands in (WORKKIT_RUN); `at` what the act would move, its repo's digest
+ *   first; `script` the repo's deploy script (deployName), which the deny names while `deploy` is held, null for none,
+ *   which names no deploy, UNPARSED for a root package.json that does not parse, which the deny says
+ * @returns {{deny: string}|{take: true, ship?: true, grant?: true}|null}
  */
 export function shipGuardVerdict({
-  kind, held, root, cloud, agentOk, deployRun = null, at = null, script = null,
+  kind, held, root, agentOk, runs = [], at = null, script = null,
 }) {
-  if (cloud || held === null) return null;
-  if (deployCovers(held, deployRun, root)) return null;
-  const isAsked = openLines(held).some(({ act }) => act === kind);
-  if (isRetry(held, kind, root, at)) return isAsked ? { retry: true } : null;
-  const word = coveringWord(held, kind, root);
-  if (word === kind) return { spend: true };
-  // Any other covering word covers the repo's whole ship (WHOLE in owner-pass.js).
-  if (word !== null) return holds(held, kind) || isAsked ? { spend: true, ship: true } : null;
-  if (kind === 'commit' && agentOk) return { grant: true };
+  const opens = opening(held, kind, { runs, at, root });
+  if (held === null || opens?.by === 'run') return null;
+  if (opens !== null) return { take: true, ...(opens.by === 'word' && opens.word !== kind && { ship: true }) };
+  if (kind === 'commit' && agentOk) return { take: true, grant: true };
   const okLine = kind === 'commit' ? ' A commit whose Fixes lines name only agent:ok issues goes through too.' : '';
   const told = holds(held, 'deploy') && script !== null ? `${deployLine(kind, script, root)}\n` : '';
   return { deny: `ship-guard: BLOCKED this ${kind}: the owner has not asked for it.${okLine}\n${told}${opensLine(kind)}` };
@@ -98,16 +92,16 @@ const deployLine = (kind, script, root) => (script === UNPARSED
 
 /**
  * The guard's verdict on an event of a deploy run, before its script runs (npm's script shell, workflow/deploy-event.js):
- * null where the deploy is covered for the run in its repo (deployCovers); else the deny. No pass covers nothing.
- * @param {{held: string|null, run: string, root: string, isSession?: boolean}} event `held` the ship pass's text, null for
- *   no file or no session id; `run` the deploy run's id (WORKKIT_DEPLOY); `root` the repo root; `isSession` whether the
- *   session has an id, so his word in chat can open one, else the deny sends him to his terminal (DEPLOY_AT_TERMINAL)
+ * null where the ship pass opens the deploy for it in its repo (opening); else the deny. No pass opens nothing.
+ * @param {{held: string|null, runs: string[], root: string, isSession?: boolean}} event `held` the ship pass's text, null for
+ *   no file or no session id; `runs` the runs the event stands in, its own last; `root` the repo root; `isSession` whether
+ *   the session has an id, so his word in chat can open one, else the deny sends him to his terminal (DEPLOY_AT_TERMINAL)
  * @returns {{deny: string}|null}
  */
 export function deployVerdict({
-  held, run, root, isSession = true,
+  held, runs, root, isSession = true,
 }) {
-  if (deployCovers(held, run, root)) return null;
+  if (opening(held, 'deploy', { runs, root }) !== null) return null;
   return { deny: `ship-guard: BLOCKED this deploy: the owner has not asked for it.\n${isSession ? opensLine('deploy') : DEPLOY_AT_TERMINAL}` };
 }
 
@@ -132,27 +126,33 @@ async function merging(run, root) {
 
 /**
  * The guard's verdict for the hook's session: its ship pass (heldPass, none read without a session id), a cloud session
- * (CLAUDE_CODE_REMOTE true) not judged, a call under WORKKIT_DEPLOY a deploy run's, that run's id its value, the repo's
- * deploy script read while `deploy` is held. What the act would move is read only where a pass is held, and handed on
- * with a verdict that lets the call through. A commit no `ship` covers passes using nothing up while a merge is in
- * progress; one it would deny has its `Fixes` issues asked about `agent:ok`, one gh cannot answer for keeping the deny.
+ * (CLAUDE_CODE_REMOTE true) not judged, the repo's deploy script read while `deploy` is held. What the act would move and
+ * its runs are read only where a pass is held, and handed on with a verdict that lets the call through, as takeFor's own
+ * values (`take`). A commit no wider word covers passes using nothing up while a merge is in progress; one it would deny
+ * has its `Fixes` issues asked about `agent:ok`, one gh cannot answer for keeping the deny.
  * @param {{env: object, read: function, run: function}} g the judge's facts (facts.js bashFacts)
- * @param {{kind: 'commit'|'push', root: string, at?: function(): Promise<string|null>, message?: string, issueViews?: function}} call
- *   `root` the repo root the judge resolved; `at` the read of what the act would move (commitAt, pushAt), none for nothing
- *   known; `message` and `issueViews(numbers)` (commitFacts in commit-gate.js) for a commit
- * @returns {Promise<{deny: string}|{spend: true, ship?: true, at: string|null}|{retry: true, at: string|null}|{grant: true, at: string|null}|null>}
+ * @param {{kind: 'commit'|'push', root: string, runsIn: function(): string[], at?: function(): Promise<string|null>, message?: string, issueViews?: function}} call
+ *   `root` the repo root the judge resolved; `runsIn` the runs git's hook stands in, its own last; `at` the read of what the
+ *   act would move (commitAt, pushAt); `message` and `issueViews(numbers)` (commitFacts in commit-gate.js) for a commit
+ * @returns {Promise<{deny: string}|{take: object, ship?: true, grant?: true}|null>}
  */
 export async function shipGuardOf(g, {
-  kind, root, at: atOf = async () => null, message = '', issueViews,
+  kind, root, runsIn, at: atOf = async () => null, message = '', issueViews,
 }) {
-  const cloud = g.env.CLAUDE_CODE_REMOTE === 'true';
   const held = await heldPass('ship', g);
-  const at = cloud || held === null ? null : await atOf();
+  if (g.env.CLAUDE_CODE_REMOTE === 'true' || held === null) return null;
+  const at = [await sha1Hex(root), await atOf()].filter((part) => part !== null).join(AT_JOIN);
+  const runs = runsIn();
   const script = holds(held, 'deploy') ? deployName(await g.read(`${root}/package.json`)) : null;
   const call = {
-    kind, held, root, cloud, agentOk: false, deployRun: g.env.WORKKIT_DEPLOY || null, at, script,
+    kind, held, root, agentOk: false, runs, at, script,
   };
-  const through = (verdict) => (verdict === null || verdict.deny ? verdict : { ...verdict, at });
+  const through = (verdict) => (verdict === null || verdict.deny ? verdict : {
+    ...verdict,
+    take: {
+      act: kind, call: kind, root, at, run: runs.at(-1), runs: runs.slice(0, -1),
+    },
+  });
   const verdict = shipGuardVerdict(call);
   if (verdict === null || verdict.ship || kind !== 'commit') return through(verdict);
   if (await merging(g.run, root)) return null;
@@ -161,35 +161,4 @@ export async function shipGuardOf(g, {
   // Each issue gh could not answer for first, as the ship's preflight says it, so the refusal still ends with what opens it.
   if (unread.length > 0) return { deny: [...unread, verdict.deny].join('\n') };
   return through(shipGuardVerdict({ ...call, agentOk: ok }));
-}
-
-/**
- * Writes what a passed call owes the ship pass: a spend removes one line of its word and says where it was used (spendAt), a
- * grant opens the ship (openShip), and each the word's open asks, a retry those alone, since the act is done (doneAsks). A
- * spend that removed no word, or whose pass cannot be written, is refused; a call `ship` covers and a retry pass, with a
- * notice where the pass cannot be written (as spendReachPass does).
- * @param {{env: object, editMarker: function}} g the judge's facts (facts.js bashFacts)
- * @param {'commit'|'push'} kind the call
- * @param {string} root the repo root the judge resolved
- * @param {{spend?: true, ship?: true, retry?: true, grant?: true, at?: string|null}|null} verdict the guard's verdict
- *   (shipGuardOf), `at` what the act would move, none for nothing known
- * @returns {Promise<{deny: string}|{context: string}|null>} the deny, or the notice of what is still held
- */
-export async function settleShipPass(g, kind, root, verdict) {
-  let edit = null;
-  // A one-time word's spend clears the asks with the line, and changes nothing where no line is left.
-  if (verdict?.spend) edit = (held) => (verdict.ship ? useUp(held, kind) : spendAt(held, kind, root, verdict.at ?? null));
-  if (verdict?.retry) edit = (held) => doneAsks(held, kind);
-  if (verdict?.grant) edit = (held) => doneAsks(openShip(held, root), kind);
-  if (edit === null) return null;
-  const { wrote, failed } = await editPass('ship', g, edit);
-  if (failed !== null && verdict.ship) {
-    return { context: `ship-guard: the ship covers this ${kind}, but ${failed}, so the "${kind}" grant it would use up is still held.` };
-  }
-  if (failed !== null && verdict.retry) {
-    return { context: `ship-guard: this ${kind} goes again on the grant it used, but ${failed}, so your question for a ${kind} still waits.` };
-  }
-  if (failed !== null) return { deny: unrecorded('ship-guard', kind, failed) };
-  if (wrote || verdict.grant || verdict.ship || verdict.retry) return null;
-  return { deny: `ship-guard: BLOCKED this ${kind}: another call used the word "${kind}" first, so no grant is left for this one.\n${opensLine(kind)}` };
 }

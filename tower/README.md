@@ -9,7 +9,7 @@
   - A move to Complete is refused unless the issue carries a comment whose line starts `Proof:`.
   - That is the same gate `safety:proof-guard` holds on the shell path.
   - One difference: a read the board cannot make refuses the move, where the hook stands down.
-  - A move to Specced is refused the same way unless the issue's `## Spec` carries a `### Contract` or is the small-item line.
+  - A move the issue format is asked for is refused the same way unless the issue is in it: the table of `docs/project-state.md` § Issue anatomy says which moves.
   - That is the gate `safety:spec-guard` holds there.
 - A view, never a second store: remove the tower and nothing is lost.
 
@@ -194,7 +194,7 @@ workkit tower    # the API on http://127.0.0.1:8693 + the dashboard on https://l
     - They go through the same two paths the tower has.
   - A move is the issue's labels read and written back with the old `status:` off and the new one on.
     - It is one PATCH, so it is never unlabelled nor twice-labelled.
-  - An intake is `POST /repos/:slug/issues` carrying `status:inbox` and `type:idea`.
+  - An intake is `POST /repos/:slug/issues` carrying `status:inbox` and `type:idea`, its title and body built by `captured` of `issue-format.js`, as the endpoint builds them.
   - Both carry the endpoint's own refusals, made before anything leaves the browser.
     - For the intake: a blank title, an over-long body, or a repo the site does not sweep.
     - For the move: a number that is not a positive integer, a repo that is not a slug, a status the vocabulary does not define, or a move to where the issue already is.
@@ -369,12 +369,12 @@ tailscale serve --bg http://127.0.0.1:8693
   - Every card is one size, its title clamped to two lines; the whole title is in the dialog it opens.
   - A card is DRAGGED between the status columns, and the drop really relabels the issue.
     - It moves at once, and a write that fails puts it back and says why.
-  - Two moves have to prove themselves, on the machine and in a published copy alike.
+  - Some moves have to prove themselves, on the machine and in a published copy alike.
     - A drop on Complete reads the issue's comments first.
     - Unless one of them carries a line starting `Proof:`, the move is refused with the card back where it was.
-    - A drop on Specced reads the issue's body first.
-    - Unless its `## Spec` holds a `### Contract` heading or is the one line `None needed: small item.`, the move is refused the same way.
-    - That is the rule the `safety:spec-guard` hook holds on the shell route.
+    - A drop the issue format is asked for (the table of `docs/project-state.md` § Issue anatomy) reads the issue's title and body first.
+    - Unless they are in the format, the move is refused the same way: `issue #<N> is not in the issue format: <misses>, so it cannot move to status:<to>.`
+    - That is the rule the `safety:spec-guard` hook holds on the shell route, both off the one definition, `libs/tower/github/issue-format.js`.
   - An open issue carrying no `status:` label has no column.
     - That is a fault the pipeline forbids, not a place an issue lives.
     - So it is named and linked in a danger alert above the board, and appears nowhere else: no card, no column count.
@@ -498,6 +498,7 @@ tailscale serve --bg http://127.0.0.1:8693
 - **Intake** is not a page: it is an action on the topbar, reachable from all of them.
   - Repo select, title, optional body, one button.
   - It files with `status:inbox` and `type:idea`, and triage does the rest.
+  - The words go into the issue format as every program files a person's words (`docs/project-state.md` § Capture).
 
 - **The Brief's archive is the Discussions read back**.
   - Both copies already downloaded the last window of brief and summary Discussions on every poll, to parse the stats lines.
@@ -650,7 +651,7 @@ tailscale serve --bg http://127.0.0.1:8693
 | `GET /api/telemetry` | token accounting and subagent attribution (cache 5s) |
 | `GET /api/telemetry/<id>` | one session's row of that same answer |
 | `GET /api/brief` | the daily brief, assembled from the board and health above, plus the summaries and the history read back off the home repo's Discussions. The board it reads is the last FINISHED one, never a sweep still arriving: where none has finished it drives the sweep to its end and waits, because a morning composed from half a repo's issues is a wrong answer rather than an early one |
-| `POST /api/intake` | `{ repo, title, body? }` filed through `gh issue create`; the repo must be on the roster |
+| `POST /api/intake` | `{ repo, title, body? }` filed in the issue format through `gh issue create`; the repo must be on the roster |
 | `POST /api/issues/status` | `{ repo, number, from, to }` relabelled through `gh issue edit --remove-label --add-label` |
 
 - **`GET /api/repos`**: each repo's origin slug is read from its git config file (`configSlugSync`, `hooks/mods/optin.js`).
@@ -708,8 +709,8 @@ tailscale serve --bg http://127.0.0.1:8693
     - A move to `complete` first reads the issue's comments.
     - No `Proof:` line (or a read that fails) is a soft refusal: `{ ok: false, reason }` at 200.
     - That is the way every other post-`gh` refusal answers.
-    - A move to `specced` first reads the issue's body.
-    - A `## Spec` with no `### Contract` (or no Spec, or a read that fails) is refused the same way.
+    - A move the issue format is asked for (`dueAtMove`; the table of `docs/project-state.md` § Issue anatomy) first reads the issue's title and body.
+    - An issue not in the issue format (or a read that fails) is refused the same way, each miss named.
     - That is the rule `safety:spec-guard` holds on the shell.
 
 - Anything outside `/api/*` is a 404. The dashboard is the OMEGA app, not this process.
@@ -774,9 +775,9 @@ tower/
 │   ├── server.js       # createServer(opts) + the main block: the router and the wiring, re-exporting the pieces below
 │   ├── server/         # its pieces, one module per concern, none requiring server.js
 │   │   ├── http.js     # the plumbing: the exec seam, the cache slot, the Host and Origin allowlist, the JSON answer, the capped body
-│   │   ├── validate.js # the gates a write meets before `gh`: the intake and move validators, the status vocabulary, the proof line, the Spec test
+│   │   ├── validate.js # the gates a write meets before `gh`: the intake and move validators, the status vocabulary, the proof line, the issue format off the app's shared issue-format.js
 │   │   ├── feeds.js    # createFeeds: the reads behind their caches, the board's sweep in flight included
-│   │   └── writes.js   # createWrites: the two writes, an intake and a status move with its proof and Spec gates
+│   │   └── writes.js   # createWrites: the two writes, an intake and a status move with its proof and issue-format gates
 │   └── lib/
 │       ├── repos.js    # the roster from ~/.workkit/.repos.json, plus the home clone
 │       ├── board.js    # the machine's transport for the sweep: `gh api graphql`, batched per six repos, paged per repo, over the app's shared sweep.js
@@ -806,6 +807,7 @@ tower/
                 │   └── shapes.js        # the stat tile and grid, the card, the issue chip row, the pill
                 ├── github.js            # the published copy's data layer and its one door: readFeed, plus every public name of the pieces below
                 ├── github/              # its sections, one module each, none importing github.js
+                │   ├── package.json     # `"type": "module"` alone, so Node, which loads two of these files too, knows them as ES modules and warns of nothing; no part of the built site
                 │   ├── token.js         # the viewer's token: the key, the storage guard, read, write, clear, the fragment handover
                 │   ├── wire.js          # the two requests (GraphQL, and the REST the roster and the writes share), the limit mark, the token refusal
                 │   ├── roster.js        # the home pointer, and the private roster read off the home repo with the token
@@ -814,6 +816,7 @@ tower/
                 │   ├── brief.js         # the brief built from the sweep: the API brief's sections, order and headline restated
                 │   ├── history.js       # the mornings and the documents off one Discussions read, and the brief freshness
                 │   ├── writes.js        # the two writes: a status move and an intake, each refused before anything leaves
+                │   ├── issue-format.js  # the one issue format: its headings, when each is due, the check and the builders; imported by writes.js and sweep.js AND required by the API and the kit's Node files
                 │   └── sweep.js         # the board sweep's pure half: the document, its numbers, the node-to-issue parse, the error reading; imported by github.js AND required by api/lib/board.js
                 ├── modal.js             # the dialogs' one door: every public name of the pieces below
                 ├── modal/               # its dialogs, one module each, none importing modal.js

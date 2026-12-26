@@ -14,6 +14,7 @@ import { captureGuardGuard } from './capture-guard.js';
 import { changeTrackerGuard } from './change-tracker.js';
 import { bashFacts, guardEnv } from './facts.js';
 import { rootOptedIn } from './gate.js';
+import { issueToolGuard } from './issue-tools.js';
 import { userDirOf } from './log.js';
 import { journalSizes, journalTail, journalsGrown } from './markers.js';
 import { rootOf } from './optin.js';
@@ -43,6 +44,11 @@ export const FILE_GUARDS = [
 /** The guards on `tool.call` for Read and Grep. */
 export const READ_GUARDS = [
   { hook: 'safety:capture-guard', run: captureGuardGuard },
+];
+
+/** The guard on `tool.call` for the GitHub tools an agent has beside `gh` (ISSUE_TOOL in issue-tools.js). */
+export const ISSUE_TOOL_GUARDS = [
+  { hook: 'safety:spec-guard', run: issueToolGuard },
 ];
 
 /** The hooks on `classic.PostToolUse` and `classic.PostToolUseFailure` for Bash; they never block. */

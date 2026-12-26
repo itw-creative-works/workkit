@@ -34,8 +34,8 @@ user-invocable: true
 
 - Search first, open AND closed: `gh issue list --state all --search "<key words>" --limit 1000`. Then:
 
-- **An issue exists**: update it with whichever apply: a dated comment quoting the owner's words under their `@<login>` (spec § The pass), a spec line, a label.
-- **No issue exists**: file one through the `workkit:triage` routing table, the SSOT for destination, the filing litmus test, and the issue anatomy (spec § Issue anatomy). An entry for another repo or for the home repo routes the same way triage routes it.
+- **An issue exists**: update it with whichever apply: a dated comment quoting the owner's words under their `@<login>` (spec § The pass), a line in its `## Decisions` or its Spec, a label.
+- **No issue exists**: file one through the `workkit:triage` routing table, the SSOT for destination, the filing litmus test, and the issue format (spec § Issue anatomy), which a filing is refused without. An entry for another repo or for the home repo routes the same way triage routes it.
   - An entry for the home repo is asked for in chat first ("File it on `<site.repo>`?"); it is filed only after his yes, never under the checkpoint word.
 - **An unanswered owner question**: `status:blocked`, with the question in the owner's own words under their `@<login>`. A question the agent answered in chat is not blocked; the answer goes on the issue.
 
@@ -47,8 +47,8 @@ user-invocable: true
 | The owner said | The flip |
 |---|---|
 | "X is done", "X looks good", "X works" about a `status:qa` item | `status:qa` → `status:complete`. This IS the owner's grant (spec § the qa stage) |
-| A decision that settles a `status:blocked` question | `status:blocked` → `status:inbox`, the answer going back to the spec pass, which flips it to `status:specced` once the finished Spec is on it; straight to `status:specced` only when that Spec is already on it |
-| Dictates a Spec for an inbox item, once it is written with its `### Contract` | `status:inbox` → `status:specced` |
+| A decision that settles a `status:blocked` question | `status:blocked` → `status:inbox`, the answer going back to the spec pass, which flips it to `status:specced` once the finished Spec is on it; straight to `status:specced` only when that Spec is already on it and its `- Open:` line now says the choice made |
+| Dictates a Spec for an inbox item, once the issue is in the format whole (spec § Issue anatomy) | `status:inbox` → `status:specced` |
 | Rejects a Spec before its go | `status:specced` → `status:inbox` |
 | "Park that", "not now" | → `status:backlog` |
 | Asks a question no one answered | → `status:blocked` |

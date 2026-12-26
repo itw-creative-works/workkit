@@ -95,13 +95,23 @@ wk_githook_push() {
   exit $?
 }
 
-# wk_githook_run <hook> [args]: for pre-commit, commit-msg and pre-push, where the session
-# rule may hold (wk_session_judges), the judge under the first node on PATH (a judged
-# pre-push through wk_githook_push), then for every hook the chain, its stdin untouched.
-# A non-zero judge ends the git call.
+# wk_githook_mark: git's run joins WORKKIT_RUN, the runs whatever this hook starts stands in
+# (workflow/lib/run-id.js): git's process, the parent of its every hook. Git Bash cannot see
+# that one, so there each hook marks a run of its own, which names no process.
+wk_githook_mark() {
+  local run="$PPID"
+  case "$OSTYPE" in msys*|cygwin*) run="hook-$$-$RANDOM" ;; esac
+  export WORKKIT_RUN="${WORKKIT_RUN:+$WORKKIT_RUN }$run"
+}
+
+# wk_githook_run <hook> [args]: git's run marked (wk_githook_mark); for pre-commit, commit-msg
+# and pre-push, where the session rule may hold (wk_session_judges), the judge under the first
+# node on PATH (a judged pre-push through wk_githook_push), then for every hook the chain, its
+# stdin untouched. A non-zero judge ends the git call.
 wk_githook_run() {
   local hook="$1" judged=1
   shift
+  wk_githook_mark
   # shellcheck disable=SC2119
   case "$hook" in
     pre-commit|commit-msg|pre-push) wk_session_judges && judged=0 ;;

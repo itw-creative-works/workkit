@@ -1,14 +1,15 @@
 /**
- * hooks/mods/optin.js: the kit's own repo, the roster's one reader and its enabled roots, the
- * names the owner gives repos by, a folder's origin slug and the repo gh acts on from it, a file's path from
+ * hooks/mods/optin.js: the kit's own repo, the roster's one reader and its enabled roots, whether a repo takes part in
+ * the kit, the names the owner gives repos by, a folder's origin slug and the repo gh acts on from it, a file's path from
  * its repo root (and whether it sits in the repo's own `.workkit/`), the root of the repo holding a folder, and the
  * folder a gh journal line's call acted on.
  */
 
+import { settingsOptedIn } from './gate.js';
 import { homeOf, rosterFile, userDirOf } from './log.js';
 import { absolutePath, windowsKit } from './markers.js';
 import { failed } from './runs.js';
-import { homeSlugOf, isPlain, parseJson } from './settings.js';
+import { homeSlugOf, isPlain, parseJson, repoSettingsFile } from './settings.js';
 import { ghDefaultRepo, ghHostsOf, slugFromRemote } from './slug.js';
 
 /** The kit's own repo, owner/name as the caller template spells it; GitHub and ghRepoIsHere read it case-blind. */
@@ -143,6 +144,20 @@ function* originWalk(dir) {
   return yield* slugIn(dir, yield `${common ? gitPathFrom(gitDir, common) : gitDir}/config`);
 }
 
+// A walk's answer: each file it yields read, and git asked the origin of each folder it yields as `{ git: dir }`.
+async function walked(walk, read, slugOf) {
+  let step = walk.next();
+  while (!step.done) step = walk.next(typeof step.value === 'string' ? await read(step.value) : await slugOf(step.value.git));
+  return step.value;
+}
+
+// walked through a read and a git read that answer at once, for a caller that cannot wait.
+function walkedSync(walk, read, slugOf) {
+  let step = walk.next();
+  while (!step.done) step = walk.next(typeof step.value === 'string' ? read(step.value) : slugOf(step.value.git));
+  return step.value;
+}
+
 /**
  * The origin slug of the repo whose top is `dir`, from its git config file
  * (originWalk), git asked through `slugOf` only for a config that reads in
@@ -153,10 +168,7 @@ function* originWalk(dir) {
  * @returns {Promise<string>}
  */
 export async function configSlug(dir, read, slugOf) {
-  const walk = originWalk(dir);
-  let step = walk.next();
-  while (!step.done) step = walk.next(typeof step.value === 'string' ? await read(step.value) : await slugOf(step.value.git));
-  return step.value;
+  return walked(originWalk(dir), read, slugOf);
 }
 
 /**
@@ -167,18 +179,70 @@ export async function configSlug(dir, read, slugOf) {
  * @returns {string}
  */
 export function configSlugSync(dir, read, slugOf) {
-  const walk = originWalk(dir);
-  let step = walk.next();
-  while (!step.done) step = walk.next(typeof step.value === 'string' ? read(step.value) : slugOf(step.value.git));
-  return step.value;
+  return walkedSync(originWalk(dir), read, slugOf);
+}
+
+// The roster's folders that take part: each enabled entry (enabledRoots) whose own settings file opts it in, in the
+// roster's order; none with no roster file, null for a roster that does not parse.
+function* rosterWalk(machine) {
+  const text = yield rosterFile(machine);
+  const roster = parseJson(text);
+  if (text !== null && roster === null) return null;
+  const roots = [];
+  for (const dir of enabledRoots(roster)) if (settingsOptedIn(yield repoSettingsFile(dir))) roots.push(dir);
+  return roots;
+}
+
+// Whether a repo takes part in the kit (takesPart), what costs least asked first.
+function* partWalk(slug, root, machine) {
+  // The origin, never the remote gh takes (ghRepoSlug): from a fork clone, upstream is someone else's repo.
+  if (root && ghRepoIsHere(slug, yield { git: root })) return true;
+  if (ghRepoIsHere(slug, homeSlugIn(yield `${machine}/settings.json`))) return true;
+  const roots = yield* rosterWalk(machine);
+  if (roots === null) return null;
+  for (const dir of roots) if (ghRepoIsHere(slug, yield* originWalk(dir))) return true;
+  return false;
+}
+
+/**
+ * Whether a repo takes part in the kit, any letter case: the one at `root`, the home repo, or a roster repo enabled there
+ * and opted in by its own settings file. The rule's one home: the reach answers by it (takesPartSync), the gh shim's gate
+ * through that, and the guard on the GitHub tools an agent has beside `gh` (issue-tools.js).
+ * @param {string} slug the repo, owner/name
+ * @param {string|null} root the caller's repo root, null for none
+ * @param {{machine: string, read: function, slugOf: function}} from the machine folder, and configSlug's two reads
+ * @returns {Promise<boolean|null>} null when the roster does not parse and the repo is neither the root's nor the home one
+ */
+export async function takesPart(slug, root, { machine, read, slugOf }) {
+  return walked(partWalk(slug, root, machine), read, slugOf);
+}
+
+/**
+ * takesPart through a read and a git read that answer at once, for a caller that cannot wait.
+ * @param {string} slug the repo, owner/name
+ * @param {string|null} root the caller's repo root, null for none
+ * @param {{machine: string, read: function, slugOf: function}} from the machine folder, and configSlugSync's two reads
+ * @returns {boolean|null} takesPart's
+ */
+export function takesPartSync(slug, root, { machine, read, slugOf }) {
+  return walkedSync(partWalk(slug, root, machine), read, slugOf);
+}
+
+/**
+ * The paths of the roster's repos that take part (rosterWalk), through a read that answers at once.
+ * @param {string} machine the machine folder
+ * @param {function} read a file's text or null
+ * @returns {string[]|null} null for a roster that does not parse
+ */
+export function rosterRootsSync(machine, read) {
+  return walkedSync(rosterWalk(machine), read);
 }
 
 /**
  * The names the owner may give a repo by (docs/hooks.md § Owner words): each
  * enabled roster root's folder name, lowered, a leading dot dropped, with its
- * folder. The home repo is none of them, since only his yes to an ask opens it.
- * Every entry is kept: a name two entries share grants neither as a bare name
- * (wordsIn), and each still in slug form.
+ * folder. Every entry is kept: a name two entries share opens neither, and the
+ * agent is told of both; each still opens in slug form.
  * @param {object} env the variables the module read
  * @param {function} read async, a file's text or null
  * @returns {Promise<Array<{name: string, dir: string}>>}
@@ -188,15 +252,40 @@ export async function repoNames(env, read) {
   return enabledRoots(await rosterOf(env, read)).map((dir) => ({ name: nameOf(dir), dir }));
 }
 
+/** What parts a repo name's words, said or written. */
+export const NAME_GAP = /[\s._-]+/;
+
 /**
- * The home repo the machine's settings name (`site.repo`, homeSlugOf), null for none.
+ * The repos a name said in plain words fits: those of that whole folder name, letter case and the marks between its words
+ * aside ("the field notes repo" is `field-notes`); else those whose folder name it cuts short at the end, at a word
+ * ("acme" is `acme-web`).
+ * @param {string} given the name as it was written, with no owner
+ * @param {Array<{name: string, dir: string}>} names repoNames' entries
+ * @param {{isWhole?: boolean}} [options] `isWhole`: whole names alone
+ * @returns {Array<{name: string, dir: string}>} each entry it fits, none or more than one naming no repo
+ */
+export function reposNamed(given, names, { isWhole = false } = {}) {
+  const joined = (words) => words.join('').toLowerCase();
+  const said = [given, given.trim().replace(/^the\s+/i, '').replace(/\s+repo(?:sitory)?$/i, '')].map((text) => joined(text.split(NAME_GAP)));
+  const whole = names.filter(({ name }) => said.includes(joined(name.split(NAME_GAP))));
+  if (isWhole || whole.length > 0) return whole;
+  return names.filter(({ name }) => name.split(NAME_GAP).some((_, i, words) => i > 0 && said[1] === joined(words.slice(0, i))));
+}
+
+// The home repo a machine's settings text names (`site.repo`, homeSlugOf), null for none.
+function homeSlugIn(text) {
+  const machine = parseJson(text);
+  return isPlain(machine) ? homeSlugOf(machine) : null;
+}
+
+/**
+ * The home repo the machine's settings name (homeSlugIn), null for none.
  * @param {object} env the variables the module read
  * @param {function} read async, a file's text or null
  * @returns {Promise<string|null>}
  */
 export async function homeRepoOf(env, read) {
-  const machine = parseJson(await read(`${userDirOf(env)}/settings.json`));
-  return isPlain(machine) ? homeSlugOf(machine) : null;
+  return homeSlugIn(await read(`${userDirOf(env)}/settings.json`));
 }
 
 /**

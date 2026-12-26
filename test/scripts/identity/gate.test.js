@@ -2,34 +2,41 @@
 // into one step per judged issue ({ sub, number, add, remove }), the call's kind (`write` or `read`) and the repo it
 // acts on (`repo` when argv names none), whether a close builds nothing (`nothingBuilt`), a transfer's destination
 // (`dest`) and a graphql call's node ids (`ids`). A unit case; the wiring is gh-shim.test.js's, the reading of a
-// GraphQL document itself test/hooks/graphql.test.js's. And for sessionGates(call, facts, stamp): a create's findings and
-// repos spends, a grant another call used first, a refused call using none; judge's `spent`, which giveBackSpent holds
-// again once the call failed, only while the owner message it was spent from still stamps the passes (read under each
-// pass's lock); the owner's go and pass on an issue, held as marks, which a flip of it uses up; and no-folder creates.
+// GraphQL document itself test/hooks/graphql.test.js's. And for judge, in this process and as the gate's own: the grants a
+// call takes for its run, every one or none, two calls at once among them (the refusals' words: takeFor in
+// test/hooks/owner-pass.test.js); the owner's go and pass on an issue, held as marks, which a flip of it uses up;
+// no-folder creates; the steps an --input JSON makes; and the issue format asked of a call from any folder.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, seeded,
+  describe, test, mkTmp, seeded, start,
 } = require('../../lib/harness');
-const { chainFacts, mods } = require('../../lib/mods-inputs');
+const { chainFacts, mods, said } = require('../../lib/mods-inputs');
 const {
   passesOf, ask, recorded, answered,
 } = require('../../lib/asks-world');
-const { USED_FIRST } = require('../../lib/ship-pass');
-const { makeGhStub } = require('../../lib/gh-stub');
+const { grantLines } = require('../../lib/ship-pass');
+const { mkGhWorld } = require('../../lib/gh-world');
 const { mkOriginRepo, OPT_IN_SHAPES } = require('../../lib/git-repo');
-const { nodeHomeEnv, spawnSync } = require('../../lib/platform');
+const { gitPath, nodeHomeEnv, spawnSync } = require('../../lib/platform');
 const { ioIn } = require('../../../workflow/lib/io');
+const { writePasses } = require('../../../workflow/identity/pass-write.js');
 const { refusalMiss } = require('../../lib/mod-fixtures.mjs');
 const { holdWork } = require('../../lib/held-work');
+const { underEnv } = require('../../lib/under-env');
+const {
+  TITLE, AS_FILED, WITHOUT_DONE, SMALL_ITEM, OLD_SHAPE,
+} = require('../../tower/spec-bodies');
 
 const GATE = path.join(__dirname, '..', '..', '..', 'workflow', 'identity', 'gate.js');
-const { takeLock, dropLock } = require(path.join(__dirname, '..', '..', '..', 'workflow', 'lib', 'lock.js'));
 
 // The repo the shim resolved from the cwd, which an argv naming its own repo overrides.
 const CWD_REPO = 'cwd/repo';
+
+// The title of a review notes issue, whose create files findings.
+const NOTES_TITLE = 'review notes from the 0.3.0 ship: findings not fixed';
 
 /** The classifier's answer, its kind, repo and steps alone, each number as text. */
 const read = (argv) => {
@@ -196,64 +203,15 @@ describe('identity/gate: a graphql call and a pull request endpoint', () => {
   });
 });
 
-describe('identity/gate: a file grant another call used first', () => {
-  /**
-   * The session gates' verdicts for one create: the pass reads as holding `file`, and its locked edit writes nothing.
-   * The call's folder is a repo whose origin is CWD_REPO, so the create is on the session's own repo.
-   */
-  const usedUp = (title) => {
-    const { facts, root } = chainFacts('findings', 'file');
-    mkOriginRepo(root, `https://github.com/${CWD_REPO}.git`);
-    const call = require(GATE).classify(['issue', 'create', '--title', title, '--body', 'notes'], CWD_REPO);
-    return require(GATE).sessionGates(call, { ...facts, editMarker: async () => false }, null);
-  };
-
-  test('a review notes create is blocked, its line saying another call used the grant', async () => {
-    const verdicts = await usedUp('review notes from the 0.3.0 ship');
-    const deny = verdicts.find((verdict) => verdict?.deny)?.deny ?? '';
-    assert.match(deny, USED_FIRST, `the grant was used first, got: ${JSON.stringify(verdicts)}`);
-  });
-
-  test('a create with any other title passes', async () => {
-    const verdicts = await usedUp('feat: a thing to build');
-    assert.strictEqual(verdicts.some((verdict) => verdict?.deny), false, `no block, got: ${JSON.stringify(verdicts)}`);
-  });
-});
-
-describe('identity/gate: a repos grant opens one creation', () => {
-  /**
-   * The session gates' verdicts for a create on `slug`, the repos pass holding `held`, from a folder whose
-   * origin is CWD_REPO, and the pass's text after them (null: no file); `editMarker` the facts' own unless given.
-   */
-  const gated = async (slug, held, editMarker = null) => {
-    const { facts, root, file } = chainFacts('repos', held);
-    mkOriginRepo(root, `https://github.com/${CWD_REPO}.git`);
-    const call = require(GATE).classify(['issue', 'create', '--repo', slug, '--title', 'A thing to build', '--body', 'x'], slug);
-    const verdicts = await require(GATE).sessionGates(call, editMarker ? { ...facts, editMarker } : facts, null);
-    return { verdicts, after: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null };
-  };
-  const denied = (verdicts) => verdicts.find((verdict) => verdict?.deny)?.deny ?? null;
-
-  test('a create the pass\'s slug lets through uses that one line up, any letter case, the others kept', async () => {
-    const { verdicts, after } = await gated('o/n', 'O/N\nme/web\no/n');
-    assert.strictEqual(denied(verdicts), null, `the create passes, got: ${JSON.stringify(verdicts)}`);
-    assert.strictEqual(after, 'me/web\no/n', 'one o/n line used, the rest kept');
-    const last = await gated('o/n', 'o/n');
-    assert.strictEqual(last.after, null, 'the last line used: the pass is gone');
-  });
-
-  test('a create on the session\'s own repo uses no line of the pass', async () => {
-    const { verdicts, after } = await gated(CWD_REPO, 'o/n');
-    assert.strictEqual(denied(verdicts), null, `the create passes, got: ${JSON.stringify(verdicts)}`);
-    assert.strictEqual(after, 'o/n', 'the grant still held');
-  });
-
-  test('a create whose grant another call used between the read and the locked edit is blocked', async () => {
-    const { verdicts } = await gated('o/n', 'o/n', async () => false);
-    assert.match(denied(verdicts) ?? '', USED_FIRST, `the grant was used first, got: ${JSON.stringify(verdicts)}`);
-    assert.ok((denied(verdicts) ?? '').startsWith('reach-guard: BLOCKED this gh issue create on o/n:'), `the reach-guard's line, got: ${JSON.stringify(verdicts)}`);
-  });
-});
+/**
+ * The gate as its own process, the form the hook files start: its exit, and what it said on stderr. Each is a run of its
+ * own, as each `gh` the shim starts is.
+ */
+const gateRun = async (args, env) => {
+  const gate = start(process.execPath, [GATE, ...args], { env });
+  const { status } = await gate.done;
+  return { status, stderr: gate.stderr() };
+};
 
 /**
  * A folder whose origin is CWD_REPO, the session's findings pass holding `held.findings` and its repos pass
@@ -270,84 +228,59 @@ const bothPasses = (held) => {
   };
 };
 
-/** A pass's text, null where it has no file. */
+/** A pass's text, null where it has no file, and the grants and asks it holds, its records left out. */
 const textAt = (at) => (fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : null);
+const grantsAt = (at) => grantLines(textAt(at));
 
 // A create on o/n through the gate, by the argv the shim hands it.
-const CREATE_ON = (title) => ['issue', 'create', '--repo', 'o/n', '--title', title, '--body', 'x'];
+const CREATE_ON = (title) => ['issue', 'create', '--repo', 'o/n', '--title', title, '--body', AS_FILED];
 
-describe('identity/gate: a create holding both a file grant and a repos grant', () => {
-  /**
-   * The session gates' verdicts for a create on o/n titled `title`, the passes holding `held` (bothPasses); the `lost`
-   * pass's locked edit writes nothing, as when another call used its grant first (null: none). Then each pass's text after them.
-   */
-  const raced = async (title, lost, held = { findings: 'file', repos: 'o/n' }) => {
-    const { facts, findings, repos } = bothPasses(held);
-    const editMarker = async (marker, ...rest) => (path.basename(path.dirname(marker)) === `claude-${lost}-pass` ? false : facts.editMarker(marker, ...rest));
-    const call = require(GATE).classify(CREATE_ON(title), 'o/n');
-    const verdicts = await require(GATE).sessionGates(call, { ...facts, editMarker }, null);
-    return { deny: verdicts.find((verdict) => verdict?.deny)?.deny ?? null, findings: textAt(findings), repos: textAt(repos) };
-  };
+describe('identity/gate: a create that needs a file grant and a repos grant takes both or none', () => {
+  const envOf = (w) => ({ ...w.facts.env, WORKKIT_GATE_JUDGES: '1', WORKKIT_GATE_REPO: 'o/n' });
 
-  test('a create whose repos grant another call used first is blocked, and its file grant is still held', async () => {
-    const { deny, findings, repos } = await raced('A thing to build', 'repos');
-    assert.match(deny ?? '', USED_FIRST, `the repos grant was used first, got: ${deny}`);
-    assert.strictEqual(findings, 'file', 'the file grant given back');
-    assert.strictEqual(repos, 'o/n', 'the repos pass as it was');
-  });
-
-  test('a review notes create whose file grant another call used first is blocked, and its repos grant is still held', async () => {
-    const { deny, findings, repos } = await raced('review notes from the 0.3.0 ship', 'findings');
-    assert.ok((deny ?? '').startsWith('findings-guard: BLOCKED'), `the findings-guard's line, got: ${deny}`);
-    assert.strictEqual(repos, 'o/n', 'the repos grant still held');
-    assert.strictEqual(findings, 'file', 'the findings pass as it was');
+  test('case 67: two creations at once on one grant: one goes and the other is refused, its own file grant still held', async () => {
+    const w = bothPasses({ findings: 'file\nfile', repos: 'o/n' });
+    const ran = await Promise.all([1, 2].map(() => gateRun([w.root, ...CREATE_ON(NOTES_TITLE)], envOf(w))));
+    assert.deepStrictEqual(ran.map(({ status }) => status).sort(), [0, 1], `one went, got: ${JSON.stringify(ran)}`);
+    const { stderr } = ran.find(({ status }) => status === 1);
+    assert.ok(stderr.includes('reach-guard: BLOCKED this gh issue create on o/n:'), `the other's refusal, got: ${stderr}`);
+    assert.deepStrictEqual([grantsAt(w.findings), grantsAt(w.repos)], [['file'], []], 'one of each used');
   });
 
   test('a create that passes every gate uses up exactly one of each: file twice and o/n twice each keep one line', async () => {
-    const { deny, findings, repos } = await raced('A thing to build', null, { findings: 'file\nfile', repos: 'o/n\no/n' });
-    assert.strictEqual(deny, null, 'the create passes');
-    assert.strictEqual(findings, 'file', 'one file line used');
-    assert.strictEqual(repos, 'o/n', 'one o/n line used');
-  });
-});
-
-describe('identity/gate: a passed call says what it used up, and a failed one gets it back', () => {
-  /** judge on `argv` under the session's gates, the passes holding `held` (bothPasses), the shim's repo `repo`. */
-  const judged = async (argv, repo, held = { findings: 'file', repos: 'o/n' }) => {
-    const passes = bothPasses(held);
-    const env = { ...passes.facts.env, WORKKIT_GATE_JUDGES: '1', WORKKIT_GATE_REPO: repo };
-    return { ...passes, env, verdict: await require(GATE).judge([passes.root, ...argv], env) };
-  };
-
-  test('a create that passed on a file grant and a repos grant says it used both; one that used none says null', async () => {
-    const { verdict, findings, repos } = await judged(CREATE_ON('A thing to build'), 'o/n');
-    assert.strictEqual(verdict.code, 0, 'the create passes');
-    assert.deepStrictEqual([verdict.spent.lines.findings, verdict.spent.lines.repos, verdict.spent.stamp], [['file'], ['o/n'], null], 'both grants named, no owner message stamped');
-    assert.deepStrictEqual([textAt(findings), textAt(repos)], [null, null], 'both used up');
-    const own = await judged(['issue', 'create', '--title', 'A thing to build', '--body', 'x'], CWD_REPO, { findings: null, repos: 'o/n' });
-    assert.strictEqual(own.verdict.code, 0, 'the create on the session\'s own repo passes');
-    assert.strictEqual(own.verdict.spent, null, 'it used nothing');
+    const w = bothPasses({ findings: 'file\nfile', repos: 'o/n\no/n' });
+    assert.strictEqual((await require(GATE).judge([w.root, ...CREATE_ON(TITLE)], envOf(w))).code, 0, 'the create passes');
+    assert.deepStrictEqual([grantsAt(w.findings), grantsAt(w.repos)], [['file'], ['o/n']]);
   });
 
-  test('giveBackSpent holds each grant again; a pass it cannot write answers the line saying that grant is lost', async () => {
-    const { giveBackSpent } = require(GATE);
-    const {
-      verdict, env, root, findings, repos,
-    } = await judged(CREATE_ON('A thing to build'), 'o/n');
-    assert.deepStrictEqual(await giveBackSpent(verdict.spent, root, env), [], 'nothing lost');
-    assert.deepStrictEqual([textAt(findings), textAt(repos)], ['file', 'o/n'], 'both held again');
-    const again = await judged(CREATE_ON('A thing to build'), 'o/n');
-    fs.mkdirSync(again.repos);
-    const lost = await giveBackSpent(again.verdict.spent, again.root, again.env);
-    assert.strictEqual(textAt(again.findings), 'file', 'the file grant held again');
-    assert.strictEqual(lost.length, 1, `one grant lost, got: ${JSON.stringify(lost)}`);
-    for (const part of [/\blost\b/, /\bo\/n\b/, /the repos pass at .* could not be written/]) assert.match(lost[0], part, 'the lost repos grant named');
+  test('case 66: a create that fails after an owner message came while it ran: a message about something else leaves both grants held again, "dont file it" neither', async () => {
+    for (const [message, held] of [[said(), [['file'], ['o/n']]], [said({}, ['file']), [[], []]]]) {
+      const w = bothPasses({ findings: 'file', repos: 'o/n' });
+      const { undo } = await require(GATE).judge([w.root, ...CREATE_ON(TITLE)], envOf(w));
+      await writePasses({ session: 's-1', home: path.join(w.root, '.workkit'), said: { ...message, guessed: [] } });
+      assert.deepStrictEqual(await undo(), [], 'no grant lost');
+      assert.deepStrictEqual([grantsAt(w.findings), grantsAt(w.repos)], held);
+    }
+  });
+
+  test('a question of the agent\'s that still waits is no grant: a review notes create is refused, taking nothing, and the ask stays', async () => {
+    const asked = 'ask new 6.1 file - 1 File the guard bug?';
+    const w = bothPasses({ findings: asked, repos: 'o/n' });
+    assert.strictEqual((await require(GATE).judge([w.root, ...CREATE_ON(NOTES_TITLE)], envOf(w))).code, 1, 'the create is refused');
+    assert.deepStrictEqual([textAt(w.findings), textAt(w.repos)], [asked, 'o/n'], 'each pass as it was');
   });
 });
 
 describe('identity/gate: a yes worth three creations, and the marks an issue\'s flip uses up', () => {
+  // How many calls judgeIn made: each is a run of its own, as each `gh` the shim starts is.
+  let calls = 0;
   /** judge on `argv` under the session's gates from a folder whose origin is CWD_REPO, the shim's repo `repo`. */
-  const judgeIn = ({ root, facts }, argv, repo) => require(GATE).judge([root, ...argv], { ...facts.env, WORKKIT_GATE_JUDGES: '1', WORKKIT_GATE_REPO: repo });
+  const judgeIn = ({ root, facts }, argv, repo) => {
+    calls += 1;
+    return require(GATE).judge([root, ...argv], {
+      ...facts.env, WORKKIT_GATE_JUDGES: '1', WORKKIT_GATE_REPO: repo, WORKKIT_RUN: `${calls}-a`,
+    });
+  };
   /** The session's <kind> pass holding `text`, from a folder whose origin is CWD_REPO. */
   const passAt = (kind, text) => {
     const at = chainFacts(kind, text);
@@ -355,49 +288,36 @@ describe('identity/gate: a yes worth three creations, and the marks an issue\'s 
     return at;
   };
   const flip = (label) => ['issue', 'edit', '7', '--add-label', `status:${label}`];
+  const PROOF = 'Proof: unit: npm test -- test/a.test.js';
+  /** passAt's answer with a real gh, `gh`, that holds #7, in the issue format, its one comment `comment` and its labels `labels`, so no call asks this machine's. */
+  const ghAnswering = (at, comment = 'looks good to me', labels = []) => {
+    const gh = mkGhWorld({ [CWD_REPO]: [{ number: 7, title: TITLE, body: SMALL_ITEM, comments: [{ author: 'octocat', body: comment }], labels }] });
+    return { ...at, gh, facts: { ...at.facts, env: { ...at.facts.env, WORKKIT_REAL_GH: path.join(gh.binDir, 'gh') } } };
+  };
 
-  test('case 52: a yes to three issues on one repo opens three creations and refuses a fourth; one that failed gives its own back', async () => {
+  test('case 52: a yes to three issues on one repo opens three creations and refuses a fourth', async () => {
     const asked = recorded(passesOf(), [ask('6.1', 'create', { target: 'o/n', count: 3, words: 'Open 3 pull requests on o/n?' })]);
     const { passes } = await answered(asked, 'yes');
     const at = passAt('repos', passes.repos);
-    const create = async () => judgeIn(at, CREATE_ON('A thing to build'), 'o/n');
     const codes = [];
-    for (let i = 0; i < 3; i += 1) codes.push((await create()).code);
-    assert.deepStrictEqual([...codes, (await create()).code], [0, 0, 0, 1], 'three pass and the fourth is refused');
-    fs.mkdirSync(path.dirname(at.file), { recursive: true });
-    fs.writeFileSync(at.file, 'o/n');
-    const failed = await create();
-    assert.deepStrictEqual(await require(GATE).giveBackSpent(failed.spent, at.root, at.facts.env), [], 'nothing lost');
-    assert.strictEqual(textAt(at.file), 'o/n', 'the failed one\'s grant is held again');
+    for (let i = 0; i < 4; i += 1) codes.push((await judgeIn(at, CREATE_ON(TITLE), 'o/n')).code);
+    assert.deepStrictEqual(codes, [0, 0, 0, 1], 'three pass and the fourth is refused');
   });
 
-  test('case 54: a flip to status:building uses up the go on that issue and clears its ask, another issue\'s kept; a failed one gives it back', async () => {
+  test('cases 54 and 68: a flip to status:building uses up the go on that issue, in any letter case, and clears its ask, another issue\'s kept', async () => {
     const other = 'go cwd/repo#8';
     const asked = 'ask new 3.1 go cwd/repo#7 1 Build repo#7 now?';
-    const at = passAt('marks', ['go cwd/repo#7', asked, other].join('\n'));
-    const verdict = await judgeIn(at, flip('building'), CWD_REPO);
-    assert.strictEqual(verdict.code, 0, 'the flip passes');
-    assert.strictEqual(textAt(at.file), other, 'the go used, its ask gone');
-    assert.deepStrictEqual(await require(GATE).giveBackSpent(verdict.spent, at.root, at.facts.env), [], 'nothing lost');
-    assert.deepStrictEqual(textAt(at.file).split('\n').sort(), ['go cwd/repo#7', other], 'the go held again');
+    const at = ghAnswering(passAt('marks', ['go Cwd/Repo#7', asked, other].join('\n')));
+    assert.strictEqual((await judgeIn(at, flip('building'), CWD_REPO)).code, 0, 'the flip passes');
+    assert.deepStrictEqual(grantsAt(at.file), [other], 'the go used, its ask gone');
   });
 
-  /** The env a call runs under with a real gh answering each issue's comments: #7 proved or not. */
-  const ghAnswering = (at, comment) => {
-    const stub = makeGhStub({ field: 'comments', issues: { 7: [{ body: comment }] } });
-    return { ...at, facts: { ...at.facts, env: { ...at.facts.env, WORKKIT_REAL_GH: path.join(stub.binDir, 'gh') } } };
-  };
-  const PROOF = 'Proof: unit: npm test -- test/a.test.js';
-
-  test('case 55: a flip to status:complete, or the close, uses up the pass on its issue, and a failed one gives it back', async () => {
+  test('cases 55 and 68: a flip to status:complete, or the close, uses up the pass on its issue', async () => {
     const [mark, other] = ['pass cwd/repo#7', 'pass cwd/repo#8'];
     for (const argv of [flip('complete'), ['issue', 'close', '7']]) {
       const at = ghAnswering(passAt('marks', [mark, other].join('\n')), PROOF);
-      const verdict = await judgeIn(at, argv, CWD_REPO);
-      assert.strictEqual(verdict.code, 0, `gh ${argv.join(' ')} passes`);
-      assert.strictEqual(textAt(at.file), other, `the pass used by gh ${argv.join(' ')}`);
-      assert.deepStrictEqual(await require(GATE).giveBackSpent(verdict.spent, at.root, at.facts.env), [], 'nothing lost');
-      assert.deepStrictEqual(textAt(at.file).split('\n').sort(), [mark, other], 'the pass held again');
+      assert.strictEqual((await judgeIn(at, argv, CWD_REPO)).code, 0, `gh ${argv.join(' ')} passes`);
+      assert.deepStrictEqual(grantsAt(at.file), [other], `the pass used by gh ${argv.join(' ')}`);
     }
   });
 
@@ -409,112 +329,81 @@ describe('identity/gate: a yes worth three creations, and the marks an issue\'s 
       ['api', '-X', 'PATCH', 'repos/cwd/repo/issues/7', '-f', 'state=closed', '-f', 'state_reason=not_planned'],
     ]) {
       const at = ghAnswering(passAt('marks', 'pass cwd/repo#7'), PROOF);
-      const { code, spent } = await judgeIn(at, argv, CWD_REPO);
-      assert.deepStrictEqual([code, spent, textAt(at.file)], [0, null, 'pass cwd/repo#7'], `gh ${argv.join(' ')}`);
+      const { code } = await judgeIn(at, argv, CWD_REPO);
+      assert.deepStrictEqual([code, textAt(at.file)], [0, 'pass cwd/repo#7'], `gh ${argv.join(' ')}`);
     }
   });
 
-  test('case 55: with no pass held the flip to status:complete runs as it does, and one the proof-guard refuses uses none', async () => {
-    const none = await judgeIn(ghAnswering(passAt('marks', null), PROOF), flip('complete'), CWD_REPO);
-    assert.deepStrictEqual([none.code, none.spent], [0, null], 'no pass held');
+  test('case 55: a flip to status:complete the proof-guard refuses uses no pass', async () => {
     const at = ghAnswering(passAt('marks', 'pass cwd/repo#7'), 'looks good to me');
     assert.strictEqual((await judgeIn(at, flip('complete'), CWD_REPO)).code, 1, 'the unproved flip');
     assert.strictEqual(textAt(at.file), 'pass cwd/repo#7', 'the pass still held');
   });
 
-  test('cases 54 and 57: with no mark held, a flip to building, gh repo create and a comment on another repo pass, using nothing', async () => {
-    const at = passAt('marks', null);
-    const calls = [[flip('building'), CWD_REPO], [['repo', 'create', 'me/list', '--private'], ''], [['issue', 'comment', '5', '--repo', 'o/n', '--body', 'x'], 'o/n']];
-    for (const [argv, repo] of calls) {
-      const { code, spent } = await judgeIn(at, argv, repo);
-      assert.deepStrictEqual([code, spent], [0, null], `gh ${argv.join(' ')}`);
-    }
-  });
-});
-
-describe('identity/gate: a grant is given back only into the owner message it was spent from', () => {
-  // The line a give-back answers in place of the grants once a newer owner message started new passes.
-  const NEWER = /^gh: the grants this call used are not given back, since a newer owner message started new passes: .*\bfile\b.*\bo\/n\b/;
-
-  /** The session's pass stamp file beside the findings pass `findings` (bothPasses), holding `text`. */
-  const stampAt = (findings, text) => {
-    const at = path.join(path.dirname(path.dirname(findings)), 'claude-pass-stamp', path.basename(findings));
-    fs.mkdirSync(path.dirname(at), { recursive: true });
-    fs.writeFileSync(at, text);
-  };
-
-  /** judge on a create on o/n under the session's gates, the stamp holding '1' and both passes a grant. */
-  const judgedAt = async () => {
-    const passes = bothPasses({ findings: 'file', repos: 'o/n' });
-    stampAt(passes.findings, '1');
-    const env = { ...passes.facts.env, WORKKIT_GATE_JUDGES: '1', WORKKIT_GATE_REPO: 'o/n' };
-    return { ...passes, env, verdict: await require(GATE).judge([passes.root, ...CREATE_ON('A thing to build')], env) };
-  };
-
-  test('a call that fails once a newer owner message started new passes gets nothing back, one line naming the grants and why', async () => {
-    const {
-      verdict, env, root, findings, repos,
-    } = await judgedAt();
-    assert.strictEqual(verdict.code, 0, 'the create passes');
-    stampAt(findings, '2');
-    fs.writeFileSync(repos, '');
-    const lines = await require(GATE).giveBackSpent(verdict.spent, root, env);
-    assert.strictEqual(lines.length, 1, `one line, got: ${JSON.stringify(lines)}`);
-    assert.match(lines[0], NEWER, 'the grants named, and why');
-    assert.deepStrictEqual([textAt(findings), textAt(repos)], [null, ''], 'the new message\'s passes as it left them');
+  test('cases 57 and 68: with no go and no pass held, the flips to building and to complete, gh repo create and a comment on another repo all go through', async () => {
+    const at = ghAnswering(passAt('marks', null), PROOF);
+    const free = [[flip('building'), CWD_REPO], [flip('complete'), CWD_REPO], [['repo', 'create', 'me/list', '--private'], ''], [['issue', 'comment', '5', '--repo', 'o/n', '--body', 'x'], 'o/n']];
+    for (const [argv, repo] of free) assert.strictEqual((await judgeIn(at, argv, repo)).code, 0, `gh ${argv.join(' ')}`);
   });
 
-  test('a newer owner message stamped while a give-back waits on the pass\'s lock: neither grant goes into its passes, one line naming both', async () => {
-    const {
-      verdict, env, root, findings, repos,
-    } = await judgedAt();
-    const lock = `${findings}.lock`;
-    assert.strictEqual(await takeLock(lock), true, 'the test holds the findings pass\'s lock');
-    const given = require(GATE).giveBackSpent(verdict.spent, root, env);
-    stampAt(findings, '2');
-    dropLock(lock);
-    const lines = await given;
-    assert.strictEqual(lines.length, 1, `one line, got: ${JSON.stringify(lines)}`);
-    assert.match(lines[0], NEWER, 'the grants named, and why');
-    assert.deepStrictEqual([textAt(findings), textAt(repos)], [null, null], 'the new message\'s passes hold neither grant');
-  });
+  describe('a gh api write of #7\'s whole label list, whose own labels are no new ones', () => {
+    const [BUG, HIGH] = ['type:bug', 'priority:high'];
+    /** A PATCH of #7 to `status`, its other label and one new one, with `fields` beside them. */
+    const listing = (status, ...fields) => ['api', '-X', 'PATCH', 'repos/cwd/repo/issues/7', ...[`status:${status}`, BUG, HIGH].flatMap((label) => ['-f', `labels[]=${label}`]), ...fields];
+    /** passAt's world whose #7 stands at `status`, its one comment `comment`, the marks pass holding `marks`. */
+    const at = (status, { comment = PROOF, marks = null } = {}) => ghAnswering(passAt('marks', marks), comment, [`status:${status}`, BUG]);
+    /** The labels a call's journal line says it added and took off. */
+    const journaled = ({ line }) => line.split('\t').slice(5, 7);
 
-  test('judge reads the stamp before any spend: one that changes during the findings spend leaves spent holding the stamp read first', async () => {
-    const passes = bothPasses({ findings: 'file\nfile', repos: 'o/n' });
-    // The stamp is a link to the findings pass, so the spend's own write changes the stamp's text.
-    const at = path.join(path.dirname(path.dirname(passes.findings)), 'claude-pass-stamp', path.basename(passes.findings));
-    fs.mkdirSync(path.dirname(at), { recursive: true });
-    fs.symlinkSync(passes.findings, at, 'file');
-    const env = { ...passes.facts.env, WORKKIT_GATE_JUDGES: '1', WORKKIT_GATE_REPO: 'o/n' };
-    const verdict = await require(GATE).judge([passes.root, ...CREATE_ON('A thing to build')], env);
-    assert.strictEqual(verdict.code, 0, 'the create passes');
-    assert.strictEqual(textAt(at), 'file', 'the spend changed the stamp');
-    assert.strictEqual(verdict.spent?.stamp, 'file\nfile', 'the stamp as it was before the spend');
-  });
+    test('one that keeps status:complete asks for no proof; one that adds it does', async () => {
+      const codes = [];
+      for (const status of ['complete', 'qa']) codes.push((await judgeIn(at(status, { comment: 'looks good to me' }), listing('complete'), CWD_REPO)).code);
+      assert.deepStrictEqual(codes, [0, 1]);
+    });
 
-  test('a call that fails while the owner message it was spent from still holds gets both grants back', async () => {
-    const {
-      verdict, env, root, findings, repos,
-    } = await judgedAt();
-    assert.deepStrictEqual(await require(GATE).giveBackSpent(verdict.spent, root, env), [], 'nothing lost');
-    assert.deepStrictEqual([textAt(findings), textAt(repos)], ['file', 'o/n'], 'both held again');
-  });
+    test('one that keeps status:qa beside a new body asks for no test record, on the one read the body makes; one that adds it does', async () => {
+      const codes = [];
+      for (const status of ['qa', 'building']) {
+        const world = at(status);
+        // A touched test file with no green run recorded.
+        fs.mkdirSync(path.join(world.root, 'test'));
+        fs.writeFileSync(path.join(world.root, 'package.json'), '{ "scripts": { "test": "node test" } }\n');
+        fs.writeFileSync(path.join(world.root, 'test', 'a.test.js'), '// a case\n');
+        codes.push((await judgeIn(world, listing('qa', '-f', `body=${SMALL_ITEM}`), CWD_REPO)).code);
+        if (status === 'qa') assert.deepStrictEqual(world.gh.queried(), [`${CWD_REPO}#7`], 'read once');
+      }
+      assert.deepStrictEqual(codes, [0, 1]);
+    });
 
-  test('a create whose repos spend is refused once a newer owner message started gets its file grant not given back, the refusal saying why', async () => {
-    const { facts, findings, repos } = bothPasses({ findings: 'file', repos: 'o/n' });
-    stampAt(findings, '1');
-    // The newer message lands between the findings spend and the repos spend, which then finds its grant gone.
-    const editMarker = async (marker, ...rest) => {
-      if (path.basename(path.dirname(marker)) !== 'claude-repos-pass') return facts.editMarker(marker, ...rest);
-      stampAt(findings, '2');
-      return false;
-    };
-    const call = require(GATE).classify(CREATE_ON('A thing to build'), 'o/n');
-    const verdicts = await require(GATE).sessionGates(call, { ...facts, editMarker }, '1');
-    const deny = verdicts.find((verdict) => verdict?.deny)?.deny ?? '';
-    assert.match(deny, USED_FIRST, `the repos grant was used first, got: ${deny}`);
-    assert.match(deny.split('\n').at(-1), /^gh: the grants this call used are not given back, since a newer owner message started new passes: .*\bfile\b/, `why, got: ${deny}`);
-    assert.deepStrictEqual([textAt(findings), textAt(repos)], [null, 'o/n'], 'the file grant not added to the new message');
+    test('one that keeps status:building uses up no go, and one that keeps status:complete no pass; one that adds either does', async () => {
+      for (const [act, status, before] of [['go', 'building', 'specced'], ['pass', 'complete', 'qa']]) {
+        const mark = `${act} cwd/repo#7`;
+        for (const [from, held] of [[status, [mark]], [before, []]]) {
+          const world = at(from, { marks: mark });
+          assert.strictEqual((await judgeIn(world, listing(status), CWD_REPO)).code, 0, `${from} to ${status} passes`);
+          assert.deepStrictEqual(grantsAt(world.file), held, `the ${act}, ${from} to ${status}`);
+        }
+      }
+    });
+
+    test('its journal line names the labels it adds and takes off, on an issue some gate read; on one nobody read, each it sends as added', async () => {
+      for (const [from, to, moved] of [
+        ['building', 'building', [HIGH, '']],
+        ['specced', 'building', [`status:building,${HIGH}`, 'status:specced']],
+        ['inbox', 'inbox', [`status:inbox,${BUG},${HIGH}`, '']],
+      ]) assert.deepStrictEqual(journaled(await judgeIn(at(from), listing(to), CWD_REPO)), moved, `${from} to ${to}`);
+    });
+
+    test('a new title or body alone, with no label sent, takes none off in its journal line', async () => {
+      const text = ['api', '-X', 'PATCH', 'repos/cwd/repo/issues/7', '-f', `body=${SMALL_ITEM}`];
+      assert.deepStrictEqual(journaled(await judgeIn(at('building'), text, CWD_REPO)), ['', '']);
+    });
+
+    test('an edit that only adds names in its line each label it was given, one the issue carries too: a chat\'s claim of an issue moved elsewhere is a claim', async () => {
+      for (const adding of [['issue', 'edit', '7', '--add-label', 'status:building'], ['api', 'repos/cwd/repo/issues/7/labels', '-f', 'labels[]=status:building']]) {
+        assert.deepStrictEqual(journaled(await judgeIn(at('building'), adding, CWD_REPO)), ['status:building', ''], `gh ${adding.join(' ')}`);
+      }
+    });
   });
 });
 
@@ -543,29 +432,116 @@ describe('identity/gate: a create by a chat holding no work folder', () => {
     if (held) holdWork(spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: repo, encoding: 'utf8' }).stdout.trim(), 's-1', machine);
     return { facts: mods('facts').bashFacts(ioIn(env), env, { cwd: repo }), repo, env: { ...env, WORKKIT_GATE_JUDGES: '1', WORKKIT_GATE_REPO: CWD_REPO } };
   };
-  const CREATE = ['issue', 'create', '--title', 'A thing to build', '--body', 'x'];
-  /** The session gates' first refusal of `argv` by `chat`, null for none. */
-  const denied = async (chat, argv = CREATE) => (await require(GATE).sessionGates(require(GATE).classify(argv, CWD_REPO), chat.facts, null)).find((verdict) => verdict?.deny)?.deny ?? null;
+  const CREATE = ['issue', 'create', '--title', TITLE, '--body', AS_FILED];
 
-  test('gh issue create in the opted-in repo, no folder held: refused with the work-guard\'s line, show, take or new, and the one line; judge answers 1, so gh never runs', async () => {
-    const chat = mkChat(false);
-    assert.strictEqual(refusalMiss(await denied(chat), 'this issue create'), null);
-    const verdict = await require(GATE).judge([chat.repo, ...CREATE], chat.env);
-    assert.deepStrictEqual([verdict.code, verdict.line], [1, ''], 'refused, nothing journaled');
+  test('gh issue create or gh pr create in the opted-in repo, no folder held: refused with the work-guard\'s line for it, show, take or new, and the one line, exit 1, so gh never runs', async () => {
+    for (const [argv, what] of [[CREATE, 'this issue create'], [['pr', ...CREATE.slice(1)], 'this pr create']]) {
+      const chat = mkChat(false);
+      const { status, stderr } = await gateRun([chat.repo, ...argv], chat.env);
+      assert.deepStrictEqual([status, refusalMiss(stderr, what)], [1, null], what);
+    }
   });
 
-  test('gh pr create in the opted-in repo, no folder held: refused with the work-guard\'s line for this pr create', async () => {
-    const deny = await denied(mkChat(false), ['pr', 'create', '--title', 'A thing to build', '--body', 'x']);
-    assert.strictEqual(refusalMiss(deny, 'this pr create'), null);
+  test('gh issue create in the opted-in repo with the work folder harness held, and from a repo that has not opted in with none: each passes', async () => {
+    for (const chat of [mkChat(true), mkChat(false, 'plain')]) assert.strictEqual((await require(GATE).judge([chat.repo, ...CREATE], chat.env)).code, 0, chat.repo);
+  });
+});
+
+describe('identity/gate: an issue out of the format, written from any folder and in an --input JSON', () => {
+  // `mine` opted in with origin CWD_REPO, `plain` (cwd/plain) not, `none` in no repo, and a machine folder beside them.
+  const seed = seeded((dir) => {
+    for (const [name, slug] of [['mine', CWD_REPO], ['plain', 'cwd/plain']]) {
+      fs.mkdirSync(path.join(dir, name));
+      mkOriginRepo(path.join(dir, name), `https://github.com/${slug}.git`);
+    }
+    fs.mkdirSync(path.join(dir, 'mine', '.workkit'));
+    fs.writeFileSync(path.join(dir, 'mine', '.workkit', 'settings.json'), OPT_IN_SHAPES.current);
+    fs.mkdirSync(path.join(dir, 'none'));
+    fs.mkdirSync(path.join(dir, 'home', '.workkit'), { recursive: true });
   });
 
-  test('gh issue create in the opted-in repo, the work folder harness held: no gate refuses it, and judge answers 0', async () => {
-    const chat = mkChat(true);
-    assert.strictEqual(await denied(chat), null, 'no refusal');
-    assert.strictEqual((await require(GATE).judge([chat.repo, ...CREATE], chat.env)).code, 0, 'the create passes');
+  /**
+   * The gate on `argv`, a call on CWD_REPO from the folder `from`, by chat s-1 started in `session`: its code and what it
+   * said. The session's gates rule by the call's folder only in `mine`, as the shim says; GitHub holds one old issue, 7,
+   * with no proof.
+   */
+  const judgedFrom = async (t, from, session, argv) => {
+    const dir = mkTmp('gate-from-');
+    seed(dir);
+    const at = (name) => fs.realpathSync(path.join(dir, name));
+    const machine = path.join(at('home'), '.workkit');
+    fs.writeFileSync(path.join(machine, '.repos.json'), `${JSON.stringify({ repos: { [gitPath(at('mine'))]: 'enabled' } })}\n`);
+    holdWork(gitPath(at('mine')), 's-1', machine);
+    const record = path.join(machine, 'markers', 'claude-crew-record', 's_1');
+    fs.mkdirSync(path.dirname(record), { recursive: true });
+    fs.writeFileSync(record, `${JSON.stringify({
+      session: 's-1', cwd: at(session), transcript: path.join(at('home'), 's-1.jsonl'), model: null, effort: null,
+    })}\n`);
+    const gh = mkGhWorld({ [CWD_REPO]: [{ number: 7, title: TITLE, body: OLD_SHAPE, labels: ['status:inbox'] }] });
+    const env = nodeHomeEnv(at('home'), {
+      PATH: process.env.PATH, WORKKIT_USER_DIR: machine, CLAUDE_CODE_SESSION_ID: 's-1', CLAUDECODE: '1',
+      WORKKIT_GATE_REPO: CWD_REPO, WORKKIT_REAL_GH: path.join(gh.binDir, 'gh'), ...(from === 'mine' ? { WORKKIT_GATE_JUDGES: '1' } : {}),
+    });
+    const told = [];
+    const stderr = t.mock.method(process.stderr, 'write', (text) => { told.push(String(text)); return true; });
+    // The roster is read by the process's own machine folder (workflow/lib/reach.js), as in the shim.
+    const { code } = await underEnv({ WORKKIT_USER_DIR: machine }, () => require(GATE).judge([at(from), ...argv], env));
+    stderr.mock.restore();
+    return { code, told: told.join('') };
+  };
+
+  test('case 57: an --input JSON that adds status:specced to an old issue is refused as that flip, and one that closes an issue with no Proof: line by safety:proof-guard, as the field does', async (t) => {
+    const patch = (json) => {
+      const file = path.join(mkTmp('gate-input-'), 'issue.json');
+      fs.writeFileSync(file, JSON.stringify(json));
+      return ['api', '-X', 'PATCH', `repos/${CWD_REPO}/issues/7`, '--input', file];
+    };
+    for (const [json, refusal] of [
+      [{ labels: ['type:bug', 'status:specced'] }, 'spec-guard: BLOCKED this flip: #7 is not in the issue format: '],
+      [{ state: 'closed' }, 'proof-guard: BLOCKED'],
+    ]) {
+      const { code, told } = await judgedFrom(t, 'mine', 'mine', patch(json));
+      assert.strictEqual(code, 1, `${JSON.stringify(json)}: refused, got: ${told}`);
+      assert.ok(told.includes(refusal), `${JSON.stringify(json)}, got: ${told}`);
+    }
   });
 
-  test('gh issue create from a repo that has not opted in, no folder held: no gate refuses it', async () => {
-    assert.strictEqual(await denied(mkChat(false, 'plain')), null, 'no refusal');
+  test('an edit, a filing, a flip and a close whose gh api path names this repo by gh\'s placeholders, {owner}/{repo} or :owner/:repo, are each refused as by its name', async (t) => {
+    for (const named of ['{owner}/{repo}', ':owner/:repo']) {
+      const issues = `repos/${named}/issues`;
+      for (const [argv, refusal] of [
+        [['api', '-X', 'PATCH', `${issues}/7`, '-f', `body=${WITHOUT_DONE}`], 'spec-guard: BLOCKED this edit: '],
+        [['api', issues, '-f', `title=${TITLE}`, '-f', `body=${WITHOUT_DONE}`], 'spec-guard: BLOCKED this issue create: '],
+        [['api', `${issues}/7/labels`, '-f', 'labels[]=status:specced'], 'spec-guard: BLOCKED this flip: #7 '],
+        [['api', '-X', 'PATCH', `${issues}/7`, '-f', 'state=closed'], 'proof-guard: BLOCKED'],
+      ]) {
+        const { code, told } = await judgedFrom(t, 'mine', 'mine', argv);
+        assert.strictEqual(code, 1, `gh ${argv.join(' ')}: refused, got: ${told}`);
+        assert.ok(told.includes(refusal), `gh ${argv.join(' ')}, got: ${told}`);
+      }
+    }
+  });
+
+  const WRITES = [
+    ['a filing', ['issue', 'create', '--repo', CWD_REPO, '--title', TITLE, '--body', WITHOUT_DONE]],
+    ['a flip', ['issue', 'edit', '7', '--repo', CWD_REPO, '--add-label', 'status:specced']],
+    ['an edit', ['issue', 'edit', '7', '--repo', CWD_REPO, '--body', WITHOUT_DONE]],
+  ];
+
+  test('case 58: from a folder in no repo and from a repo that has not opted in, a chat started in an opted-in repo is refused a filing, a flip and an edit out of the format', async (t) => {
+    for (const from of ['none', 'plain']) {
+      for (const [what, argv] of WRITES) {
+        const { code, told } = await judgedFrom(t, from, 'mine', argv);
+        assert.strictEqual(code, 1, `${what} from ${from}: refused, got: ${told}`);
+        assert.ok(told.includes('spec-guard: BLOCKED'), `${what} from ${from}, got: ${told}`);
+      }
+    }
+  });
+
+  test('case 58: the same three by a chat started in a repo that has not opted in run', async (t) => {
+    for (const [what, argv] of WRITES) {
+      const { code, told } = await judgedFrom(t, 'none', 'plain', argv);
+      assert.strictEqual(code, 0, `${what}, got: ${told}`);
+    }
   });
 });

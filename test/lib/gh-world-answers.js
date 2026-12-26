@@ -94,7 +94,7 @@ const ghFields = (slug, i) => ({
   author: { login: i.author },
   labels: i.labels.map((name) => ({ name })),
   comments: i.comments.map((c) => ({ author: { login: c.author }, body: c.body })),
-  url: urlOf(slug, i),
+  url: i.url ?? urlOf(slug, i),
   id: `I_${i.number}`,
   createdAt: STAMP,
   updatedAt: STAMP,

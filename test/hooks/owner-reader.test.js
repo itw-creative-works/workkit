@@ -1,13 +1,14 @@
 // Tests for hooks/mods/owner-reader.js, the reader of the owner's words: readerAnswer(text, words, repoNames, open), the
-// counts, noes, repos and answered open lines of a reply that is exactly one object (null for anything else);
+// counts, noes and answered open lines of a reply that is exactly one object (null for anything else);
 // readerRequest(prompt, words, repoNames, open, said), the request; ownerReader(complete, log, said, clock), the seam
-// that asks again until the model answers or two minutes are gone; and READER_RULES built from the tables (ACTS' means,
-// ONCE, ORDER_WORDS), as the ask reader's ASK_RULES is. The call through the hooks module: test/mods/user-prompt-submit.test.ts.
+// that asks again until the model answers or two minutes are gone; and READER_RULES built from the table (acts.js: ACTS'
+// means, ONCE, ORDER_WORDS), as the ask reader's ASK_RULES is. The repos a message orders something in:
+// ./triggers.test.js. The call through the hooks module: test/mods/user-prompt-submit.test.ts.
 
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
 const {
-  mods, said, readerOver, WORDS,
+  mods, said, heard, readerOver, WORDS,
 } = require('../lib/mods-inputs');
 const { openKeyLines } = require('../lib/mod-fixtures.mjs');
 
@@ -86,16 +87,6 @@ describe('owner-reader: readerAnswer', () => {
     const got = mods('owner-reader').readerAnswer('{"pass":2,"compact":0,"no":[]}', ['pass', 'compact']);
     assert.deepStrictEqual(got, said({ pass: 2 }), 'the reminder words\' counts');
   });
-
-  test('case 36: asked about workkit and omega, the repos list keeps the names asked about, a left-out list none, and a repos that is no list is no answer', () => {
-    const repos = (text) => mods('owner-reader').readerAnswer(text, [], ['workkit', 'omega']);
-    assert.deepStrictEqual(repos('{"repos":["workkit"],"no":[]}').repos, ['workkit'], 'the name asked about');
-    assert.deepStrictEqual(repos('{"repos":["omega","workkit","Omega"]}').repos, ['omega', 'workkit', 'omega'], 'a name once for each new issue there');
-    assert.strictEqual(repos(JSON.stringify({ repos: Array(40).fill('omega') })).repos.length, 9, 'no more than one message can order');
-    assert.deepStrictEqual(repos('{"repos":["nope"]}').repos, [], 'a name not asked about dropped');
-    assert.deepStrictEqual(repos('{"no":[]}').repos, [], 'repos left out: none');
-    assert.strictEqual(repos('{"repos":"workkit"}'), null, 'a repos that is no list');
-  });
 });
 
 describe('owner-reader: readerRequest', () => {
@@ -106,13 +97,16 @@ describe('owner-reader: readerRequest', () => {
     assert.strictEqual(Number.isInteger(request.timeoutMs) && request.timeoutMs > 0, true, `a time limit, got ${JSON.stringify(request.timeoutMs)}`);
   });
 
-  test('the prompt names every key the reply needs and no other: the words asked about and "no", "repos" with a repo name asked about, "asks" with something open', () => {
-    const keysOf = (...asked) => {
-      const after = textOf(mods('owner-reader').readerRequest('go on', ...asked).prompt).split('\n---\n')[2];
-      return [...new Set(after.match(/"[^"]+"/g).map((key) => key.slice(1, -1)))];
+  test('the prompt names every key the reply needs and no other: the words asked about and "no", "repos" where the message may order something in a repo, "asks" with something open', async () => {
+    /** The keys the request for one message names, `open` the lines open at it, as wordsIn asks for one. */
+    const keysOf = async (message, open = []) => {
+      const { read, requests } = readerOver(owner, () => replied('{"deploy":null,"asks":{},"no":[]}'));
+      await heard(message, read, { open });
+      const after = textOf(requests[0].prompt).split('\n---\n')[2];
+      return [...new Set(after.match(/"(?:file|ship|commit|push|deploy|triage|pass|compact|issue|no|repos|asks)"/g).map((key) => key.slice(1, -1)))].sort();
     };
-    assert.deepStrictEqual(keysOf(['deploy', 'issue']), ['deploy', 'issue', 'no']);
-    assert.deepStrictEqual(keysOf(['file'], ['omega'], OPEN), ['file', 'no', 'repos', 'asks']);
+    assert.deepStrictEqual(await keysOf('go on, and did the deploy work?'), ['deploy', 'issue', 'no']);
+    assert.deepStrictEqual(await keysOf('file the parser bug in omega', OPEN), ['asks', 'file', 'no', 'repos']);
   });
 
   test('with something open, the prompt ends on each open line\'s key and where the owner saw it, a grant as already given, so each is judged for itself', () => {
@@ -139,8 +133,8 @@ describe('owner-reader: readerRequest', () => {
     assert.ok(!lastOf('ask new 1.1 commit - 1 Commit it?').includes('"stay"'), 'no ask to ship');
   });
 
-  test('case 62: the system text\'s fixed rules hold one meaning line for each of the nine owner words (WORDS), deploy among them, and the 22 commit example; the words and the repo names asked about follow them', () => {
-    const systemOf = (words, names) => textOf(mods('owner-reader').readerRequest('22 commit', words, names).system);
+  test('case 62: the system text\'s fixed rules hold one meaning line for each of the nine owner words (WORDS), deploy among them, and the 22 commit example; the words asked about follow them', () => {
+    const systemOf = (words) => textOf(mods('owner-reader').readerRequest('22 commit', words).system);
     const one = systemOf(['commit']);
     const two = systemOf(['pass', 'compact']);
     let shared = 0;
@@ -153,9 +147,6 @@ describe('owner-reader: readerRequest', () => {
     assert.strictEqual(rules.includes('22 commit'), true, 'the rules carry the 22 commit example');
     assert.ok(one.slice(shared).includes('commit'), 'after the rules, the word asked about');
     for (const word of ['pass', 'compact']) assert.ok(two.slice(shared).includes(word), `after the rules, ${word}`);
-    const named = systemOf(['commit'], ['omega']);
-    assert.strictEqual(named.slice(0, shared), rules, 'the same rules with a repo name asked about');
-    assert.ok(named.slice(shared).includes('omega'), 'after the rules, the repo name asked about');
   });
 
   test('the rules grant a repo only for a new issue or pull request there: an order to comment on its issue grants none, an order to file or open a pull request there grants it', () => {
@@ -210,9 +201,9 @@ describe('owner-reader: the rules built from the tables', () => {
   const named = (line) => WORDS.filter((word) => new RegExp(`\\b${word}\\b`).test(line));
 
   test('case 43: each order word\'s meaning line, in READER_RULES and in the ask reader\'s ASK_RULES, is ACTS\' means of it', () => {
-    const { ACTS } = mods('asks');
+    const { ACTS, ORDER_WORDS } = mods('acts');
     const rules = { READER_RULES: mods('owner-reader').READER_RULES, ASK_RULES: mods('ask-reader').ASK_RULES };
-    for (const word of mods('triggers').ORDER_WORDS) {
+    for (const word of ORDER_WORDS) {
       for (const [name, text] of Object.entries(rules)) {
         assert.strictEqual(meaningLine(text, word), `- ${word}: ${ACTS[word].means()}`, `${name}: the ${word} line`);
       }
@@ -220,7 +211,7 @@ describe('owner-reader: the rules built from the tables', () => {
   });
 
   test('READER_RULES\' 0-or-1 line names the words of ONCE, and its no line the order words, no reminder word in either, nor the deploy, whose answer has its own three lines', () => {
-    const { ONCE, ORDER_WORDS } = mods('triggers');
+    const { ONCE, ORDER_WORDS } = mods('acts');
     const lines = mods('owner-reader').READER_RULES.split('\n');
     const once = lines.filter((line) => line.includes(' are 0 or 1'));
     const noes = lines.filter((line) => line.startsWith('"no" holds'));
@@ -232,8 +223,7 @@ describe('owner-reader: the rules built from the tables', () => {
   });
 
   test('ONCE is the order words whose act carries what one order of it covers (ACTS\' once), and the 0-or-1 line gives each it names that reason', () => {
-    const { ACTS } = mods('asks');
-    const { ONCE, ORDER_WORDS } = mods('triggers');
+    const { ACTS, ONCE, ORDER_WORDS } = mods('acts');
     assert.deepStrictEqual(ONCE, ORDER_WORDS.filter((word) => typeof ACTS[word].once === 'string'), 'ONCE');
     const line = mods('owner-reader').READER_RULES.split('\n').find((each) => each.includes(' are 0 or 1'));
     for (const word of ONCE.filter((each) => each !== 'deploy')) {

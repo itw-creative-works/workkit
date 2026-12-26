@@ -100,7 +100,7 @@ flowchart TB
   - A chat holding no work folder reads and answers freely; at its first edit or new issue (`hooks.md` § `safety:work-guard`) the manager runs `workkit work show`, takes a released folder whose Active line fits the work (`workkit work take <work>`), else starts one (`workkit work new <work>`), and tells the owner in one line which folder the chat holds, which he corrects with one word.
     - `take` runs on the manager's own match of a released folder; a folder another chat holds is taken on the owner's naming alone.
     - The crew shares the manager's chat and its folder, so the manager holds one before it starts an agent that edits; a crew agent refused for holding none stops and reports it, never running `take` or `new` itself.
-- Design calls, contract changes, final verdicts, and anything security-adjacent stay the manager's, never the crew's.
+- Of the choices that are not the owner's (`project-state.md` § Who decides), design calls, contract changes, final verdicts, and anything security-adjacent stay the manager's, never the crew's.
 - The self-edit line: the manager edits inline only when doing the edit costs fewer tokens than briefing a worker.
   - In practice that is up to a line or a function.
   - Anything larger goes to a pair and gets the blind verify.
@@ -266,7 +266,7 @@ flowchart TB
   1. The owner asks for work.
   2. The manager files its issues and puts each into an open batch of the plan at once, reading each, a building batch before a waiting one: `workkit batch add <issue>... --batch <n>` (what fits, below).
      - An issue at `status:inbox` joins the batch it will be built in, the same as a specced one; it is never set apart to be specced first.
-     - The manager judges which batch and the order of the batches; the owner's word overrides either.
+     - The manager judges which batch and the order of the batches, by priority as `project-state.md` § Queue semantics (the Batches bullet) says; the owner's word overrides either.
      - A new batch is made only on purpose, or with none open, named and described: `workkit batch add <issue>... --new --name <words> --description <words>`.
   3. The manager writes their Specs inside their batches: the spec pass (`../skills/feature/SKILL.md` § 0a), its owner decisions asked in chat. Each issue flips to `status:specced` as its Spec lands.
   4. The owner's go on a batch accepts its Specs and starts it. Before the go he may reject a Spec: the issue goes back to `status:inbox`, the spec pass revises it with his words, and `workkit batch go` refuses its batch until the revised Spec lands and the issue is `status:specced` again.
@@ -278,6 +278,7 @@ flowchart TB
   - An issue gets a batch of its own only when one of these holds:
     - the owner says so;
     - it must ship before that batch, or must wait after it;
+    - it is a `priority:high` issue related to nothing in that batch, which still waits for its go (`project-state.md` § Queue semantics, the Batches bullet);
     - it is large, and would hold the batch's finish back on its own;
     - that batch's review panel has started;
     - the batch is at `batch.maxSize` (`project-state.md` § The model).
@@ -292,6 +293,7 @@ flowchart TB
   - With every batch complete, the manager suggests the next step and starts none of it: the step the `workflow:next` line names, planning included (`hooks.md` § `workflow:next`).
 - A waiting batch is not built: once its Specs are written, the manager runs `workkit batch show`, names it and asks the owner for the go.
   - The ask names the batch by the number that `show` printed ("Go on batch 2?"), in the question shape (§ Questions to the owner), so the kit records it and his yes marks the go (`hooks.md` § `safety:owner-pass`).
+    - Over the question stand the choices made without him that he would notice (`project-state.md` § Who decides).
   - The go is the owner's word to start a batch ("go 3", "build it", a yes to that question). On it, never ahead of it, the manager runs `workkit batch go <n>...`. The owner may start one batch at a time or several in one go.
   - `workkit batch go` starts each named batch whose every issue is specced and refuses a batch holding one not yet specced, naming each such issue (`hooks.md` § `workflow:batch`).
   - A go covers what the owner saw: a waiting batch that gained an issue since the session's last `workkit batch show` refuses the go, so the manager shows the plan and asks again.
@@ -304,7 +306,7 @@ flowchart TB
     - Only `show` gives a batch the number a go takes: a new batch has none until the next `show`, a move that changed the order ends the list, and a number the list lacks is refused.
     - An add that lists the open batches changes no number: it numbers a batch the list lacks after the others, for a join alone.
     - Only the manager runs `workkit batch show`, never a subagent, and it pastes the rows of each `show` it runs into its reply, so the session's list is the one the owner saw.
-  - The owner moves a batch among those of its own status (`workkit batch move <n> <place>`, the place a batch of that list too, `last` for the end of the plan).
+  - The manager moves a batch among those of its own status, for priority or a blocker (`project-state.md` § Queue semantics, the Batches bullet) or on the owner's word: `workkit batch move <n> <place>`, the place a batch of that list too, `last` for the end of the plan.
   - The manager's own earlier plan, order, or session file never serializes a batch.
   - Order belongs to batches and ships, never to the issues inside one.
 - The plan is the file `workkit batch` keeps in the work folder the chat holds (`hooks.md` § `workflow:batch`, § `workflow:work`): one plan per piece of work, and an issue sits in one work folder's plan alone.
@@ -324,6 +326,7 @@ flowchart TB
   - In the running batch it builds as a new group: at once when its seams are free of every running group's files, else once the group holding them is done. The grouping comment on its claim says which.
   - It joins with `workkit batch add <issue> --batch <n>`, a building batch taking it at any stage the plan holds, `status:inbox` included; a new last batch is `workkit batch add <issue> --new --name <words> --description <words>`.
   - Its Spec is still shown to the owner before it builds. In the running batch, the manager shows the Spec in chat once it is written and asks for its go, the issue linked in the question ("Build [app#12](url) now?"); the owner's go on it accepts the Spec and starts its build. Before that go he may reject the Spec, as in step 4.
+    - The same choices stand over that question as over a batch's (`project-state.md` § Who decides).
   - In a later batch, the go on that batch covers it, as any member.
 - A parked batch on the tree is no reason to wait.
   - The next batch builds on top of it, and the ship carries what passed.
@@ -366,6 +369,7 @@ flowchart TB
 
 ### Questions to the owner
 
+- Which decisions are put to him: `project-state.md` § Who decides.
 - A decision put to the owner is SELF-CONTAINED: the question carries its full background in plain words.
   - The background: what the item is, why it needs a decision now, and what each choice means in consequence.
   - It is written for an owner who has read nothing else this session.
@@ -476,6 +480,7 @@ flowchart TB
 | Recon: a question the Spec left open at build time (`../skills/feature/SKILL.md` § 1), or any question the manager asks | `workkit:scout` | `briefs/recon-scout.md` |
 | The sweep of a finding's whole class (`../skills/feature/SKILL.md` § Crew staging) | `workkit:scout` | `briefs/recon-scout.md` |
 | The Spec draft (`../skills/feature/SKILL.md` § 0a) | `workkit:worker` | `briefs/spec-worker.md` |
+| The rewrite of many issues into the issue format (`project-state.md` § Issue anatomy, the rewrite) | `workkit:worker` | `briefs/issue-rewriter.md` |
 | The status brief (`../skills/status/SKILL.md` § The handoff) | `workkit:scout` | `briefs/status-scout.md` |
 | A test run: a package the park's flip lists as missing, or a root run outside a ship or commit | `workkit:worker` | `briefs/test-worker.md` |
 | A plan or a hard call, in a session below the frontier tier | `workkit:advisor` | `briefs/plan-advisor.md` |

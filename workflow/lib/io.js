@@ -80,10 +80,10 @@ const ioIn = (env) => ({
   },
   // A marker's locked edit (lib/lock.js), over the machine folder a guard reads
   // from these variables (guardEnv); the hooks' modules load only when it runs.
-  editMarker: async (p, edit, options) => {
+  editMarker: async (p, edit) => {
     const { guardEnv } = require('../../hooks/mods/facts.js');
     const { userDirOf } = require('../../hooks/mods/log.js');
-    return editMarker(p, userDirOf(guardEnv({ pluginRoot: KIT }, env)), edit, options);
+    return editMarker(p, userDirOf(guardEnv({ pluginRoot: KIT }, env)), edit);
   },
   now: () => Date.now(),
 });

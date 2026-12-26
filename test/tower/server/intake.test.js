@@ -9,28 +9,34 @@ const { execError } = require('../../lib/gh');
 const {
   MAX_REQUEST_BYTES, cleanup, SLUG, mkWorld, start, postJson, raw, ghCalls,
 } = require('./helpers');
+const { sectionsOf, CAPTURED_REST } = require('../spec-bodies');
+const { misses } = require('../../../tower/app/targets/web/src/assets/js/libs/tower/github/issue-format.js');
 
 describe('tower/api/server: intake, the filing write path', () => {
   test('a valid filing calls gh with exactly the expected ARGV and returns the url', async (t) => {
     const w = mkWorld();
     const c = await start(w);
     t.after(() => c.stop());
-    const { status, body } = await postJson(c, '/api/intake', { repo: SLUG, title: '  Watch the tower  ', body: 'From the phone.' });
+    const { status, body } = await postJson(c, '/api/intake', { repo: SLUG, title: '  tower: the board stops updating  ', body: 'From the phone.' });
     assert.strictEqual(status, 200, 'ok');
     assert.strictEqual(body.ok, true, 'filed');
     assert.strictEqual(body.url, `https://github.com/${SLUG}/issues/99`, 'the url gh printed');
     const [call] = ghCalls(w, 'issue');
-    assert.deepStrictEqual(call, ['gh', 'issue', 'create', '--repo', SLUG, '--title', 'Watch the tower', '--body', 'From the phone.', '--label', 'status:inbox', '--label', 'type:idea'], 'ARGV, not a shell string - title trimmed, both labels present');
+    const at = call.indexOf('--body') + 1;
+    assert.deepStrictEqual(sectionsOf(call[at]), { '## Problem': 'From the phone.', ...CAPTURED_REST }, 'the words typed, under ## Problem');
+    assert.deepStrictEqual(call.toSpliced(at, 1), ['gh', 'issue', 'create', '--repo', SLUG, '--title', 'tower: the board stops updating', '--body', '--label', 'status:inbox', '--label', 'type:idea'], 'ARGV, not a shell string - title trimmed, both labels present');
     cleanup(w.root);
   });
 
-  test('an omitted body files the default text', async (t) => {
+  test('case 24: a title with no body files an issue that passes at filing, the title its problem', async (t) => {
     const w = mkWorld();
     const c = await start(w);
     t.after(() => c.stop());
-    await postJson(c, '/api/intake', { repo: SLUG, title: 'No body' });
+    await postJson(c, '/api/intake', { repo: SLUG, title: 'The board stops updating' });
     const [call] = ghCalls(w, 'issue');
-    assert.strictEqual(call[call.indexOf('--body') + 1], 'Filed from Workkit.', 'the default body');
+    const issue = { title: call[call.indexOf('--title') + 1], body: call[call.indexOf('--body') + 1] };
+    assert.deepStrictEqual(misses(issue, 'inbox'), [], `it passes, got: ${JSON.stringify(issue)}`);
+    assert.match(sectionsOf(issue.body)['## Problem'], /The board stops updating/);
     cleanup(w.root);
   });
 

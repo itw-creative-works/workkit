@@ -1,13 +1,13 @@
 // tool.call then classic.PostToolUse (Bash) through the hooks module: workflow:batch on POST_BASH_GUARDS. The
-// call's gh journal lines become events (a claim, a leave, a park), each under the session that ran gh, its last
-// field, and the hook hands them to the kit's program, workflow/batch/feed.js, in one `events` request with the
+// call's gh journal lines become events (a claim, a leave, a park), each with its line's time and under the session that
+// ran gh, its last field, and the hook hands them to the kit's program, workflow/batch/feed.js, in one `events` request with the
 // chain's session and the work folder the session holds; the hook writes no plan itself. A run that fails is one owner line,
 // as is each note a done run answers. The program: test/scripts/batch/feed.test.js; the rules: test/hooks/batch.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
-  mkWorld, journaledCall, planBatch, planIssue, ghEntry, kitLogs, feedRequests, feedAnswer,
-  REPO, SID, OPTED_IN,
+  mkWorld, journaledCall, journalText, planBatch, planIssue, ghEntry, kitLogs, feedRequests, feedAnswer,
+  GH_JOURNAL, REPO, SID, OPTED_IN,
 } from '../lib/mod-world.ts'
 import { planFile, planPath, workFolder } from '../lib/mod-batch.ts'
 
@@ -20,17 +20,23 @@ const batchLines = (w: any) => kitLogs(w).filter((l: string) => l.startsWith('wo
 const LOCKED = 'batch: the plan lock at /w/home/.workkit/.batch.lock was not free; nothing was written'
 
 describe('classic.PostToolUse Bash: workflow:batch hands the call\'s events to the program', () => {
-  test('a claim, a qa flip of the batch\'s last issue and a close: the program runs once with claim, park and park, the session and its work folder, and the hook writes no plan', async ($, on) => {
+  test('a claim, a qa flip of the batch\'s last issue and a close: the program runs once with claim, park and park, each with its line\'s time, the session and its work folder, and the hook writes no plan', async ($, on) => {
     const w = mkWorld(on, { files: PLAN })
-    await journaledCall($, w, flip(14, 'status:building'), flip(13, 'status:qa'), ghEntry({ sub: 'close', numbers: [12] }))
+    // journaledCall stamps every line with the world's clock, so this call's lines, each of its own time, are laid by hand.
+    const use = { tool_name: 'Bash', tool_input: { command: 'bash scripts/flip.sh' }, tool_response: {}, tool_use_id: 'toolu_timed', session_id: SID, cwd: REPO }
+    await $.tool.call({ tool: 'Bash', ...use.tool_input, description: 'x', tool_use_id: use.tool_use_id } as any)
+    w.files.set(GH_JOURNAL, journalText(
+      { ...flip(14, 'status:building'), ms: w.now + 100 }, { ...flip(13, 'status:qa'), ms: w.now + 200 }, ghEntry({ sub: 'close', numbers: [12], ms: w.now + 300 }),
+    ))
+    await $.classic.PostToolUse(use as any)
     expect(feedRequests(w)).toEqual([{
       op: 'events',
       folder: workFolder(REPO),
       session: SID,
       events: [
-        { repo: 'acme/repo', number: 14, kind: 'claim', session: SID },
-        { repo: 'acme/repo', number: 13, kind: 'park', session: SID },
-        { repo: 'acme/repo', number: 12, kind: 'park', session: SID },
+        { repo: 'acme/repo', number: 14, kind: 'claim', session: SID, ms: w.now + 100 },
+        { repo: 'acme/repo', number: 13, kind: 'park', session: SID, ms: w.now + 200 },
+        { repo: 'acme/repo', number: 12, kind: 'park', session: SID, ms: w.now + 300 },
       ],
     }])
     expect(planWrites(w)).toEqual([])
