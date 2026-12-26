@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
+const { samePath } = require('../lib/platform');
 const {
   mods, said: saidOf, heard, shippingLine, chainFacts, passFacts, PASS_HOME,
 } = require('../lib/mods-inputs');
@@ -797,7 +798,7 @@ describe('owner-pass: takeFor, every grant one call needs or none', () => {
       fs.writeFileSync(fileOf(act), held[act] ?? TAKES[act].line);
     }
     if (home !== null) fs.writeFileSync(path.join(root, '.workkit', 'settings.json'), JSON.stringify({ site: { repo: home } }));
-    const editMarker = (at, edit) => (lost !== null && at === fileOf(lost) ? edited : facts.editMarker)(at, edit);
+    const editMarker = (at, edit) => (lost !== null && samePath(at, fileOf(lost), process.platform) ? edited : facts.editMarker)(at, edit);
     const answer = await mods('owner-pass').takeFor({ ...facts, editMarker }, acts.map((act) => takeOf(act, over)));
     return { answer, grants: acts.map((act) => grantLines(fs.readFileSync(fileOf(act), 'utf8'))) };
   };
@@ -867,7 +868,7 @@ describe('owner-pass: endRun, a failed run\'s grants held again', () => {
 
   test('a pass that cannot be written is one line naming the grant that is lost, and why', async () => {
     const { facts, file } = chainFacts('repos', usedLine(RUN, 'o/n'));
-    const lost = await endOf({ ...facts, editMarker: (at, ...rest) => (at === file ? cannotWrite : facts.editMarker)(at, ...rest) });
+    const lost = await endOf({ ...facts, editMarker: (at, ...rest) => (samePath(at, file, process.platform) ? cannotWrite : facts.editMarker)(at, ...rest) });
     assert.match(lost, /^\S+: the grant this call used \(o\/n\) is lost, since .+\.$/, 'the one line');
     assert.match(lost, NOT_WRITTEN, `why, got: ${lost}`);
   });

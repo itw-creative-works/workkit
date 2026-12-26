@@ -43,8 +43,9 @@ const PROSE_FLAGS = new Set(spellingsOf('pr', ['--body', '--body-file', '--title
 const STDIN_FLAGS = [...spellingsOf('pr', ['--body-file']), '--input'];
 const FIELD_FLAGS = spellingsOf('api', ['--field']);
 // How a value names stdin: gh's own `-`, and its device files, which gh opens as any other file: the gate's read of one
-// would leave gh an empty body.
-const STDIN = '(?:-|/dev/stdin|/dev/fd/0|/proc/self/fd/0)';
+// would leave gh an empty body. Git Bash hands a Windows program the last two with its own number in the place of `self`;
+// elsewhere a number may be another program's.
+const STDIN = `(?:-|/dev/stdin|/dev/fd/0|/proc/${process.platform === 'win32' ? '(?:self|[0-9]+)' : 'self'}/fd/0)`;
 // Such a value of its own, a field's, and either joined to its flag, the `=` after `-F` optional; the group is what stays.
 const STDIN_VALUE = new RegExp(`^()${STDIN}$`);
 const STDIN_FIELD = new RegExp(`^([^=]+=@)${STDIN}$`);

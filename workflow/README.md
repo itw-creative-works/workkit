@@ -1535,7 +1535,7 @@
   - Then it hands the call to the gate first (`judge` of `identity/gate.js`), the owner's terminal calls included.
     - That is every call but `gh auth`, and one under `WORKKIT_IDENTITY_OFF=1`.
     - A `-` value of `--body-file`, `-F` or `--input`, or a field's `@-`, a value joined to its flag (`-F-`, `-Fquery=@-`) too, is pointed at one temp file holding stdin, removed at the call's end (`stdinFile`).
-      - So is a device file of stdin in the place of the `-`: `/dev/stdin`, `/dev/fd/0` or `/proc/self/fd/0`. gh opens one as any other file, so the gate's own read would leave it nothing.
+      - So is a device file of stdin in the place of the `-`: `/dev/stdin`, `/dev/fd/0` or `/proc/self/fd/0` (on Windows a number for `self` too, as Git Bash hands it on). gh opens one as any other file, so the gate's own read would leave it nothing.
       - Its name is the `lib/owned-temp.js` entry's, so the daily cleanup takes one a killed call left.
       - An INT, TERM or HUP before the child's wait holds the signals removes it too, and the shim then ends by that signal (on Windows, by its code).
       - The call hands `handOver` `stdin.release` as `onHeld`, which takes those handlers off once the wait holds the signals, and `stdin.remove` as `onExit`, which removes the file once the real `gh` has ended.
