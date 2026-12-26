@@ -1,7 +1,8 @@
 // The token's page: the Settings cards a published copy is unlocked from, the
 // line every other page points at them with, and the notices a locked copy
 // served from this machine gets instead (`tower/README.md` § The three modes).
-// Markup is pure string functions; `mountTokenCard()` is the two listeners.
+// Markup is pure string functions; `mountTokenCard()` wires the card, its form
+// through the `manageForm` it is handed, since page.js does not load under Node.
 
 import { esc, lockedNotice, localLockedNotice } from './format.js';
 import {
@@ -26,10 +27,11 @@ export const tokenCard = (options = {}) => `<div class="card h-100">
     <div class="omega-panel-head mb-3"><span>GitHub token</span></div>
     <p>This copy of Workkit has no data of its own - it reads your GitHub issues live from your browser, and moves and files them there too. Hand it a token and it works exactly like the dashboard on your machine.</p>
     ${options.problem ? `<div class="alert alert-warning" role="alert" data-token-problem>${esc(options.problem)}</div>` : ''}
-    <form data-token-form>
+    <form novalidate data-token-form>
       <div class="mb-3">
         <label class="form-label" for="tower-token-input">GitHub token</label>
-        <input class="form-control" id="tower-token-input" name="token" type="password" autocomplete="off" spellcheck="false" placeholder="${options.held ? 'a token is stored - paste another to replace it' : 'github_pat_… or ghp_…'}" data-token-input/>
+        <input class="form-control" id="tower-token-input" name="token" type="password" autocomplete="off" spellcheck="false" required placeholder="${options.held ? 'a token is stored - paste another to replace it' : 'github_pat_… or ghp_…'}" data-token-input/>
+        <div class="invalid-feedback" role="alert"></div>
         <div class="form-text">${options.held ? 'This browser holds a token.' : 'This browser holds no token yet.'} It is stored in this browser only (localStorage) and sent only to api.github.com.</div>
       </div>
       <div class="d-flex flex-wrap align-items-center gap-2">
@@ -149,28 +151,26 @@ export const lockedIntakeNotice = (hostname) => (isLocalHost(hostname) ? localLo
  * reload, since the mode is decided once at module load (api.js).
  *
  * @param {HTMLElement} host - the element the card was drawn into
- * @param {object} [seams] - `{ storage, reload }`, injectable for the suite
+ * @param {object} seams
+ * @param {Function} seams.manageForm - page.js's, which runs the form
+ * @param {Storage} [seams.storage] - injectable for the suite
+ * @param {Function} [seams.reload] - injectable for the suite
  * @returns {void}
  */
-export const mountTokenCard = (host, seams = {}) => {
-  const storage = seams.storage || safeStorage(window);
-  const reload = seams.reload || (() => location.reload());
+export const mountTokenCard = (host, seams) => {
   const form = host.querySelector('[data-token-form]');
   if (!form) return;
+  const storage = seams.storage || safeStorage(window);
+  const reload = seams.reload || (() => location.reload());
 
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const input = form.querySelector('[data-token-input]');
-    // An empty field is not a request to forget: `writeToken('')` is the
-    // clear, so the guard sits before the write.
-    const typed = String(input.value || '').trim();
-    if (!typed) {
-      input.focus();
-      return;
-    }
-    writeToken(storage, typed);
-    reload();
-  });
+  seams.manageForm(form, {
+    // An empty field is not a request to forget, and `writeToken('')` is the
+    // clear: the field's `required` is what keeps one from coming here.
+    submit: ({ data }) => {
+      writeToken(storage, data.token);
+      reload();
+    },
+  }, { submittingText: 'Saving…' });
 
   const forget = form.querySelector('[data-token-clear]');
   if (forget) {

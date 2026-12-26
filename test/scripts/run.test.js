@@ -209,6 +209,14 @@ describe('run.js: launchOf on win32', () => {
     assert.strictEqual(onWin32('tool', [], { env: { PATH: envDir } }).file, process.execPath, 'a node script needs no Git Bash');
   });
 
+  test('the kit\'s own gh, whose line 2 hands it from sh to node, launches through this node: --, the script, then every argument', () => {
+    const gh = path.join(__dirname, '..', '..', 'workflow', 'identity', 'gh');
+    const { dir } = gitBash(mkTmp('wk-run-'));
+    const launch = onWin32(gh, ARGS, { env: { PATH: dir } });
+    assert.strictEqual(launch.file, process.execPath, 'this node starts it, no Git Bash between');
+    assert.deepStrictEqual(launch.args, ['"--"', `"${gh}"`, ...QUOTED]);
+  });
+
   test('an env of only PATH takes what a Windows child needs from the parent; a given value wins', () => {
     const root = mkTmp('wk-run-');
     const ghDir = path.join(root, 'gh-cli');

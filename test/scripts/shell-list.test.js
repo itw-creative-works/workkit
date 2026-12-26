@@ -133,13 +133,14 @@ const programOf = (literal) => path.posix.basename(literal.replace(/\\+/g, '/'))
 const isKitNode = (rel) => !rel.startsWith('test/')
   && (/\.(c|m)?js$/.test(rel) || (!path.extname(rel) && /^#!.*\bnode\b/.test(firstLine(rel))));
 
-// The shell files that stay: git's hooks and their library, the git shim, npm's
-// script shell, the Windows launcher's template, the Windows script shell, the pty runner.
+// The shell files that stay: git's hooks and their library, the git shim, the gh shim's starter,
+// npm's script shell, the Windows launcher's template, the Windows script shell, the pty runner.
 const SHELL_FILES = [
   ...['applypatch-msg', 'commit-msg', 'post-applypatch', 'post-checkout', 'post-commit', 'post-index-change',
     'post-merge', 'post-rewrite', 'pre-applypatch', 'pre-auto-gc', 'pre-commit', 'pre-merge-commit', 'pre-push',
     'pre-rebase', 'prepare-commit-msg', 'sendemail-validate', 'hook.sh'].map((name) => `workflow/githooks/${name}`),
   'workflow/gitshim/git',
+  'workflow/identity/gh',
   'workflow/script-shell.sh',
   'workflow/workkit.cmd',
   'workflow/script-shell.cs',

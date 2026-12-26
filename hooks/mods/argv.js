@@ -2,7 +2,8 @@
  * hooks/mods/argv.js: what the kit knows of a command's argv, one home for the hooks module and the engine: a call's
  * positional words past the flags that take a value, a flag word read whole and its values, and gh's own: the
  * subcommand's place and real name, the subcommands that post nothing and those that write, the short flags that take a
- * value as their long names, the repo flag and the help flag as gh reads them, an issue or pull request URL, a `gh api`
+ * value as their long names, the flags that take none, a whole argv read word by word, the files whose text a call
+ * sends, the repo flag and the help flag as gh reads them, an issue or pull request URL, a `gh api`
  * endpoint's repo route, and the calls a cloud session hands to rest.js; and npm's: its verbs that run a script and its
  * flags that take a value. The gh shim's files (workflow/identity/) `require()` it; it imports nothing, so a call the
  * gate never sees loads no gate.
@@ -20,6 +21,7 @@ const SUB_ALIASES = {
   pr: { new: 'create', ls: 'list', co: 'checkout' },
   label: { ls: 'list' },
   release: { new: 'create', ls: 'list' },
+  gist: { new: 'create', ls: 'list' },
 };
 
 // The verbs a cloud session's shim hands to rest.js, so the gate's reads go there too.
@@ -33,8 +35,44 @@ export const ALIASES = {
   issue: { ...PR_ALIASES, '-r': '--reason' },
   pr: PR_ALIASES,
   label: { '-R': '--repo' },
+  discussion: PR_ALIASES,
+  release: { '-R': '--repo', '-F': '--notes-file' },
+  gist: { '-a': '--add' },
+  workflow: { '-R': '--repo', '-F': '--field' },
   api: { '-X': '--method', '-f': '--raw-field', '-F': '--field' },
 };
+
+// The flags that take no value, by `<verb> <subcommand>` (`api` alone); `-h`/`--help` takes none on every call.
+const COMMENT_BOOLEANS = ['-e', '--editor', '-w', '--web', '--edit-last', '--create-if-none', '--delete-last', '--yes'];
+const BOOLEANS = {
+  'issue create': ['-w', '--web', '-e', '--editor'],
+  'issue edit': ['--remove-milestone', '--remove-parent', '--remove-type'],
+  'issue comment': COMMENT_BOOLEANS,
+  'issue delete': ['--yes'],
+  'issue develop': ['-c', '--checkout', '-l', '--list'],
+  'pr create': ['-d', '--draft', '-w', '--web', '-f', '--fill', '--fill-first', '--fill-verbose', '--no-maintainer-edit', '--dry-run', '-e', '--editor'],
+  'pr merge': ['-m', '--merge', '-r', '--rebase', '-s', '--squash', '-d', '--delete-branch', '--auto', '--disable-auto', '--admin'],
+  'pr close': ['-d', '--delete-branch'],
+  'pr edit': ['--remove-milestone'],
+  'pr comment': COMMENT_BOOLEANS,
+  'pr review': ['-a', '--approve', '-r', '--request-changes', '-c', '--comment'],
+  'pr ready': ['--undo'],
+  'pr revert': ['-d', '--draft'],
+  'discussion comment': ['--edit', '--delete', '--yes'],
+  'label create': ['-f', '--force'],
+  'label delete': ['--yes'],
+  'label clone': ['-f', '--force'],
+  'release create': ['-d', '--draft', '-p', '--prerelease', '--latest', '--verify-tag', '--generate-notes', '--notes-from-tag', '--fail-on-no-commits'],
+  'release edit': ['--draft', '--prerelease', '--latest', '--verify-tag'],
+  'gist create': ['-p', '--public', '-w', '--web'],
+  'workflow run': ['--json'],
+  api: ['-i', '--include', '--paginate', '--silent', '--slurp', '--verbose', '--allow-escape-sequences'],
+};
+
+// The flags whose value is a file a call sends the text of, by verb. A `--field`'s `@<file>` and a gist's files are the others (filesOf).
+const FILE_FLAGS = new Map([
+  ['issue', '--body-file'], ['pr', '--body-file'], ['discussion', '--body-file'], ['release', '--notes-file'], ['api', '--input'],
+]);
 
 // gh's repo flag, which takes the next word as its value.
 const REPO_FLAGS = ['-R', '--repo'];
@@ -136,6 +174,78 @@ export function flagWord(word) {
     return eq > 0 ? { name: word.slice(0, eq), joined: word.slice(eq + 1) } : { name: word, joined: null };
   }
   return { name: word.slice(0, 2), joined: word.length > 2 ? word.slice(word[2] === '=' ? 3 : 2) : null };
+}
+
+/**
+ * A gh argv read as gh reads it, its verb and subcommand left out: one entry for each flag, by its long name (ALIASES, `-h`
+ * as `--help`), with its value, `true` for a bare one that takes none (BOOLEANS); and one for each positional word, its
+ * `name` null. Short flags joined in one word (`-dF`) are read one by one. The rule's one home: the gate's classify, and filesOf.
+ * @param {string[]} argv gh's argv, the verb first
+ * @returns {Array<{name: string|null, value: string|true, at: number, lead: string}>} `at` the place in argv of the word that
+ *   holds the value, `lead` what of that word stands before it (`--body-file=`, `-F`)
+ */
+export function readArgv(argv) {
+  const [verb = '', ...rest] = argv;
+  const sub = verb === 'api' ? -1 : subAt(rest);
+  const bools = ['-h', '--help', ...(BOOLEANS[verb === 'api' ? verb : `${verb} ${subOf(argv)}`] ?? [])];
+  const bare = (name, at, value = true) => ({ name: name === '-h' ? '--help' : name, value, at, lead: '' });
+  const places = argv.map((_, i) => i).filter((i) => i > 0 && i !== sub + 1);
+  const read = [];
+  let hasFlags = true;
+  for (let i = 0; i < places.length; i++) {
+    const at = places[i];
+    const word = argv[at];
+    if (!hasFlags || !word.startsWith('-') || word === '-') {
+      read.push({ name: null, value: word, at, lead: '' });
+      continue;
+    }
+    if (word === '--') {
+      hasFlags = false;
+      continue;
+    }
+    let part = word;
+    // A joined word's next letter is a flag of its own where the one before it takes no value; `-d=false` gives it one.
+    while (/^-[^-][^=]/.test(part) && bools.includes(part.slice(0, 2))) {
+      read.push(bare(part.slice(0, 2), at));
+      part = `-${part.slice(2)}`;
+    }
+    const { name, joined } = flagWord(part);
+    if (bools.includes(name)) read.push(bare(name, at, joined ?? true));
+    else {
+      const long = ALIASES[verb]?.[name] ?? name;
+      if (joined !== null) read.push({ name: long, value: joined, at, lead: word.slice(0, word.length - joined.length) });
+      else read.push({ name: long, value: argv[places[++i]] ?? '', at: places[i] ?? argv.length, lead: '' });
+    }
+  }
+  return read;
+}
+
+// The words that name a gist's files: `create`'s every positional, else the stdin no word names; `edit`'s after the gist,
+// else the one `--add` names.
+function gistWords(sub, words) {
+  const named = words.filter(({ name }) => name === null);
+  if (sub === 'create') return named.length > 0 ? named : [{ value: '-', at: null, lead: '' }];
+  if (sub !== 'edit') return [];
+  return named.length > 1 ? named.slice(1) : words.filter(({ name }) => name === '--add');
+}
+
+/**
+ * The files whose text a call sends, in argv order: the value of a FILE_FLAGS flag, a `--field`'s `@<file>`, and a gist's
+ * files (gistWords); none for a call that asks for help. The one list of them: the shim holds each that can be read only
+ * once, and the gate's leak scan reads each.
+ * @param {string[]} argv gh's argv, the verb first
+ * @returns {Array<{file: string, key: string|null, at: number|null, lead: string}>} `file` a path or `-`; `key` the field's,
+ *   null for no field; `at` and `lead` as readArgv gives them, `at` null for the stdin no word names
+ */
+export function filesOf(argv) {
+  const words = readArgv(argv);
+  if (flagOn(words.filter(({ name }) => name === '--help').map(({ value }) => value))) return [];
+  if (argv[0] === 'gist') return gistWords(subOf(argv), words).map(({ value, at, lead }) => ({ file: value, key: null, at, lead }));
+  return words.flatMap(({ name, value, at, lead }) => {
+    if (name !== null && name === FILE_FLAGS.get(argv[0])) return [{ file: value, key: null, at, lead }];
+    const field = name === '--field' ? /^([^=]*)=@(.*)$/s.exec(value) : null;
+    return field === null ? [] : [{ file: field[2], key: field[1], at, lead: `${lead}${field[1]}=@` }];
+  });
 }
 
 /**

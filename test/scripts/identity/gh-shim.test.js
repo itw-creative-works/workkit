@@ -11,15 +11,13 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, start, run, SPAWN_TIMEOUT, suiteTimeout,
+  describe, test, mkTmp, start, run, needs, SPAWN_TIMEOUT, suiteTimeout,
 } = require('../../lib/harness');
 const {
-  BASH, NO_RC, NODE_DIR, skipWithoutFileLink, skipWithoutCaughtSignal, skipWithoutModes, shellPath, gitPath, jsPath, which, spawnBash,
+  IS_WINDOWS, BASH, NO_RC, NODE_DIR, skipWithoutFileLink, skipWithoutCaughtSignal, skipWithoutModes, shellPath, gitPath, jsPath, which, spawnBash,
   systemPathWith, joinPath, homeEnv, nodeTempEnv, basePathWithout, stubToolJs, samePath,
 } = require('../../lib/platform');
-const {
-  lockFile, grantLines, NOT_WRITTEN, OPENS,
-} = require('../../lib/ship-pass');
+const { lockFile, NOT_WRITTEN, OPENS } = require('../../lib/ship-pass');
 const {
   eqArgv, fmtCalls, recordArgvJs, readArgv,
 } = require('../../lib/argv-log');
@@ -29,72 +27,25 @@ const {
 } = require('../../lib/gh-stub');
 const { mkGhWorld } = require('../../lib/gh-world');
 const { TITLE, AS_FILED, WITHOUT_DONE, WITH_CONTRACT, WITHOUT_CONTRACT } = require('../../tower/spec-bodies');
-const { mkOriginRepo, OPT_IN_SHAPES } = require('../../lib/git-repo');
-const { mkRosterHome } = require('../../lib/roster');
+const { mkOriginRepo } = require('../../lib/git-repo');
 const {
-  INSTALL_FIX, PRESELECTED, BOT_HINT, deviceFlowRoutes, userRoute, writeLogin, readWrittenLogin, useTokenService, startServer, startService,
-  scratchKit, shimArgv, hostsOf, PTY, atTerminal, journalFile, journalLines,
+  INSTALL_FIX, PRESELECTED, BOT_HINT, deviceFlowRoutes, userRoute, readWrittenLogin, startServer, startService,
+  shimArgv, hostsOf, PTY, atTerminal, journalFile, journalLines,
 } = require('../../lib/identity');
 const { plantPkgRecord } = require('../../lib/suite-record');
 const { BLOCK: PROOF_BLOCK, SKIPPED: PROOF_SKIPPED, QA_BLOCK } = require('../../hooks/proof-guard/helpers');
 const { NOT_FOUND } = require('../../lib/issues-read-answers');
 const { said, shippingLine } = require('../../lib/mods-inputs');
 const { STAYS } = require('../../lib/supervise');
+const {
+  mkWorld, mkGateWorld, mkReachWorld, SECRET, SESSION, sessionFile, plantSessionPass, grantsLeft, writeSettings, plantCrewRecord,
+  bodyReader, heldIn,
+} = require('./gh-shim-world');
 
 const { writePasses } = require('../../../workflow/identity/pass-write.js');
 
 // Every case starts the real shim over a kit copy: about 6 minutes, past the runner's 10 on a busy Mac.
 suiteTimeout(1_200_000);
-
-// The client's cache, one token per repo, so a token names the repo it was read for.
-const CACHED = {
-  'acme--rostered': 'ghs_testtoken',
-  'other--rostered': 'ghs_othertoken',
-  'acme--unrostered': 'ghs_unrosteredtoken',
-};
-
-// A token URL nothing listens on, for the worlds whose cases never reach the service.
-const NO_SERVICE = 'http://127.0.0.1:9/token';
-
-/**
- * A scratch kit, three repos and a home whose roster enables two of them:
- * `rostered` (acme/rostered) and `other` (other/rostered); `unrostered`
- * (acme/unrostered) is on no roster. `signedIn: false` leaves no login file,
- * `cache: false` leaves the client nothing cached, and `tokenUrl` is the
- * service the settings name.
- */
-const mkWorld = ({ signedIn = true, cache = true, tokenUrl = NO_SERVICE } = {}) => {
-  const root = mkTmp('wk-gh-shim-');
-  const kit = scratchKit();
-
-  const repo = (name, slug) => {
-    const dir = path.join(root, name);
-    fs.mkdirSync(dir);
-    return mkOriginRepo(dir, `https://github.com/${slug}.git`);
-  };
-  const rostered = repo('rostered', 'acme/rostered');
-  const other = repo('other', 'other/rostered');
-  const unrostered = repo('unrostered', 'acme/unrostered');
-
-  const home = mkRosterHome([[rostered, 'enabled'], [other, 'enabled']]);
-  useTokenService(home, tokenUrl);
-  if (signedIn) writeLogin(home, { token: 'ghu_owneruser', login: 'owner' });
-  // The session sess-a.1 holds a work folder of the rostered repo, so safety:work-guard passes its creations.
-  const workMarker = path.join(home, '.workkit', 'markers', 'claude-work', 'sess_a_1');
-  fs.mkdirSync(path.dirname(workMarker), { recursive: true });
-  fs.writeFileSync(workMarker, `${JSON.stringify({ folder: `${gitPath(rostered)}/.workkit/state/harness`, held: true })}\n`);
-  if (cache) {
-    const cacheDir = path.join(home, '.workkit', 'identity');
-    fs.mkdirSync(cacheDir, { recursive: true });
-    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-    for (const [name, token] of Object.entries(CACHED)) {
-      fs.writeFileSync(path.join(cacheDir, `${name}.json`), JSON.stringify({ token, expiresAt }), { mode: 0o600 });
-    }
-  }
-  return {
-    root, shim: path.join(kit, 'workflow', 'identity', 'gh'), home, rostered, other, unrostered,
-  };
-};
 
 /**
  * The env a shim run gets: the world's home, PATH the shim's folder, any `extraDirs`, the folder of <stub>
@@ -162,8 +113,7 @@ const runShim = (world, args, {
   return { code: res.status, stdout: res.stdout || '', stderr: res.stderr || '', ghBin: stub.binDir, ...seen };
 };
 
-// A planted .env value, and the gate's bounces as the guards word them.
-const SECRET = 'sup3rSecretValue_9f2a';
+// A token-shaped string, and the gate's bounces as the guards word them.
 const TOKEN = `ghp_${'A1b2C3d4E5f6G7h8I9j0'}`;
 const LEAK = (what) => `issue-guard: BLOCKED this gh command: the outbound text carries ${what}.`;
 const ENV_LEAK = LEAK('the value of API_SECRET from a local .env file');
@@ -183,37 +133,6 @@ const NOTES_CREATE = ['issue', 'create', '--title', NOTES_TITLE, '--body', AS_FI
 const ghHolding = (bodies, slug = 'acme/rostered') => mkGhWorld({ [slug]: Object.entries(bodies).map(([n, body]) => ({ number: Number(n), title: TITLE, body, labels: ['status:inbox'] })) });
 
 /**
- * mkWorld with the rostered repo opted in and committed: its settings, a root
- * package.json declaring a test script, and a .env holding SECRET as API_SECRET.
- * `touched: true` leaves an untracked test file, test/a.test.js, no record covers.
- */
-const mkGateWorld = ({ touched = false } = {}) => {
-  const world = mkWorld();
-  const git = (...args) => {
-    const res = spawnSync('git', args, { cwd: world.rostered, encoding: 'utf8', env: homeEnv(world.home, { PATH: process.env.PATH }) });
-    if (res.status !== 0) throw new Error(`git ${args.join(' ')}: ${res.stderr}`);
-  };
-  const files = {
-    '.workkit/settings.json': OPT_IN_SHAPES.current,
-    'package.json': '{ "private": true, "scripts": { "test": "workkit test" } }\n',
-    '.env': `API_SECRET=${SECRET}\n`,
-  };
-  for (const [rel, body] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(world.rostered, rel)), { recursive: true });
-    fs.writeFileSync(path.join(world.rostered, rel), body);
-  }
-  git('config', 'user.email', 'test@example.com');
-  git('config', 'user.name', 'Test');
-  git('add', '-A');
-  git('commit', '-q', '-m', 'init');
-  if (touched) {
-    fs.mkdirSync(path.join(world.rostered, 'test'));
-    fs.writeFileSync(path.join(world.rostered, 'test', 'a.test.js'), 'module.exports = async () => ({ passed: 1, failed: 0 });\n');
-  }
-  return world;
-};
-
-/**
  * `workkit issue <args>` through the world's kit from the rostered repo, under
  * shimEnv's env, so its `gh` is the shim in front of the stub: `input` its
  * stdin, `field` and `issues` the stub's view fixtures, `gh` runShim's, `env` variables added.
@@ -227,54 +146,10 @@ const runVerb = (world, args, {
   return { code: res.status, stdout: res.stdout || '', stderr: res.stderr || '', calls: gh ? gh.calls() : ghCalls(stub) };
 };
 
-// The session the reach cases run in; its crew record and pass files are keyed sess_a_1.
-const SESSION = { CLAUDE_CODE_SESSION_ID: 'sess-a.1' };
+// The reach guard's bounce in a session of the rostered repo, and a comment and a create on another repo.
 const REACH_BLOCK = (sub, slug, verb = 'issue') => `reach-guard: BLOCKED this gh ${verb} ${sub} on ${slug}: it makes a new issue or pull request on a repo other than this session's own (acme/rostered), and no unused word of the owner's opens one there.`;
 const OTHER_COMMENT = ['issue', 'comment', '5', '--repo', 'other/rostered', '--body', 'x'];
 const OTHER_CREATE = ['issue', 'create', '--repo', 'other/rostered', '--title', TITLE, '--body', AS_FILED];
-
-/** The session's file `<name>` under the world's markers (`claude-repos-pass`, `claude-crew-record`). */
-const sessionFile = (world, name) => path.join(world.home, '.workkit', 'markers', name, 'sess_a_1');
-
-/** Writes the session's <kind> pass (`repos`, `findings`) holding `text`. */
-const plantSessionPass = (world, kind, text) => {
-  const file = sessionFile(world, `claude-${kind}-pass`);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, text);
-};
-
-/** What the session's <kind> pass still grants, its records left out; none for no file. */
-const grantsLeft = (world, kind) => {
-  const file = sessionFile(world, `claude-${kind}-pass`);
-  return grantLines(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
-};
-
-/** Writes `settings` as the .workkit/settings.json of the repo at `dir`. */
-const writeSettings = (dir, settings) => {
-  fs.mkdirSync(path.join(dir, '.workkit'), { recursive: true });
-  fs.writeFileSync(path.join(dir, '.workkit', 'settings.json'), `${JSON.stringify(settings, null, 2)}\n`);
-};
-
-/** Writes the session's crew record rooted at `dir`, which makes `dir`'s repo the session's own. */
-const plantCrewRecord = (world, dir) => {
-  const record = sessionFile(world, 'claude-crew-record');
-  fs.mkdirSync(path.dirname(record), { recursive: true });
-  const transcript = path.join(world.home, '.claude', 'projects', 'rostered', 'sess-a.1.jsonl');
-  fs.writeFileSync(record, `${JSON.stringify({
-    session: 'sess-a.1', cwd: fs.realpathSync(dir), transcript, model: null, effort: null,
-  })}\n`);
-};
-
-/**
- * mkGateWorld with `other` (other/rostered) opted in by `otherSettings`, and the session's crew record rooted
- * at the rostered repo, so acme/rostered is the session's own; `crew: false` leaves no record.
- */
-const mkReachWorld = ({ crew = true, otherSettings = { enabled: true } } = {}) => {
-  const world = mkGateWorld();
-  writeSettings(world.other, otherSettings);
-  if (crew) plantCrewRecord(world, world.rostered);
-  return world;
-};
 
 /** The calls the stub saw of `gh issue <sub>`. */
 const subCalls = (res, sub) => res.calls.filter((c) => c[0] === 'issue' && c[1] === sub);
@@ -335,44 +210,6 @@ const runRealGh = (world, args, opts = {}) => {
   assert.strictEqual(res.code, 0, `the calling shell finished, got: ${res.stderr}`);
   return { lines, ran: fs.existsSync(marks) ? fs.readFileSync(marks, 'utf8') : null };
 };
-
-/**
- * A real `gh` in `<dir>` that reads the body it was handed, as gh reads one
- * (`-` and `@-` from stdin, else the file named), and records `{ body, token }`;
- * `take()` answers that record and clears it, null with none. `<dir>` goes on a run's `extraDirs`.
- */
-const bodyReader = (dir) => {
-  fs.mkdirSync(dir, { recursive: true });
-  const record = path.join(dir, 'read.json');
-  stubToolJs(dir, 'gh', [
-    "const fs = require('fs');",
-    'const args = process.argv.slice(2);',
-    "const from = (v) => fs.readFileSync(v === '-' ? 0 : v, 'utf8');",
-    'let body = null;',
-    'for (let i = 0; i < args.length; i += 1) {',
-    '  const arg = args[i];',
-    '  let value;',
-    "  if (['--body-file', '--input', '-F', '--field'].includes(arg)) value = args[(i += 1)];",
-    "  else if (/^(--body-file|--input|--field)=/.test(arg)) value = arg.slice(arg.indexOf('=') + 1);",
-    "  else if (/^-F./s.test(arg)) value = arg.slice(arg[2] === '=' ? 3 : 2);",
-    '  else continue;',
-    "  const field = /^([^=]+)=@(.*)$/s.exec(value);",
-    "  body = field ? from(field[2]) : from(value);",
-    '}',
-    `fs.writeFileSync(${jsPath(record)}, JSON.stringify({ body, token: process.env.GH_TOKEN ?? null }));`,
-  ].join('\n'));
-  const take = () => {
-    if (!fs.existsSync(record)) return null;
-    const got = JSON.parse(fs.readFileSync(record, 'utf8'));
-    fs.rmSync(record);
-    return got;
-  };
-  return { dir, take };
-};
-
-/** Every file under `dir` whose text holds `text`. */
-const heldIn = (dir, text) => fs.readdirSync(dir, { recursive: true }).map((rel) => path.join(dir, rel))
-  .filter((f) => fs.statSync(f).isFile() && fs.readFileSync(f, 'utf8').includes(text));
 
 // The line the shim prints under a Node that reads as v20.15.1.
 const FLOOR_LINE = 'workkit: this Node is v20.15.1; the kit needs 22.22 or newer';
@@ -1447,20 +1284,15 @@ describe('identity/gh: safety:reach-guard from any folder, on pull requests and 
     assertBounced(runShim(world, OTHER_CREATE, from), OTHER_CREATE, REACH_BLOCK('create', 'other/rostered'), 'a second create on the one grant');
   });
 
-  test('from a repo not opted in, with the session\'s root opted in, a flip out of the issue format is refused (edit case 58), while the proof and findings gates still do not run', async () => {
+  test('from a repo not opted in, with the session\'s root opted in, a flip out of the issue format (edit case 58), an unproved close and a review notes create (away cases 1 and 5) are each refused, and the real gh runs none', async () => {
     const world = mkReachWorld();
     const from = { env: SESSION, cwd: world.unrostered };
     const flip = ['issue', 'edit', '5', '--repo', 'acme/rostered', '--add-label', 'status:specced'];
     assertBounced(runShim(world, flip, { ...from, gh: ghHolding({ 5: WITHOUT_CONTRACT }) }), flip, SPEC_BLOCK(5), 'the flip');
-    const writes = [
-      [['issue', 'close', '9', '--repo', 'acme/rostered'], NO_PROOF],
-      [['issue', 'create', '--repo', 'acme/rostered', '--title', NOTES_TITLE, '--body', AS_FILED], {}],
-    ];
-    for (const [argv, fixture] of writes) {
-      const res = runShim(world, argv, { ...from, ...fixture });
-      assert.strictEqual(res.code, 0, `gh ${argv.join(' ')} passes (stderr: ${res.stderr.trim()})`);
-      assert.strictEqual(callsOf(res, argv).length, 1, `gh ${argv.join(' ')}: the real gh ran it, got ${fmtCalls(res.calls)}`);
-    }
+    const close = ['issue', 'close', '9', '--repo', 'acme/rostered'];
+    assertBounced(runShim(world, close, { ...from, ...NO_PROOF }), close, PROOF_BLOCK(9, 'be closed'), 'the unproved close');
+    const notes = [...NOTES_CREATE, '--repo', 'acme/rostered'];
+    assertBounced(runShim(world, notes, from), notes, FINDINGS_BLOCK, 'the review notes create');
   });
 
   test('a pull request URL among a gh pr write\'s arguments names its repo: a comment on another repo\'s pull request runs; gh pr create on that repo is refused', async () => {
@@ -1718,6 +1550,147 @@ describe('identity/gh: the hand-over to the real gh', () => {
         assert.deepStrictEqual(heldIn(tmp, 'nïcode'), [], `${what}: no file under the temp folder still holds the body`);
       }
     }
+  });
+
+  describe('a text the calling shell opened for gh: <(command), an open file by its number, a named pipe', () => {
+    const skip = IS_WINDOWS && 'on Windows a program is only known to read the standard input by a /dev/fd path of Git Bash\'s';
+    // bash gives the command's output to the call as a path such as /dev/fd/63.
+    const TEXT = '<(cat ../text.md)';
+
+    /**
+     * `line` typed in a bash in the rostered repo, `../text.md` holding `text`, under runShim's options: its answer,
+     * `got` what the real gh read of the call (bodyReader), and `tmp` the temp folder the run had to itself.
+     */
+    const typed = (world, line, { text = BODY, ...opts } = {}) => {
+      const real = bodyReader(path.join(world.root, 'body-gh'));
+      const tmp = mkTmp('wk-gh-fd-tmp-');
+      fs.writeFileSync(path.join(world.root, 'text.md'), text);
+      const res = runShim(world, [], { extraDirs: [real.dir], ...opts, script: line, tempDir: tmp });
+      return { ...res, got: real.take(), tmp };
+    };
+
+    test('fd case 1: the real gh reads a <(command) byte for byte through each flag the gate reads, in a Claude session and out, and no copy is left', { skip }, async () => {
+      const world = mkWorld();
+      const calls = [
+        ...['--body-file ', '--body-file=', '-F ', '-F'].map((flag) => `gh issue comment 1 ${flag}${TEXT}`),
+        ...['--input ', '-F body=@', '-Fbody=@'].map((flag) => `gh api -X POST ${COMMENTS} ${flag}${TEXT}`),
+      ];
+      for (const claude of [true, false]) {
+        for (const line of calls) {
+          const { code, stderr, got, tmp } = typed(world, line, { claude });
+          assert.deepStrictEqual([code, got?.body, heldIn(tmp, 'nïcode')], [0, BODY, []], `${claude ? 'in a Claude session' : 'outside one'}, ${line} (stderr: ${stderr.trim()})`);
+        }
+      }
+    });
+
+    test('fd case 2: a plain file opened on 3 and named /dev/fd/3 is read whole by the real gh', { skip }, async () => {
+      const { code, stderr, got } = typed(mkWorld(), 'gh issue comment 1 --body-file /dev/fd/3 3< ../text.md');
+      assert.deepStrictEqual([code, got?.body], [0, BODY], stderr);
+    });
+
+    test('fd case 3: a title and a body each from a <(command) in one gh api call reach the real gh as their own texts', { skip }, async () => {
+      const line = `gh api -X POST repos/acme/rostered/issues -F title=@<(printf 'a title') -F body=@${TEXT}`;
+      const { code, stderr, got } = typed(mkWorld(), line, { claude: false });
+      assert.deepStrictEqual([code, got?.fields], [0, { title: 'a title', body: BODY }], stderr);
+    });
+
+    test('fd case 4: a comment\'s body, a release\'s notes or a gist\'s file from a <(command) or the standard input, holding a local .env value, is refused naming the KEY, the real gh never runs, and no copy is left', { skip }, async () => {
+      for (const line of ['gh issue comment 1 --body-file <(cat .env)', 'gh release create v1 --notes-file <(cat .env)', 'gh gist create <(cat .env)', 'gh release create v1 -F - < .env']) {
+        const { code, stderr, got, tmp } = typed(mkGateWorld(), line, { claude: false });
+        assert.deepStrictEqual([code, got, heldIn(tmp, SECRET)], [1, null, []], `${line} (stderr: ${stderr.trim()})`);
+        assert.ok(stderr.includes(ENV_LEAK), `${line}: the bounce, got: ${stderr}`);
+      }
+    });
+
+    test('fd case 5: a session\'s new issue whose <(command) body lacks ## Done is refused; with the whole format GitHub holds that very text', { skip }, async () => {
+      const file = (text) => {
+        const gh = ghHolding({});
+        const { code, stderr } = typed(mkGateWorld(), `gh issue create --title '${TITLE}' --body-file ${TEXT}`, {
+          text, gh, extraDirs: [], env: SESSION,
+        });
+        return { code, stderr, filed: gh.issues('acme/rostered').map(({ body }) => body) };
+      };
+      const refused = file(WITHOUT_DONE);
+      assert.deepStrictEqual([refused.code, refused.filed], [1, []], refused.stderr);
+      assert.ok(refused.stderr.includes(NO_DONE_BLOCK), `the bounce, got: ${refused.stderr}`);
+      const whole = file(AS_FILED);
+      assert.deepStrictEqual([whole.code, whole.filed], [0, [AS_FILED]], whole.stderr);
+    });
+
+    test('fd case 6: a release\'s notes and a gist\'s file from a <(command) reach the real gh byte for byte, and no copy is left', { skip }, async () => {
+      for (const call of ['release create v1 --notes-file', 'gist create']) {
+        const { code, stderr, got, tmp } = typed(mkWorld(), `gh ${call} ${TEXT}`);
+        assert.deepStrictEqual([code, got?.body, heldIn(tmp, 'nïcode')], [0, BODY, []], `gh ${call} (stderr: ${stderr.trim()})`);
+      }
+    });
+
+    test('fd case 7: under WORKKIT_IDENTITY_OFF=1 the real gh reads a <(command) body', { skip }, async () => {
+      const { code, stderr, got } = typed(mkWorld(), `gh issue comment 1 --body-file ${TEXT}`, { env: { WORKKIT_IDENTITY_OFF: '1' } });
+      assert.deepStrictEqual([code, got?.body], [0, BODY], stderr);
+    });
+
+    test('fd case 8: in a cloud session a comment with a <(command) body is posted with that text', { skip }, async () => {
+      const api = { [`POST ${COMMENTS}`]: { status: 201, body: { id: 2001, html_url: 'https://github.com/acme/rostered/issues/1#issuecomment-2001' } } };
+      const { code, stderr, requests } = typed(mkWorld(), `gh issue comment 1 --body-file ${TEXT}`, { remote: 'true', api, extraDirs: [] });
+      assert.deepStrictEqual([code, requests.map(({ method, body }) => [method, body])], [0, [['POST', { body: BODY }]]], stderr);
+    });
+
+    test('fd case 8, a verb the cloud hands on: gh release upload v1 <(command) in a cloud session reaches the real gh as typed and is read there', { skip }, async () => {
+      const { code, stderr, got } = typed(mkWorld(), 'gh release upload v1 <(printf asset)', { remote: 'true' });
+      assert.deepStrictEqual([code, got?.argv.slice(0, -1), got?.body], [0, ['release', 'upload', 'v1'], 'asset'], stderr);
+      assert.match(got.argv.at(-1), /^\/dev\/fd\/\d+$/, 'the path bash typed for it');
+    });
+
+    test('fd case 9: a body file named by a number that is not open stops the call on the shim\'s one line, and the real gh never runs', { skip }, async () => {
+      const { code, stderr, calls } = runShim(mkWorld(), ['issue', 'comment', '1', '--body-file', '/dev/fd/41']);
+      assert.deepStrictEqual([code, calls], [1, []], stderr);
+      assert.match(stderr, /^gh: the workkit shim failed: [^\n]+\n$/, 'one line, the shim\'s own');
+    });
+
+    test('fd case 10: a gist\'s file named by a number that is not open is the real gh\'s to answer for: it gets the argument as typed', { skip }, async () => {
+      const argv = ['gist', 'create', '/dev/fd/41'];
+      assertRan(runShim(mkWorld(), argv), argv, null, 'gh gist create /dev/fd/41');
+    });
+
+    test('fd case 11: a body in a named pipe, which one read empties, reaches the real gh, and the call ends', { skip: skip || needs('mkfifo') }, async () => {
+      // The writer ends with the call, so one that nobody read is not left behind.
+      const line = 'mkfifo ../pipe; cat ../text.md > ../pipe & gh issue comment 1 --body-file ../pipe; code=$?; kill $! 2>/dev/null; exit $code';
+      const { code, stderr, got } = typed(mkWorld(), line);
+      assert.deepStrictEqual([code, got?.body], [0, BODY], stderr);
+    });
+
+    test('fd case 12: a text that only mentions such a path, and a -f field, which gh sends as it is typed, reach the real gh unchanged', { skip }, async () => {
+      for (const [argv, token] of [
+        [['issue', 'comment', '1', '--body', 'see /dev/fd/63'], 'ghs_testtoken'],
+        [['api', '-X', 'POST', COMMENTS, '-f', 'body=@/dev/fd/63'], null],
+      ]) assertRan(runShim(mkWorld(), argv), argv, token, `gh ${argv.join(' ')}`);
+    });
+
+    test('fd case 14: both lines of a <(command) given to gh secret set as its --env-file reach the real gh', { skip }, async () => {
+      const world = mkWorld();
+      const dir = path.join(world.root, 'env-gh');
+      fs.mkdirSync(dir);
+      // A real gh with no Node in it: a Node reads the --env-file on its own command line as it starts, emptying it.
+      fs.writeFileSync(path.join(dir, 'gh'), '#!/bin/sh\nfor last; do :; done\ncat "${last#--env-file=}"\n', { mode: 0o755 });
+      for (const flag of ['--env-file ', '--env-file=']) {
+        const { code, stdout, stderr } = runShim(world, [], { extraDirs: [dir], script: `gh secret set ${flag}<(printf 'A=1\\nB=2\\n')` });
+        assert.deepStrictEqual([code, stdout], [0, 'A=1\nB=2\n'], `${flag}(stderr: ${stderr.trim()})`);
+      }
+    });
+
+    test('fd case 15: an INT while a second <(command) still writes ends the shim by it, the real gh never runs, and no copy is left', { skip: skip || skipWithoutCaughtSignal() }, async (t) => {
+      const [world, stub, tmp] = [mkWorld(), makeGhStub(), mkTmp('wk-gh-fd-int-')];
+      // More than a pipe holds, so its writer leaves its mark only once the shim reads it, then waits on the case's stdin.
+      fs.writeFileSync(path.join(world.root, 'text.md'), `${BODY}${'x'.repeat(2 ** 20)}`);
+      const line = `exec gh api -X POST ${COMMENTS} -F title=@<(printf 'a tïtle: ünïcode') -F body=@<(cat ../text.md; : > ../reading; read -r _; echo two)`;
+      const shim = start(BASH, [...NO_RC, '-c', line], { cwd: world.rostered, env: shimEnv(world, stub, { tempDir: tmp }), stdin: 'open' });
+      t.after(() => shim.end('SIGKILL'));
+      await t.waitFor(() => assert.ok(fs.existsSync(path.join(world.root, 'reading')) || shim.child.exitCode !== null, `the shim read the second text, stderr: ${shim.stderr()}`), { timeout: SPAWN_TIMEOUT });
+      process.kill(shim.pid, 'SIGINT');
+      shim.child.stdin.end('go\n');
+      const { signal } = await shim.done;
+      assert.deepStrictEqual([signal, ghCalls(stub), heldIn(tmp, 'nïcode')], ['SIGINT', [], []], shim.stderr());
+    });
   });
 
   test('node shim signal: a TERM to the shim while the real gh runs reaches the real gh', { skip: skipWithoutCaughtSignal() }, async (t) => {

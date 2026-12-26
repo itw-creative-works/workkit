@@ -211,7 +211,7 @@ claude plugin install workkit@workkit
 
 ## The engine's address
 
-- The engine is the Node code in `workflow/`, with the few thin shell files git's hooks, the `git` shim and npm's script shell still need.
+- The engine is the Node code in `workflow/`, with the few thin shell files git's hooks, the `git` and `gh` shims and npm's script shell still need.
 - Its stable address is `~/.claude/workkit`, a link to the engine's `workflow/` folder, in a clone or in the plugin cache.
 
 - The daily heal installs the link itself the first time a session runs it in a repo that has workkit turned on. It does so only from a real engine (a clone of workkit or the plugin's cached copy), so a test copy never takes the machine's address, and a clone keeps it over the cache.

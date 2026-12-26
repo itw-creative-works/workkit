@@ -152,8 +152,8 @@ const loadLibs = async () => {
   delete globalThis.window;
   // github.js is the published half of the data layer and takes every seam it
   // has as an argument - the token, `fetch`, the clock - so the whole of it,
-  // including the two async doors, answers under Node. token.js is markup plus
-  // one listener, and the markup half is pure.
+  // including the two async doors, answers under Node. token.js is pure
+  // markup plus a mount that is handed the form manager it uses.
   const github = await load('github.js');
   const token = await load('token.js');
   return {

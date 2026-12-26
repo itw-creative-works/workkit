@@ -6,7 +6,7 @@
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, contextOf, passRequests, kitLogs, row, HOME, REPO, SID, MODELS, OPTED_IN, OPTED_OUT, UNANSWERED, stopNotesKey } from '../lib/mod-world.ts'
 import { heldFolder } from '../lib/mod-batch.ts'
-import { PASS_FILES } from '../lib/mod-passes.ts'
+import { PASS_FILES, heldLines } from '../lib/mod-passes.ts'
 import { FORM, formIn } from '../lib/mod-format.ts'
 
 const prompt = ($: any, text: string | undefined, extra: any = {}) => $.classic.UserPromptSubmit({
@@ -570,11 +570,12 @@ describe('classic.UserPromptSubmit: a plugin\'s prompt is no owner message', () 
 })
 
 describe('prompt.submit + classic.UserPromptSubmit: who sent a prompt is read from its origin', () => {
-  // The world and the held ASK, its reader saying yes to everything. `sent` submits a prompt as Claude Code does, which
-  // fires classic.UserPromptSubmit inside prompt.submit, and resolves that event's result. `beneath` is what a hook
-  // beneath the kit's makes of the text, null for a prompt it drops.
-  const mkSent = ($: any, on: any) => {
-    const w = mkWorld(on, { reader: () => JSON.stringify({ file: 1, ship: 1, pass: 1, compact: 1, issue: 1, asks: { k1: 'yes' }, no: [] }) })
+  // The world, its repos pass holding `held` and its reader answering `says`, yes to everything unless named. `sent` submits
+  // a prompt as Claude Code does, which fires classic.UserPromptSubmit inside prompt.submit, and resolves that event's
+  // result. `beneath` is what a hook beneath the kit's makes of the text, null for a prompt it drops.
+  const YES_TO_ALL = JSON.stringify({ file: 1, ship: 1, pass: 1, compact: 1, issue: 1, deploy: null, asks: { k1: 'yes' }, no: [] })
+  const mkSent = ($: any, on: any, { held = ASK, says = YES_TO_ALL } = {}) => {
+    const w = mkWorld(on, { reader: () => says })
     let result: any
     on('prompt.submit', async (_: any, e: any) => {
       const text = w.beneath(e.text)
@@ -582,7 +583,7 @@ describe('prompt.submit + classic.UserPromptSubmit: who sent a prompt is read fr
       result = await prompt($, text)
       return { text }
     })
-    w.files.set(REPOS, ASK)
+    w.files.set(REPOS, held)
     w.beneath = (text: string) => text
     w.sent = async (text: string, origin: any) => {
       result = undefined
@@ -592,7 +593,9 @@ describe('prompt.submit + classic.UserPromptSubmit: who sent a prompt is read fr
     return w
   }
   const PLUGIN = { kind: 'plugin', name: 'harness' }
-  const ORDERS = `file it, then ship\n${REMINDERS}`
+  // The text a chat stored with a time, which Claude Code sends when that time comes.
+  const WAKE_UP = { kind: 'scheduled-trigger' }
+  const ORDERS = `yes\nfile it, then ship\n${REMINDERS}`
   const rewritten = (text: string) => `${text} now`
   // safety:owner-pass's verdict on each prompt, in order.
   const verdicts = (w: any) => hooksLog(w).filter((l: any) => l.hook === 'safety:owner-pass' && l.event === 'UserPromptSubmit').map((l: any) => l.verdict)
@@ -601,6 +604,7 @@ describe('prompt.submit + classic.UserPromptSubmit: who sent a prompt is read fr
     ['a plugin', PLUGIN],
     ['a plugin sending as the user', { ...PLUGIN, asUser: true }],
     ['a kind the kit does not know', { kind: 'carrier-pigeon' }],
+    ['a chat\'s own wake-up', WAKE_UP],
   ] as const) {
     test(`a prompt from ${what}, with no frame line: its orders and yes grant nothing, the held ask stays, no model is asked, no reminder is handed over and the verdict is none`, async ($, on) => {
       const w = mkSent($, on)
@@ -627,11 +631,38 @@ describe('prompt.submit + classic.UserPromptSubmit: who sent a prompt is read fr
     expect([passRequests(w), w.files.has(SHIP)]).toEqual([[], false])
   })
 
-  test('a plugin\'s prompt a hook beneath the kit\'s rewrites is still no owner message: the ask stays, no model is asked, the verdict is none', async ($, on) => {
-    const w = mkSent($, on)
-    w.beneath = rewritten
-    await w.sent('yes, file it', PLUGIN)
-    expect([w.files.get(REPOS), w.modelCalls.length, verdicts(w)]).toEqual([ASK, 0, ['none']])
+  for (const [what, origin] of [['a plugin\'s prompt', PLUGIN], ['a wake-up', WAKE_UP]] as const) {
+    test(`${what} a hook beneath the kit's rewrites is still no owner message: the ask stays, no model is asked, the verdict is none`, async ($, on) => {
+      const w = mkSent($, on)
+      w.beneath = rewritten
+      await w.sent('yes, file it', origin)
+      expect([w.files.get(REPOS), w.modelCalls.length, verdicts(w)]).toEqual([ASK, 0, ['none']])
+    })
+  }
+
+  test('a wake-up holding only "ship" writes no ship pass; the same text from the composer writes it', async ($, on) => {
+    const w = mkSent($, on, { held: '' })
+    await w.sent('ship', WAKE_UP)
+    expect(w.files.has(SHIP)).toBe(false)
+    await w.sent('ship', { kind: 'composer' })
+    expect(w.files.get(SHIP)).toBe('ship')
+  })
+
+  test('a held triage, which ends at his next message: a wake-up leaves it, and his own next message ends it', async ($, on) => {
+    const w = mkSent($, on, { held: 'triage' })
+    await w.sent('look at the build', WAKE_UP)
+    expect(heldLines(w, 'repos')).toEqual(['triage'])
+    await w.sent('look at the build', { kind: 'composer' })
+    expect(heldLines(w, 'repos')).toEqual([])
+  })
+
+  test('"/loop 10m" with an order in it, typed by him: the order opens one grant, and once that is used up a firing with the same order opens none', async ($, on) => {
+    const w = mkSent($, on, { held: '', says: reply({ commit: 1 }) })
+    await w.sent('/loop 10m commit the docs', { kind: 'sdk' })
+    expect(heldLines(w, 'ship')).toEqual(['commit'])
+    w.files.set(SHIP, '')
+    await w.sent('commit the docs', WAKE_UP)
+    expect(heldLines(w, 'ship')).toEqual([])
   })
 
   test('the owner\'s own prompt rewritten the same way is read as his', async ($, on) => {

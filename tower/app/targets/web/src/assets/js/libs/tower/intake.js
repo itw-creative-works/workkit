@@ -4,7 +4,7 @@
 // refusal: only a filed issue clears the form.
 
 import { readAnyFeed, submitIntake, WRITABLE } from './api.js';
-import { selectedRepo } from './page.js';
+import { manageForm, selectedRepo } from './page.js';
 import { parseRepos } from './scope.js';
 import { esc } from './format.js';
 import { isLocalHost, lockedIntakeNotice } from './token.js';
@@ -65,7 +65,6 @@ export function mountIntake(scope = document) {
 
   const form = dialog.querySelector('[data-intake-form]');
   const select = dialog.querySelector('[data-intake-repo]');
-  const submit = dialog.querySelector('[data-intake-submit]');
   const result = dialog.querySelector('[data-intake-result]');
 
   // The roster is read when the dialog opens, not at page load: a repo added
@@ -73,24 +72,11 @@ export function mountIntake(scope = document) {
   // asked for, and a closed dialog costs the API nothing.
   dialog.addEventListener('show.bs.modal', () => { fillRepos(select); });
 
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    if (submit.disabled) return;
-
-    submit.disabled = true;
-    const label = submit.textContent;
-    submit.textContent = 'Filing…';
+  // A refusal is written into the dialog, never thrown: the form manager's own
+  // popup for a throw would come on top of it.
+  const file = async ({ data }) => {
     showResult(result, '');
-
-    const payload = {
-      repo: select.value,
-      title: form.querySelector('[name="title"]').value.trim(),
-      body: form.querySelector('[name="body"]').value.trim(),
-    };
-    const answer = await submitIntake(payload);
-
-    submit.disabled = false;
-    submit.textContent = label;
+    const answer = await submitIntake({ repo: data.repo, title: data.title.trim(), body: data.body.trim() });
 
     if (!answer.ok) {
       showResult(result, `<div class="alert alert-danger mb-0">${esc(answer.reason)}</div>`);
@@ -100,5 +86,6 @@ export function mountIntake(scope = document) {
     showResult(result, `<div class="alert alert-success mb-0">Filed - <a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a></div>`);
     form.querySelector('[name="title"]').value = '';
     form.querySelector('[name="body"]').value = '';
-  });
+  };
+  manageForm(form, { submit: file }, { submittingText: 'Filing…' });
 }

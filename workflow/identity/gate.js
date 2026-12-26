@@ -4,9 +4,9 @@
  * It reads the call from its real argv: the leak scan (safety:issue-guard) on every call but a send
  * to the secret store; where the shim found the session's gates rule (`WORKKIT_GATE_JUDGES=1`, its
  * `sessionJudges`) the reach, work folder, label, filing and text gates (safety:reach-guard, work-guard, proof-guard,
- * spec-guard, findings-guard), each through its verdict in hooks/mods; elsewhere the reach gate and the issue
- * format's, where the session's own root opted in (`reachJudges`). Code 0 passes, with the journal line of a write (the
- * program prints it on stdout) and `undo`, which gives back the grants the call took when
+ * spec-guard, findings-guard), each through its verdict in hooks/mods; elsewhere the same ones, where the session's own
+ * root opted in (`reachJudges`), all but the reach judged from that root. Code 0 passes, with the journal line of a write
+ * (the program prints it on stdout) and `undo`, which gives back the grants the call took when
  * it then ends non-zero; 1 bounces, the hook's text on stderr. The repo is the one the shim
  * resolved (`WORKKIT_GATE_REPO`), and every gh read runs the real gh (`WORKKIT_REAL_GH`), never the shim.
  */
@@ -19,7 +19,7 @@ const { ownRun, standingRuns } = require('../lib/run-id');
 const { slugFromGhRepo } = require('../slug');
 const { isCloud } = require('../lib/cloud');
 const {
-  subAt, subOf, flagWord, flagRepo, flagOn, postsNothing, cloudServed, ALIASES, ISSUE_URL, THREADS_ROUTE, repoRoute,
+  subOf, readArgv, filesOf, flagRepo, flagOn, postsNothing, cloudServed, ISSUE_URL, THREADS_ROUTE, repoRoute,
 } = require('../../hooks/mods/argv.js');
 
 const MODS = path.join(__dirname, '..', '..', 'hooks', 'mods');
@@ -27,27 +27,11 @@ const REST = path.join(__dirname, 'rest.js');
 
 const JOURNALED = new Set(['issue', 'pr', 'label']);
 
-// The flags that take no value, by `<verb> <subcommand>` (the endpoint's call
-// for api); `-h`/`--help` takes none on every call.
-const COMMENT_BOOLEANS = ['-e', '--editor', '-w', '--web', '--edit-last', '--create-if-none', '--delete-last', '--yes'];
-const BOOLEANS = {
-  'issue create': ['-w', '--web', '-e', '--editor'],
-  'issue edit': ['--remove-milestone'],
-  'issue comment': COMMENT_BOOLEANS,
-  'issue delete': ['--yes'],
-  'issue develop': ['-c', '--checkout', '-l', '--list'],
-  'pr create': ['-d', '--draft', '-w', '--web', '-f', '--fill', '--fill-first', '--fill-verbose', '--no-maintainer-edit', '--dry-run', '-e', '--editor'],
-  'pr merge': ['-m', '--merge', '-r', '--rebase', '-s', '--squash', '-d', '--delete-branch', '--auto', '--disable-auto', '--admin'],
-  'pr close': ['-d', '--delete-branch'],
-  'pr edit': ['--remove-milestone'],
-  'pr comment': COMMENT_BOOLEANS,
-  'pr review': ['-a', '--approve', '-r', '--request-changes', '-c', '--comment'],
-  'pr ready': ['--undo'],
-  'label create': ['-f', '--force'],
-  'label delete': ['--yes'],
-  'label clone': ['-f', '--force'],
-  api: ['-i', '--include', '--paginate', '--silent', '--slurp', '--verbose'],
-};
+// The most text of a call's files the leak scan takes, 1 MiB together: far past GitHub's cap on a body or a release's
+// notes, and scanned in well under a second.
+const SCAN_BYTES = 1024 * 1024;
+// The verbs whose files the leak scan alone reads, and where a long high-entropy run is common.
+const SCANNED_ALONE = new Set(['gist', 'release']);
 
 const ISSUE_PATH = repoRoute('issues/([0-9]+)(/labels(?:/([^/]+))?)?$');
 // A repo's issues route itself, where a POST files an issue.
@@ -57,25 +41,13 @@ const THREADS_PATH = repoRoute(`${THREADS_ROUTE}(?:/|$)`);
 
 const mod = (name) => require(path.join(MODS, `${name}.js`));
 
-// The words after the verb, the subcommand taken out: each flag's values by
-// its long name (`-h` as `--help`), and the positionals in order.
-function argsOf(rest, verb, key) {
-  const bools = new Set(['-h', '--help', ...(BOOLEANS[key] ?? [])]);
-  const aliases = ALIASES[verb] ?? {};
+// A call's words (readArgv): each flag's values by its long name, and the positionals in order.
+function flagsOf(argv) {
   const flags = {};
   const positionals = [];
-  const put = (name, value) => { (flags[name] ??= []).push(value); };
-  const named = (name) => aliases[name] ?? name;
-  let opts = true;
-  for (let i = 0; i < rest.length; i++) {
-    const word = rest[i];
-    if (!opts || !word.startsWith('-') || word === '-') positionals.push(word);
-    else if (word === '--') opts = false;
-    else {
-      const { name, joined } = flagWord(word);
-      if (bools.has(name)) put(name === '-h' ? '--help' : name, joined ?? true);
-      else put(named(name), joined ?? rest[++i] ?? '');
-    }
+  for (const { name, value } of readArgv(argv)) {
+    if (name === null) positionals.push(value);
+    else (flags[name] ??= []).push(value);
   }
   return { flags, positionals };
 }
@@ -158,7 +130,7 @@ const byStepsOf = (steps, sub, { reasons }) => {
 
 // An api call: its method, its write kind, the issue steps a write to an
 // issue or its labels carries, and what a POST of a new issue files.
-function apiCall(flags, positionals, repo) {
+function apiCall(flags, positionals, repo, files) {
   const endpoint = endpointOf(positionals[0], repo);
   const fields = fieldsOf(flags);
   const sends = fields.length > 0 || Boolean(flags['--input']);
@@ -191,15 +163,6 @@ function apiCall(flags, positionals, repo) {
   const dropped = at?.[5] && method === 'DELETE' ? [{ sub: 'edit', number: at[3], add: [], remove: [decodeURIComponent(at[5])] }] : [];
   // The --input JSON's part waits for the files' texts (withBodies).
   const steps = edited ? stepsOf(edited, sentOf({ ...edited, input: null }, [])) : dropped;
-  const bodyFiles = [
-    ...(flags['--input'] ?? []),
-    ...(flags['--field'] ?? []).map(String).filter((pair) => pair.includes('=@')).map((pair) => pair.slice(pair.indexOf('=@') + 2)),
-  ];
-  // The body files a graphql document can ride in: an --input body (its `query`) and `-F query=@<file>`.
-  const queryFiles = [
-    ...(flags['--input'] ?? []),
-    ...(flags['--field'] ?? []).map(String).filter((pair) => pair.startsWith('query=@')).map((pair) => pair.slice('query=@'.length)),
-  ].map(String);
   return {
     ...byStepsOf(steps, graphql ? 'graphql' : method.toLowerCase(), given),
     repo: under ? `${under[1]}/${under[2]}` : repo,
@@ -207,8 +170,8 @@ function apiCall(flags, positionals, repo) {
     ids: graphql ? nodeIds(fields.map((f) => f.value)) : [],
     numbers: at ? [at[3]] : [],
     title: null,
-    bodyFiles,
-    queryFiles,
+    // The body files a graphql document can ride in: an --input body (its `query`) and `-F query=@<file>`.
+    queryFiles: files.filter(({ key }) => key === null || key === 'query').map(({ file }) => file),
     documents,
     method,
     endpoint,
@@ -231,12 +194,13 @@ function apiCall(flags, positionals, repo) {
  * @returns {object}
  */
 function classify(argv, repo = '') {
-  const [verb = '', ...rest] = argv;
-  const at = verb === 'api' ? -1 : subAt(rest);
-  const sub = at >= 0 ? subOf(argv) : '';
-  const { flags, positionals } = argsOf(rest.filter((_, i) => i !== at), verb, verb === 'api' ? 'api' : `${verb} ${sub}`);
+  const [verb = ''] = argv;
+  const { flags, positionals } = flagsOf(argv);
+  const files = filesOf(argv);
+  const bodyFiles = files.map(({ file }) => file);
   const help = flagOn(flags['--help']);
-  if (verb === 'api') return { verb, ...apiCall(flags, positionals, repo), ...(help ? { kind: 'read' } : {}) };
+  if (verb === 'api') return { verb, ...apiCall(flags, positionals, repo, files), bodyFiles, ...(help ? { kind: 'read' } : {}) };
+  const sub = subOf(argv);
   let urlRepo = '';
   const numbers = [];
   for (const word of verb === 'label' ? [] : positionals) {
@@ -267,9 +231,9 @@ function classify(argv, repo = '') {
   const steps = numbers.map((number) => ({
     sub, number, add: labeled ? add : [], remove: labeled ? remove : [], ...(sub === 'edit' ? textEdits(given.title !== null, given.body !== null) : {}),
   }));
-  const files = verb === 'issue' && sub === 'create';
+  const isFiling = verb === 'issue' && sub === 'create';
   // An issue create names no number yet, so its one step carries the title instead.
-  if (files) steps.push({ sub, number: null, add, remove, title });
+  if (isFiling) steps.push({ sub, number: null, add, remove, title });
   return {
     verb,
     sub,
@@ -280,11 +244,11 @@ function classify(argv, repo = '') {
     add,
     remove,
     title,
-    bodyFiles: (flags['--body-file'] ?? []).map(String),
+    bodyFiles,
     method: null,
     endpoint: null,
     steps,
-    filed: files ? given : null,
+    filed: isFiling ? given : null,
     edited: verb === 'issue' && sub === 'edit' ? given : null,
     nothingBuilt: sub === 'close' && (reason === 'not planned' || reason === 'duplicate' || Boolean(flags['--duplicate-of'])),
     // `checkout`, which the shim keeps the owner's as a pr subcommand, writes no journal line either.
@@ -321,7 +285,7 @@ function factsIn(cwd, env) {
     const handed = { WORKKIT_REAL_GH: gh, GH_REPO: flagRepo(argv) || env.WORKKIT_GATE_REPO || '' };
     return io.run([process.execPath, REST, ...argv.slice(1)], { ...init, env: { ...init.env, ...handed } });
   };
-  return mod('facts').bashFacts({ ...io, run }, env, { cwd });
+  return { ...mod('facts').bashFacts({ ...io, run }, env, { cwd }), readRange: io.readRange };
 }
 
 // A call whose whole job is sending a value to GitHub's encrypted store, which
@@ -332,13 +296,40 @@ const STORE_PATH = /\/actions\/(?:secrets|variables)(?:\/|$)/;
 const sendsToStore = (call) => STORE_VERBS.has(call.verb)
   || (call.verb === 'api' && call.kind === 'write' && STORE_PATH.test(call.endpoint));
 
-// Every body file the call sends and its text, as gh reads it.
+// A part of a file pattern as a test of a name, gh's way (Go's): `*`, `?`, a `[a-z]` set and `\` before a mark. A leading dot
+// is no exception there, and Node's own glob leaves it out.
+const WILD = /[*?[]/;
+const fits = (part) => {
+  const source = part.replace(/\\(.)|\[(\^?)([^\]]+)\]|([*?])|[.+^${}()|[\]\\]/g, (mark, escaped, not, set, wild) => {
+    if (wild) return wild === '*' ? '.*' : '.';
+    return set ? `[${not}${set.replaceAll('[', '\\[')}]` : `\\${escaped ?? mark}`;
+  });
+  const whole = new RegExp(`^${source}$`, 's');
+  return (name) => whole.test(name);
+};
+
+// The files a gist's name stands for: gh expands a pattern itself, so a quoted one reaches it whole. `list` names a folder's files.
+async function matched(file, list) {
+  if (!WILD.test(file)) return [file];
+  let found = [file.startsWith('/') ? '/' : ''];
+  for (const part of file.split('/').filter(Boolean)) {
+    const names = async (folder) => (WILD.test(part) ? (await list(folder || '.')).filter(fits(part)) : [part]);
+    found = (await Promise.all(found.map(async (folder) => (await names(folder)).map((name) => path.posix.join(folder, name))))).flat();
+  }
+  return found;
+}
+
+// Every file whose text the call sends and its text, as gh reads it: whole for the gates, and for the leak scan alone no
+// more than it takes, `isCut` where more is left.
 async function bodiesOf(call, facts, platform) {
   const { absolutePath, shellDirOf } = mod('markers');
+  const at = (file) => (absolutePath(file) ? shellDirOf(file, facts.env, platform) : `${facts.cwd}/${file}`);
+  const named = call.verb === 'gist' ? (await Promise.all(call.bodyFiles.map((file) => matched(file, (dir) => facts.list(at(dir)))))).flat() : call.bodyFiles;
   const bodies = [];
-  for (const file of call.bodyFiles) {
-    const text = await facts.read(absolutePath(file) ? shellDirOf(file, facts.env, platform) : `${facts.cwd}/${file}`);
-    if (text !== null) bodies.push({ file, text });
+  for (const file of named) {
+    const bytes = SCANNED_ALONE.has(call.verb) ? await facts.readRange(at(file), 0, SCAN_BYTES + 1) : null;
+    const text = bytes === null ? await facts.read(at(file)) : Buffer.from(bytes).toString();
+    if (text !== null) bodies.push({ file, text, isCut: bytes !== null && bytes.length > SCAN_BYTES });
   }
   return bodies;
 }
@@ -372,11 +363,10 @@ function inputSteps({ edited, sub }, bodies) {
   return byStepsOf(stepsOf(edited, sent), sub, sent);
 }
 
-// The call with what its body files hold: the issue it files (`filing`), the text it edits (`edit`), the steps of an
-// --input JSON (inputSteps), and a graphql call's query.
-// A query file's document (queryFiles) joins the call's `documents`, a mutation there makes it a write, and each
-// node id in any of them is one it names. A query file that did not read (`unread`) may hold a mutation, so it counts as a write;
-// a creating call's every body file that did not read counts too, since its repository's id may ride in it.
+// The call with what its body files hold: the issue it files (`filing`), the text it edits (`edit`), an --input JSON's steps
+// (inputSteps), and a graphql call's query, whose files' documents join `documents` and node ids `ids`. A query file that did
+// not read (`unread`) may hold a mutation, so it counts as a write; a creating call's every body file that did not
+// counts too, since its repository's id may ride in it.
 function withBodies(classified, bodies) {
   const call = {
     ...classified, ...inputSteps(classified, bodies), filing: filingOf(classified, bodies), edit: editOf(classified, bodies),
@@ -397,10 +387,20 @@ function withBodies(classified, bodies) {
   };
 }
 
-// The leak scan over the argv and every body file it sends.
+// The leak scan over the argv and SCAN_BYTES of the text its files send, against the `.env` files of the call's folder and of
+// the session's own project root; one it lets through with more text than that says so.
 async function leakOf(argv, bodies, facts) {
   const { leakVerdict, leakFacts } = mod('issue-guard');
-  return leakVerdict({ text: argv.join('\n'), bodies, parseEnv, ...(await leakFacts(facts)) });
+  const known = await leakFacts({ ...facts, sessionRoot: await mod('own-repos').sessionRoot(facts) });
+  let left = SCAN_BYTES;
+  const scanned = bodies.map(({ text }) => {
+    const part = text.slice(0, left);
+    left -= part.length;
+    return part;
+  });
+  const verdict = leakVerdict({ text: argv.join('\n'), bodies: scanned, hasRuns: SCANNED_ALONE.has(argv[0]), parseEnv, ...known });
+  if (verdict !== null || !bodies.some(({ text, isCut }, i) => isCut || scanned[i].length < text.length)) return verdict;
+  return { context: 'issue-guard: the files this call sends hold more than 1 MB, and only the first 1 MB was scanned for secrets.' };
 }
 
 // The reach-guard's verdict on a creation it judges (creates), with the grants it spends as `takes`; null for any other
@@ -477,11 +477,11 @@ function flipTakes(call) {
     })));
 }
 
+// Whether a call makes a new issue or pull request by its own verb, what the work folder is asked for.
+const opensItem = (call) => call.kind === 'write' && call.sub === 'create' && ['issue', 'pr'].includes(call.verb);
+
 // The work-guard's verdict on a new issue or pull request (workCreateVerdict); null for any other call.
-async function workGate(call, facts) {
-  if (call.kind !== 'write' || call.sub !== 'create' || !['issue', 'pr'].includes(call.verb)) return null;
-  return mod('work-guard').workCreateVerdict(facts, call.verb);
-}
+const workGate = async (call, facts) => (opensItem(call) ? mod('work-guard').workCreateVerdict(facts, call.verb) : null);
 
 // Some verdicts, and where none refuses the call, the grants they let it through on (`takes`) taken for this process's run
 // (takeFor), its answer the last. A call some run started goes on that run's record, and uses nothing up.
@@ -506,29 +506,37 @@ async function inOrder(gates) {
 // folder a creation needs (workGate), then the Bash chain's order: proof, spec, findings; the grants last, so a refused
 // call uses none.
 const sessionGates = async (call, facts, words) => withTaken(await inOrder([
-  () => graphqlGate(call), () => reachGate(call, facts, words), () => workGate(call, facts), () => issueGates(call, facts, words),
+  () => graphqlGate(call), () => reachGate(call, facts, words), () => workGate(call, facts), () => issueGates(withTarget(call, facts), facts, words),
 ]), facts, words);
 
-// The gates a call from a folder in no opted-in repo meets where the session's own root opted in (reachJudges): the
-// reach's, and the issue format's, whose own fault never stops it here.
+// The gates a call from a folder in no opted-in repo meets where the session's own root opted in (reachJudges): those of
+// sessionGates, in its order. The work folder's and the issue's judge it from that root (`atRoot`), as if it ran there, and
+// only on a repo that takes part, which an edit's own gate asks itself.
 async function awayGates(call, facts, words) {
   if (call.kind !== 'write' || !(await mod('reach-guard').reachJudges(facts))) return [];
+  const atRoot = { ...facts, cwd: await mod('own-repos').sessionRoot(facts) };
+  const asked = withTarget(call, atRoot);
+  const isOurs = async () => !(opensItem(call) || movesIssue(call)) || (await asked.target()).takesPart;
   return withTaken(await inOrder([
     () => graphqlGate(call), () => reachGate(call, facts, words),
-    () => failsOpen(async () => formatGate(call, await labelSteps(call, facts, false))), () => editGate(call, facts, false),
+    async () => (await isOurs() ? inOrder([() => workGate(call, atRoot), () => issueGates(asked, atRoot, words, { isAway: true })]) : []),
   ]), facts, words);
 }
 
-// What a call's repo is to a filing, a flip and an edit: whether it takes part in the kit (the repo of the root that opted
-// in, the cwd's (`isHere`) or the session's; an opted-in one on the roster; the home repo), and whether it is the public
-// repo this one or the session's pairs with, whose statuses are the kit's copies, on text a stranger wrote.
-async function targetOf(repo, facts, isHere) {
-  const {
-    own, here, pair, herePair, root, session,
-  } = await mod('own-repos').ownRepos(facts);
+// The call with what its repo is (targetOf) as `target`, read once whichever gate asks it first, since it asks git.
+function withTarget(call, facts) {
+  let made = null;
+  return { ...call, target: () => (made ??= targetOf(call.repo, facts)) };
+}
+
+// What a call's repo is to a filing, a flip and an edit: whether it takes part in the kit (the repo of the facts' folder,
+// which opted in; an opted-in one on the roster; the home repo), and whether it is the public repo this one or the
+// session's pairs with, whose statuses are the kit's copies, on text a stranger wrote.
+async function targetOf(repo, facts) {
+  const { own, here, pair, herePair, root } = await mod('own-repos').ownRepos(facts);
   const isOneOf = (slugs) => slugs.some((slug) => mod('optin').ghRepoIsHere(repo, slug));
   return {
-    takesPart: require('../lib/reach').inReach(repo, isHere ? root : session) === true,
+    takesPart: require('../lib/reach').inReach(repo, root) === true,
     isCopy: isOneOf([pair, herePair]) && !isOneOf([own, here]),
   };
 }
@@ -539,11 +547,17 @@ const flips = (step) => step.sub === 'edit' && step.add.some((label) => label.st
 // Whether a step is one a public copy takes from its private issue, where it was judged: a status, or the close.
 const copied = (step) => flips(step) || step.sub === 'close';
 
-// The steps the label gates judge: an issue's alone, an api issue write as the edit or close it makes, and no copied one of
-// a public copy; and what the call's repo is to them (targetOf), null for a call that files, flips and closes nothing.
-async function labelSteps(call, facts, isHere) {
-  const named = call.verb === 'issue' || call.verb === 'api' ? call.steps : [];
-  const target = call.filing || named.some(copied) ? await targetOf(call.repo, facts, isHere) : null;
+// The steps a call names of an issue, an api issue write as the edit or close it makes; none for any other verb.
+const issueSteps = (call) => (call.verb === 'issue' || call.verb === 'api' ? call.steps : []);
+
+// Whether a call files, flips or closes an issue, which the label gates judge by what its repo is.
+const movesIssue = (call) => Boolean(call.filing) || issueSteps(call).some(copied);
+
+// The steps the label gates judge: an issue's alone (issueSteps), and no copied one of a public copy; and what the call's
+// repo is to them (`target`), null for a call that moves no issue.
+async function labelSteps(call) {
+  const named = issueSteps(call);
+  const target = movesIssue(call) ? await call.target() : null;
   return { target, steps: target?.isCopy ? named.filter((step) => !copied(step)) : named };
 }
 
@@ -567,19 +581,20 @@ async function formatGate(call, { target, steps }) {
 }
 
 // The verdict on a new title or body, on a repo that takes part and is no public copy.
-const editGate = (call, facts, isHere) => failsOpen(async () => {
+const editGate = (call) => failsOpen(async () => {
   if (!call.edit) return null;
-  const { takesPart, isCopy } = await targetOf(call.repo, facts, isHere);
+  const { takesPart, isCopy } = await call.target();
   if (!takesPart || isCopy) return null;
   return mod('spec-guard').specVerdict({ steps: call.steps, edit: call.edit, repo: call.repo, facts: { issueViews: call.reads.views } });
 });
 
-// The label, filing and text gates, in the Bash chain's order: proof, spec, findings.
-async function issueGates(call, facts, words) {
+// The label, filing and text gates, in the Bash chain's order: proof, spec, findings. A call from a folder in no opted-in
+// repo (`isAway`) is never stopped by a fault of the issue format's own check.
+async function issueGates(call, facts, words, { isAway = false } = {}) {
   const { cwd } = facts;
   const repo = call.repo;
   const verdicts = [];
-  const judged = await labelSteps(call, facts, true);
+  const judged = await labelSteps(call);
   const { steps } = judged;
   const isProofs = ({ sub, add }) => (sub === 'close' && !call.nothingBuilt)
     || (sub === 'edit' && ['status:qa', 'status:complete'].some((label) => add.includes(label)));
@@ -595,7 +610,8 @@ async function issueGates(call, facts, words) {
     verdicts.push(await proofVerdict({ steps: proofSteps, cwd, repo, facts: { ...proof, issueViews: call.reads.keeping(proof.issueViews) } }));
     if (verdicts.at(-1)?.deny) return verdicts;
   }
-  verdicts.push(...(await inOrder([() => formatGate(call, judged), () => editGate(call, facts, true)])));
+  const format = () => formatGate(call, judged);
+  verdicts.push(...(await inOrder([isAway ? () => failsOpen(format) : format, () => editGate(call)])));
   if (verdicts.some((verdict) => verdict?.deny)) return verdicts;
   if (!steps.some((s) => s.sub === 'create')) return verdicts;
   const { findingsVerdict, findingsRouteOf } = mod('findings-guard');
@@ -630,7 +646,7 @@ async function judge([given = '', ...argv], env, { platform = process.platform, 
   const facts = factsIn(cwd, env);
   const bodies = sendsToStore(classified) ? [] : await bodiesOf(classified, facts, platform);
   const call = { ...withBodies(classified, bodies), reads: issueReads(facts) };
-  const verdicts = [sendsToStore(call) ? null : await leakOf(argv, bodies.map(({ text }) => text), facts)];
+  const verdicts = [sendsToStore(call) ? null : await leakOf(argv, bodies, facts)];
   const words = await wordsOf(facts);
   if (!verdicts[0]?.deny) verdicts.push(...(await gatesOf(call, facts, env, words)));
   const denied = verdicts.find((verdict) => verdict?.deny);

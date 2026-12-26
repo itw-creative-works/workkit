@@ -91,14 +91,14 @@ const isFile = (file) => {
   }
 };
 
-/** `file`'s first line when it starts `#!`, else null. */
+/** `file`'s first two lines when it starts `#!`, else null. */
 const shebangOf = (file) => {
   let fd;
   try {
     fd = fs.openSync(file, 'r');
     const head = Buffer.alloc(256);
-    const line = head.subarray(0, fs.readSync(fd, head, 0, head.length, 0)).toString().split(/\r?\n/)[0];
-    return line.startsWith('#!') ? line : null;
+    const lines = head.subarray(0, fs.readSync(fd, head, 0, head.length, 0)).toString().split(/\r?\n/, 2);
+    return lines[0].startsWith('#!') ? lines : null;
   } catch {
     return null;
   } finally {
@@ -106,8 +106,14 @@ const shebangOf = (file) => {
   }
 };
 
-/** Whether a `#!` line names node: `#!/usr/bin/env node`, or an interpreter path ending `/node` or `/node.exe`, in any letter case. */
-const namesNode = (line) => /^#!\s*(?:\S*\/env\s+node|\S*\/node(?:\.exe)?)(?:\s|$)/i.test(line);
+// Line 2 of a node file sh starts (identity/gh): `:` and an exec to sh, a string and a comment to node.
+const SH_TO_NODE = `':' //; exec node -- "$0" "$@"`;
+
+/**
+ * Whether a file's first two lines hand it to node: a `#!` line naming it (`#!/usr/bin/env node`, or an
+ * interpreter path ending `/node` or `/node.exe`, in any letter case), or SH_TO_NODE.
+ */
+const namesNode = ([line, next]) => /^#!\s*(?:\S*\/env\s+node|\S*\/node(?:\.exe)?)(?:\s|$)/i.test(line) || next === SH_TO_NODE;
 
 /**
  * Git Bash, found as script-shell.cs's FindBash finds it: the first bash.exe on
@@ -135,11 +141,10 @@ const noGitBash = (program) => {
   throw Object.assign(new Error(message), { code: 'ENOENT' });
 };
 
-/** The program an extensionless `file` runs under: node for a node `#!` line, Git Bash for any other, else null. */
-const runnerOf = (file, gitBash) => {
-  const line = shebangOf(file);
-  if (line === null) return null;
-  return namesNode(line) ? process.execPath : gitBash();
+/** The program an extensionless file runs under, from its first `lines` (shebangOf): node for one they hand to node, Git Bash for any other `#!` file, else null. */
+const runnerOf = (lines, gitBash) => {
+  if (lines === null) return null;
+  return namesNode(lines) ? process.execPath : gitBash();
 };
 
 /**
@@ -151,7 +156,7 @@ const foundOn = (name, searchPath, gitBash) => {
   for (const dir of pathDirs(searchPath)) {
     for (const ext of WINDOWS_EXTS) {
       const file = path.join(dir, `${name}${ext}`);
-      if (isFile(file) && (path.extname(file) !== '' || runnerOf(file, gitBash) !== null)) return file;
+      if (isFile(file) && (path.extname(file) !== '' || runnerOf(shebangOf(file), gitBash) !== null)) return file;
     }
   }
   return null;
@@ -216,8 +221,11 @@ const launchOf = (cmd, args, options, { platform = PLATFORM, parentEnv = process
   const located = program !== cmd || /[\\/]/.test(cmd);
   const ext = path.extname(program).toLowerCase();
   let launch = { file: program, args: argv.map(windowsQuoted) };
-  if (ext === '' && located && shebangOf(program) !== null) {
-    launch = { file: runnerOf(program, gitBash) ?? noGitBash(program), args: [program, ...argv].map(windowsQuoted) };
+  const lines = ext === '' && located ? shebangOf(program) : null;
+  if (lines !== null) {
+    // The `--` of SH_TO_NODE: past it node takes no flag of the program's as its own.
+    const lead = lines[1] === SH_TO_NODE ? ['--'] : [];
+    launch = { file: runnerOf(lines, gitBash) ?? noGitBash(program), args: [...lead, program, ...argv].map(windowsQuoted) };
   } else if (ext === '.cmd' || ext === '.bat') {
     const quoted = NPM_CMD_SHIM.test(program) ? cmdShimQuoted : cmdQuoted;
     const line = [cmdCommand(program), ...argv.map(quoted)].join(' ');

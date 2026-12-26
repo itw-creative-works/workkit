@@ -5,8 +5,9 @@
 // GraphQL document itself test/hooks/graphql.test.js's. And for judge, in this process and as the gate's own: the grants a
 // call takes for its run, every one or none, two calls at once among them (the refusals' words: takeFor in
 // test/hooks/owner-pass.test.js); the owner's go and pass on an issue, held as marks, which a flip of it uses up;
-// no-folder creates; the steps an --input JSON makes; and the issue format asked of a call from any folder.
+// no-folder creates; the steps an --input JSON makes; the leak scan; and the session's gates on a call from any folder.
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
@@ -26,6 +27,8 @@ const { writePasses } = require('../../../workflow/identity/pass-write.js');
 const { refusalMiss } = require('../../lib/mod-fixtures.mjs');
 const { holdWork } = require('../../lib/held-work');
 const { underEnv } = require('../../lib/under-env');
+const { plantPkgRecord } = require('../../lib/suite-record');
+const { BLOCK: PROOF_BLOCK, QA_BLOCK } = require('../../hooks/proof-guard/helpers');
 const {
   TITLE, AS_FILED, WITHOUT_DONE, SMALL_ITEM, OLD_SHAPE,
 } = require('../../tower/spec-bodies');
@@ -37,6 +40,16 @@ const CWD_REPO = 'cwd/repo';
 
 // The title of a review notes issue, whose create files findings.
 const NOTES_TITLE = 'review notes from the 0.3.0 ship: findings not fixed';
+
+// The comment line that proves an issue.
+const PROOF = 'Proof: unit: npm test -- test/a.test.js';
+
+/** Leaves a touched test file in the repo at `root`, which no green run is recorded for. */
+const touchTest = (root) => {
+  fs.mkdirSync(path.join(root, 'test'));
+  fs.writeFileSync(path.join(root, 'package.json'), '{ "scripts": { "test": "node test" } }\n');
+  fs.writeFileSync(path.join(root, 'test', 'a.test.js'), '// a case\n');
+};
 
 /** The classifier's answer, its kind, repo and steps alone, each number as text. */
 const read = (argv) => {
@@ -288,7 +301,6 @@ describe('identity/gate: a yes worth three creations, and the marks an issue\'s 
     return at;
   };
   const flip = (label) => ['issue', 'edit', '7', '--add-label', `status:${label}`];
-  const PROOF = 'Proof: unit: npm test -- test/a.test.js';
   /** passAt's answer with a real gh, `gh`, that holds #7, in the issue format, its one comment `comment` and its labels `labels`, so no call asks this machine's. */
   const ghAnswering = (at, comment = 'looks good to me', labels = []) => {
     const gh = mkGhWorld({ [CWD_REPO]: [{ number: 7, title: TITLE, body: SMALL_ITEM, comments: [{ author: 'octocat', body: comment }], labels }] });
@@ -365,10 +377,7 @@ describe('identity/gate: a yes worth three creations, and the marks an issue\'s 
       const codes = [];
       for (const status of ['qa', 'building']) {
         const world = at(status);
-        // A touched test file with no green run recorded.
-        fs.mkdirSync(path.join(world.root, 'test'));
-        fs.writeFileSync(path.join(world.root, 'package.json'), '{ "scripts": { "test": "node test" } }\n');
-        fs.writeFileSync(path.join(world.root, 'test', 'a.test.js'), '// a case\n');
+        touchTest(world.root);
         codes.push((await judgeIn(world, listing('qa', '-f', `body=${SMALL_ITEM}`), CWD_REPO)).code);
         if (status === 'qa') assert.deepStrictEqual(world.gh.queried(), [`${CWD_REPO}#7`], 'read once');
       }
@@ -447,7 +456,7 @@ describe('identity/gate: a create by a chat holding no work folder', () => {
   });
 });
 
-describe('identity/gate: an issue out of the format, written from any folder and in an --input JSON', () => {
+describe('identity/gate: the gates from any folder, and an issue out of the format in an --input JSON', () => {
   // `mine` opted in with origin CWD_REPO, `plain` (cwd/plain) not, `none` in no repo, and a machine folder beside them.
   const seed = seeded((dir) => {
     for (const [name, slug] of [['mine', CWD_REPO], ['plain', 'cwd/plain']]) {
@@ -461,33 +470,39 @@ describe('identity/gate: an issue out of the format, written from any folder and
   });
 
   /**
-   * The gate on `argv`, a call on CWD_REPO from the folder `from`, by chat s-1 started in `session`: its code and what it
-   * said. The session's gates rule by the call's folder only in `mine`, as the shim says; GitHub holds one old issue, 7,
-   * with no proof.
+   * The gate on `argv`, a call on `repo` (CWD_REPO by default) from the folder `from`, by chat s-1 started in `session`:
+   * its code, what it said, the stand-in gh and the machine folder. The session's gates rule by the call's folder only in
+   * `mine`, as the shim says; GitHub holds one old issue on `repo`, 7, with no proof, `issue` its parts that differ.
+   * `holds: false` leaves the chat no work folder, `plant` adds files to the world, and `env` changes variables.
    */
-  const judgedFrom = async (t, from, session, argv) => {
+  const judgedFrom = async (t, from, session, argv, {
+    repo = CWD_REPO, issue = {}, holds = true, plant = () => {}, env: changed = {},
+  } = {}) => {
     const dir = mkTmp('gate-from-');
     seed(dir);
     const at = (name) => fs.realpathSync(path.join(dir, name));
     const machine = path.join(at('home'), '.workkit');
     fs.writeFileSync(path.join(machine, '.repos.json'), `${JSON.stringify({ repos: { [gitPath(at('mine'))]: 'enabled' } })}\n`);
-    holdWork(gitPath(at('mine')), 's-1', machine);
+    if (holds) holdWork(gitPath(at('mine')), 's-1', machine);
+    plant({ mine: at('mine'), from: at(from), machine });
     const record = path.join(machine, 'markers', 'claude-crew-record', 's_1');
     fs.mkdirSync(path.dirname(record), { recursive: true });
     fs.writeFileSync(record, `${JSON.stringify({
       session: 's-1', cwd: at(session), transcript: path.join(at('home'), 's-1.jsonl'), model: null, effort: null,
     })}\n`);
-    const gh = mkGhWorld({ [CWD_REPO]: [{ number: 7, title: TITLE, body: OLD_SHAPE, labels: ['status:inbox'] }] });
+    const gh = mkGhWorld({ [repo]: [{ number: 7, title: TITLE, body: OLD_SHAPE, labels: ['status:inbox'], ...issue }] });
     const env = nodeHomeEnv(at('home'), {
       PATH: process.env.PATH, WORKKIT_USER_DIR: machine, CLAUDE_CODE_SESSION_ID: 's-1', CLAUDECODE: '1',
-      WORKKIT_GATE_REPO: CWD_REPO, WORKKIT_REAL_GH: path.join(gh.binDir, 'gh'), ...(from === 'mine' ? { WORKKIT_GATE_JUDGES: '1' } : {}),
+      WORKKIT_GATE_REPO: repo, WORKKIT_REAL_GH: path.join(gh.binDir, 'gh'), ...(from === 'mine' ? { WORKKIT_GATE_JUDGES: '1' } : {}), ...changed,
     });
     const told = [];
     const stderr = t.mock.method(process.stderr, 'write', (text) => { told.push(String(text)); return true; });
     // The roster is read by the process's own machine folder (workflow/lib/reach.js), as in the shim.
     const { code } = await underEnv({ WORKKIT_USER_DIR: machine }, () => require(GATE).judge([at(from), ...argv], env));
     stderr.mock.restore();
-    return { code, told: told.join('') };
+    return {
+      code, told: told.join(''), gh, machine,
+    };
   };
 
   test('case 57: an --input JSON that adds status:specced to an old issue is refused as that flip, and one that closes an issue with no Proof: line by safety:proof-guard, as the field does', async (t) => {
@@ -543,5 +558,167 @@ describe('identity/gate: an issue out of the format, written from any folder and
       const { code, told } = await judgedFrom(t, 'none', 'plain', argv);
       assert.strictEqual(code, 0, `${what}, got: ${told}`);
     }
+  });
+
+  // The owner's own terminal: no Claude session, and no session id.
+  const OWNER = { CLAUDECODE: undefined, CLAUDE_CODE_SESSION_ID: undefined };
+
+  describe('the leak scan', () => {
+    const LEAK_OF = (what) => `issue-guard: BLOCKED this gh command: the outbound text carries ${what}.`;
+    const LEAK = LEAK_OF('the value of API_SECRET from a local .env file');
+    const LEAKING = 'the key is sup3rSecretValue_9f2a\n';
+    /** The chat's repo with a .env, whose value LEAKING holds, and two files beside it, one holding that value. */
+    const plant = ({ mine }) => {
+      fs.writeFileSync(path.join(mine, '.env'), 'API_SECRET=sup3rSecretValue_9f2a\n');
+      fs.writeFileSync(path.join(mine, 'leaking.md'), LEAKING);
+      fs.writeFileSync(path.join(mine, 'clean.md'), 'The window is drawn once.\n');
+    };
+
+    test('leak case 1: a release\'s notes file, at its create and its edit, and a gist\'s file are refused holding a local .env value, and go through clean', async (t) => {
+      const calls = [
+        (file) => ['release', 'create', 'v1', '-F', file],
+        (file) => ['release', 'create', 'v1', `--notes-file=${file}`],
+        (file) => ['release', 'edit', 'v1', '--notes-file', file],
+        (file) => ['release', 'edit', 'v1', `-F${file}`],
+        (file) => ['gist', 'create', file],
+        (file) => ['gist', 'create', '--desc', 'the log', 'clean.md', file],
+      ];
+      for (const call of calls) {
+        for (const [file, code] of [['leaking.md', 1], ['clean.md', 0]]) {
+          const run = await judgedFrom(t, 'mine', 'mine', call(file), { plant });
+          assert.deepStrictEqual([run.code, run.told.includes(LEAK)], [code, code === 1], `gh ${call(file).join(' ')}, got: ${run.told}`);
+        }
+      }
+    });
+
+    test('leak case 2: from a folder in no repo, a chat\'s comment holding a value of its own repo\'s .env is refused; the same text from the owner\'s own terminal runs', async (t) => {
+      const comment = ['issue', 'comment', '7', '--repo', CWD_REPO, '--body', LEAKING];
+      for (const [env, code] of [[{}, 1], [OWNER, 0]]) {
+        const run = await judgedFrom(t, 'none', 'mine', comment, { plant, env });
+        assert.deepStrictEqual([run.code, run.told.includes(LEAK)], [code, code === 1], run.told);
+      }
+    });
+
+    /** The gate on `argv` from the chat's own repo, where the file sent.txt holds `text`. */
+    const sending = (t, text, argv) => judgedFrom(t, 'mine', 'mine', argv, { plant: ({ mine }) => fs.writeFileSync(path.join(mine, 'sent.txt'), text) });
+
+    test('leak case 3: an --input body over the 1 MB the scan reads is still judged whole: a graphql query runs, and a close of an issue with no Proof: comment is refused', async (t) => {
+      // The filler comes first, so what decides the call sits past the first 1 MB.
+      const filler = 'a plain line. '.repeat(80_000);
+      const query = await sending(t, JSON.stringify({ variables: { filler }, query: 'query { viewer { login } }' }), ['api', 'graphql', '--input', 'sent.txt']);
+      assert.strictEqual(query.code, 0, `the query runs, got: ${query.told}`);
+      const close = await sending(t, JSON.stringify({ filler, state: 'closed' }), ['api', '-X', 'PATCH', `repos/${CWD_REPO}/issues/7`, '--input', 'sent.txt']);
+      assert.strictEqual(close.code, 1, `the close is refused, got: ${close.told}`);
+      assert.ok(close.told.includes(PROOF_BLOCK(7, 'be closed')), `the proof guard's words, got: ${close.told}`);
+    });
+
+    test('leak case 4: a gist\'s file and a release\'s notes may hold a long random run, an embedded image or a sha512, but no token; an issue\'s body may hold neither', async (t) => {
+      const gist = ['gist', 'create', 'sent.txt'];
+      const notes = ['release', 'create', 'v1', '--notes-file', 'sent.txt'];
+      const issue = ['issue', 'create', '--title', TITLE, '--body-file', 'sent.txt'];
+      const digest = crypto.createHash('sha512').update('a file').digest('base64');
+      const RUN = LEAK_OF('a long high-entropy run');
+      const TOKEN = LEAK_OF('a GitHub token-shaped string');
+      for (const [text, wanted] of [
+        [`<img src="data:image/png;base64,iVBORw0KGgo${digest}">\n`, [null, null, RUN]],
+        [`"integrity": "sha512-${digest}"\n`, [null, null, RUN]],
+        [`the token is ghp_${'A1b2C3d4E5f6G7h8I9j0'}\n`, [TOKEN, TOKEN, TOKEN]],
+      ]) {
+        for (const [i, argv] of [gist, notes, issue].entries()) {
+          const { code, told } = await sending(t, text, argv);
+          assert.deepStrictEqual([code, told.includes(wanted[i] ?? 'BLOCKED')], wanted[i] === null ? [0, false] : [1, true], `gh ${argv.join(' ')} of ${text.trim()}, got: ${told}`);
+        }
+      }
+    });
+  });
+
+  describe('the proof, work and findings gates on the chat\'s repo, from a folder in no repo and from a repo that has not opted in', () => {
+    const CLOSE = ['issue', 'close', '7', '--repo', CWD_REPO];
+    const flip = (status) => ['issue', 'edit', '7', '--repo', CWD_REPO, '--add-label', `status:${status}`];
+    const create = (verb, title = TITLE) => [verb, 'create', '--repo', CWD_REPO, '--title', title, '--body', AS_FILED];
+    const NOTES = create('issue', NOTES_TITLE);
+    const PROVED = { issue: { comments: [{ author: 'octocat', body: PROOF }] } };
+
+    /** `argv` from both folders by a chat started in `session`: refused in `refusal`'s words, or run for null; each run's answer. */
+    const away = async (t, argv, refusal, { session = 'mine', ...world } = {}) => {
+      const runs = [];
+      for (const from of ['none', 'plain']) {
+        const run = await judgedFrom(t, from, session, argv, world);
+        const what = `gh ${argv.join(' ')} from ${from}, got: ${run.told}`;
+        assert.strictEqual(run.code, refusal === null ? 0 : 1, what);
+        if (refusal !== null) assert.ok(run.told.includes(refusal), what);
+        runs.push(run);
+      }
+      return runs;
+    };
+
+    test('away case 1: a close of an issue with no Proof: comment is refused, with the words it gets in the repo\'s own folder', async (t) => {
+      await away(t, CLOSE, PROOF_BLOCK(7, 'be closed'));
+    });
+
+    test('away case 2: a flip to status:complete is refused with no Proof: comment, and runs with one', async (t) => {
+      await away(t, flip('complete'), PROOF_BLOCK(7, 'move to status:complete'));
+      await away(t, flip('complete'), null, PROVED);
+    });
+
+    test('away case 3: a flip to status:qa is refused while a changed test file of the chat\'s repo has no green run recorded there, and runs once it has', async (t) => {
+      await away(t, flip('qa'), QA_BLOCK(1, 'the repo root: test/a.test.js'), { plant: ({ mine }) => touchTest(mine) });
+      await away(t, flip('qa'), null, {
+        plant: ({ mine, machine }) => {
+          touchTest(mine);
+          plantPkgRecord(machine, mine, ['.']);
+        },
+      });
+    });
+
+    test('away case 4: a new issue and a new pull request are refused by a chat holding no work folder, and run by one holding a folder', async (t) => {
+      for (const verb of ['issue', 'pr']) {
+        await away(t, create(verb), `work-guard: BLOCKED this ${verb} create: this chat holds no work folder.`, { holds: false });
+        await away(t, create(verb), null);
+      }
+    });
+
+    test('away case 5: a review notes issue is refused with findings.file off; the owner\'s word to file lets it run and is used up', async (t) => {
+      await away(t, NOTES, 'findings-guard: BLOCKED');
+      const passOf = (machine) => path.join(machine, 'markers', 'claude-findings-pass', 's_1');
+      const runs = await away(t, NOTES, null, {
+        plant: ({ machine }) => {
+          fs.mkdirSync(path.dirname(passOf(machine)), { recursive: true });
+          fs.writeFileSync(passOf(machine), 'file');
+        },
+      });
+      assert.deepStrictEqual(runs.map(({ machine }) => grantsAt(passOf(machine))), [[], []], 'the word used up');
+    });
+
+    test('away case 6: every one of them runs for a chat started in a repo that has not opted in', async (t) => {
+      for (const argv of [CLOSE, flip('complete'), flip('qa'), create('issue'), create('pr'), NOTES]) {
+        await away(t, argv, null, { session: 'plain', holds: false, plant: ({ mine }) => touchTest(mine) });
+      }
+    });
+
+    test('away case 7: the unproved close runs at the owner\'s own terminal, and under WORKKIT_HOOKS_OFF=1', async (t) => {
+      for (const env of [OWNER, { WORKKIT_HOOKS_OFF: '1' }]) await away(t, CLOSE, null, { env });
+    });
+
+    test('away case 8: an unproved issue of the repo the shell stands in, which has not opted in, closes with nothing read first', async (t) => {
+      const { code, told, gh } = await judgedFrom(t, 'plain', 'mine', ['issue', 'close', '7'], { repo: 'cwd/plain' });
+      assert.deepStrictEqual([code, gh.calls()], [0, []], told);
+    });
+
+    test('away case 9: a close as not planned runs with no Proof: comment', async (t) => {
+      await away(t, [...CLOSE, '--reason', 'not planned'], null);
+    });
+
+    test('away case 10: a body file named by a relative path is the one in the folder the shell stands in, never the one in the chat\'s repo', async (t) => {
+      const argv = [...create('issue').slice(0, -2), '--body-file', 'body.md'];
+      for (const [here, inRepo, refusal] of [[WITHOUT_DONE, AS_FILED, 'spec-guard: BLOCKED this issue create: ## Done is missing'], [AS_FILED, WITHOUT_DONE, null]]) {
+        await away(t, argv, refusal, {
+          plant: ({ mine, from }) => {
+            fs.writeFileSync(path.join(from, 'body.md'), here);
+            fs.writeFileSync(path.join(mine, 'body.md'), inRepo);
+          },
+        });
+      }
+    });
   });
 });

@@ -99,7 +99,7 @@
 | `identity/login.js` | The user's sign-in |
 | `identity/install-page.js` | The repo's canonical owner, the owner's public id, and the App's install page |
 | `identity/token.js` | The client of the hosted token service |
-| `identity/gh` | The `gh` shim, linked to `~/.local/bin/gh` beside the `workkit` link so it outranks the real `gh`: two lines of Node that start `identity/shim.js` |
+| `identity/gh` | The `gh` shim, linked to `~/.local/bin/gh` beside the `workkit` link so it outranks the real `gh`: a line of Node that starts `identity/shim.js`, under a line of `sh` that starts Node |
 | `identity/shim.js` | The shim's body: the floor check, the real `gh` found on PATH, then `identity/call.js`, CJS |
 | `identity/call.js` | The shim's call at or above the floor: the gate, the cloud path, the bot token, the real `gh`, and the journal line, its time the call's end, or a failed call's grants given back, in one Node process, CJS |
 | `identity/gate.js` | The shim's gate, `judge(<cwd, gh argv...>, env)` in the shim's process, or `node gate.js <cwd> <gh argv...>`, CJS |
@@ -508,6 +508,7 @@
     - It tries the name, then `.exe`, `.com`, `.cmd`, `.bat`.
     - An extensionless file counts only when its first line starts `#!`.
     - A `#!` naming node (`#!/usr/bin/env node`, or a path ending `/node` or `/node.exe`, in any letter case) runs under `process.execPath`.
+      - So does a node file sh starts, known by its second line (`SH_TO_NODE`, the `identity/gh` entry's), with that line's `--` before it.
     - Any other runs through Git Bash. The script path comes first either way.
   - Git Bash is found as `script-shell.cs`'s `FindBash` finds it.
     - It is the first `bash.exe` on PATH outside `%SystemRoot%` and `%LOCALAPPDATA%\Microsoft\WindowsApps` (by prefix, any letter case), where WSL's live.
@@ -1330,7 +1331,7 @@
     - Its callers: `withScratch` (`lib/scratch.js`), the ship's inputs (`ship/ship.js`), the publish's worktree (`publish.js`) and workkit-core's `mkTmp`.
   - `tempOwner(name)` is the pid in a name of that form, else null. A tag that is not its pid's is null too, so a person's own file is never taken for the kit's. `lib/leftovers.js` reads it.
     - One pattern reads folders and files alike, with `.html` after the six characters or nothing.
-  - The files named by `ownedTemp`: the `gh` shim's message body, prefix `workkit-gh-body.` (`identity/call.js`), the token mint's capture, `workkit-mint.`, and the handover page, `workkit-handover.`, which ends `.html` (`tempFile` in `workkit/secrets.js`).
+  - The files named by `ownedTemp`: the `gh` shim's message bodies, prefix `workkit-gh-body.` (`identity/call.js`), the token mint's capture, `workkit-mint.`, and the handover page, `workkit-handover.`, which ends `.html` (`tempFile` in `workkit/secrets.js`).
 - `lib/scratch.js`:
   - `withScratch(run, prefix, unmade)` makes a folder under the temp folder (`prefix`, `workkit.` by default, in front of its owner's name: `ownedFolder`, `lib/owned-temp.js`), calls `run(scratch)` and hands back what it handed back.
     - The folder goes whatever `run` did, a throw included; an async `run`'s once its promise settles.
@@ -1513,8 +1514,11 @@
   - `--probe <owner/repo>` prints the verdict alone, no install page, and makes no `ownerId` read.
   - `--status` prints `{ loginFile, signedIn, login, tokenUrl }`, the state setup and doctor report ([The bot identity](#the-bot-identity)).
 - `identity/gh`:
-  - Two lines, mode 755: `#!/usr/bin/env node`, then the line that runs `main` of `identity/shim.js` and ends with its code.
-  - It is a Node file, so with no `node` on PATH `gh` does not start at all.
+  - A Node file that `sh` starts, mode 755: under `#!/bin/sh`, a line that hands the file to `node`, then the line that runs `main` of `identity/shim.js` and ends with its code.
+    - The hand-over is `':' //; exec node -- "$0" "$@"`: `:` and an exec to `sh`, a string and a comment to Node.
+    - Its `--` is why it is there. Node reads an `--env-file` anywhere in its own arguments before the file runs, so `gh secret set --env-file <(command)` reached `gh` empty, and a path that is not there ended the call in Node's words.
+    - `#!/usr/bin/env -S node --` says the same in one line, but BusyBox's `env` (Alpine) and one older than coreutils 8.30 know no `-S`, and no `gh` call would start there.
+  - With no `node` on PATH `gh` does not start at all.
   - One Node process serves the call: the gate, the cloud calls and the token are functions it calls in process.
   - Two of the gate's reads still start a child Node. In a cloud session each `gh` read it makes of an issue, label, pr or release, and its issues read (`gh api graphql`), runs `identity/rest.js` (`identity/gate.js`). A proof-gated step under `WORKKIT_GATE_JUDGES=1` takes its tree id from `lib/tree-hash.js` (below).
 - `identity/shim.js`:
@@ -1524,26 +1528,34 @@
   - The real `gh` is the first file named `gh` (on Windows `gh.exe` too) on PATH after the folder PATH found the shim through.
     - Every folder met at or before that one is skipped, so a hop through another shim lands further down PATH and none loops.
     - None: `gh: no gh on PATH after the workkit shim at <path>`, and 127.
-  - `handOver(gh, args, env, { onHeld, onExit })` runs the real `gh` as a child on the caller's own stdin, stdout and stderr, waited on as a shell waits on its foreground command (`childEnd` of `lib/child-end.js`).
+  - `handOver(gh, args, env, { onHeld, onExit, held })` runs the real `gh` as a child on the caller's own stdin, stdout and stderr, waited on as a shell waits on its foreground command (`childEnd` of `lib/child-end.js`).
     - The wait holds the signals before the spawn, which it is handed as a function; `onExit` is attached inside that function and runs once the child has ended.
     - `onHeld` runs right after, in the same synchronous run as the hold and the spawn, so the caller's handlers give way to the wait's with no gap.
     - HUP and TERM are passed on, INT is left to the terminal that sent it to both, and the shim ends with the child's code, a signal's as 128 plus its number.
+    - A file the caller's shell opened for the call (`<(command)`, `3< file`) is handed on too, under its own number (`stdioOf`), since Node keeps from a child any it is not given.
+      - An argument names one when it is `/dev/fd/<n>` or `/proc/self/fd/<n>` whole (`FD_PATH`), alone, behind its flag (`--notes-file=`, `-F`) or behind a field's `<key>=@`. A longer text that mentions such a path names none.
+      - A number that is not open is left out, so `gh` says so in its own words.
+        - The limit: Node itself holds some low numbers (between 3 and about 20), and nothing tells one of those from a file the shell opened. So a call naming one nobody opened ends in another error, or waits for ever, the gate's own read (`heldBodies`) alike.
   - At or above the floor it hands the call to `call` of `identity/call.js`, the real `gh` found.
   - A failure the call did not answer is one line and 1, never a stack (`errorStop`): `unreadPathStop`'s line for a path it could not read, else `gh: the workkit shim failed: <reason>`, the same line when the kit's `lib/platform.js` will not load.
 - `identity/call.js`:
   - It resolves the call's repo once (`repoOf`): the `--repo`/`-R` value in any spelling gh takes, else `GH_REPO`, else a github.com issue or pull request URL among the arguments (never a body's or a title's), else the cwd's remote gh takes (`ghRepoSlug` in `lib/repo.js`).
   - Then it hands the call to the gate first (`judge` of `identity/gate.js`), the owner's terminal calls included.
     - That is every call but `gh auth`, and one under `WORKKIT_IDENTITY_OFF=1`.
-    - A `-` value of `--body-file`, `-F` or `--input`, or a field's `@-`, a value joined to its flag (`-F-`, `-Fquery=@-`) too, is pointed at one temp file holding stdin, removed at the call's end (`stdinFile`).
-      - So is a device file of stdin in the place of the `-`: `/dev/stdin`, `/dev/fd/0` or `/proc/self/fd/0` (on Windows a number for `self` too, as Git Bash hands it on). gh opens one as any other file, so the gate's own read would leave it nothing.
-      - Its name is the `lib/owned-temp.js` entry's, so the daily cleanup takes one a killed call left.
-      - An INT, TERM or HUP before the child's wait holds the signals removes it too, and the shim then ends by that signal (on Windows, by its code).
-      - The call hands `handOver` `stdin.release` as `onHeld`, which takes those handlers off once the wait holds the signals, and `stdin.remove` as `onExit`, which removes the file once the real `gh` has ended.
-    - So the gate reads the body gh will send.
+    - A body that can be read only once is first read into a temp file, and its argument is pointed there (`heldBodies`), since the gate's own read would leave `gh` nothing. So the gate reads the body `gh` will send.
+      - Which words name one is `filesOf`'s to say (below), the list the gate's leak scan reads by too, so every text scanned is the text sent.
+      - A gist's word stays as typed, since `gh` names the file after it, and so does the number of a release's notes. The child then gets the temp file under that number (`held` of `handOver`), stdin's included.
+      - Such a body (`sourceOf`) is stdin (`-`, `/dev/stdin`), any file named by its number (`/dev/fd/<n>`, `/proc/self/fd/<n>`; on Windows a number for `self` too, as Git Bash hands it on), and a named pipe by its path.
+      - Each source has one temp file (`heldFiles`), shared by every flag that names it and removed at the call's end. One that cannot be read ends the call with the shim's failure line and 1, before the gate.
+      - The files' names are the `lib/owned-temp.js` entry's, so the daily cleanup takes one a killed call left.
+      - An INT, TERM or HUP before the child's wait holds the signals removes them too, and the shim then ends by that signal (on Windows, by its code). So an interrupted call sends nothing.
+        - Every source is read before the first file is made, since a handler cannot run during a read that waits on its writer.
+        - The event loop gets one turn (`loopTurn`) right before the real `gh` or `rest.js`, in which a signal caught while the gate judged reaches its handler.
+      - The call hands `handOver` `held.release` as `onHeld`, which takes those handlers off once the wait holds the signals, and `held.remove` as `onExit`, which removes the files once the real `gh` has ended.
     - The gate's code 1 is a bounce, its text already on stderr, and the call ends with it before the real `gh` runs. A gate that throws is `gateFailed`'s line and 1.
   - The gate's session half rules only where `sessionJudges` (`hooks/mods/gate.js`) holds for the cwd's git toplevel.
     - There the call hands the gate `WORKKIT_GATE_JUDGES=1`.
-    - Everywhere else, outside a repo included, the variable is unset: the leak scan runs, and `safety:reach-guard` and `safety:spec-guard` alone where the session's own project root opted in (the gate's `reachJudges`).
+    - Everywhere else, outside a repo included, the variable is unset: the leak scan runs, and the session half where the session's own project root opted in (the gate's `reachJudges`).
   - In a cloud session (`isCloud`) the kit's issue, label, auth, pr and release verbs and every `gh api graphql` call go to `served` of `identity/rest.js`, in process; any other verb runs the real `gh` with the repo in `GH_REPO`.
     - `rest.js` answers the kit's issues read over REST and hands any other graphql call to the real `gh` as it came.
     - No token is fetched there ([The bot identity](#the-bot-identity)).
@@ -1559,25 +1571,30 @@
     - A journal that cannot take the line is one stderr line, never a failed call.
   - Past the gate, any other end gives back every grant the gate took for the call (`undo`, in `judge`'s answer): the token client's code or throw, the real `gh`'s or the cloud's REST run's non-zero code, a throw counted as 1.
     - The journal and the give-back sit in one place, the call's last step, so no return skips them.
-    - Neither throws, so neither masks the call's own code or error, and the stdin file is removed after them whatever happens.
+    - Neither throws, so neither masks the call's own code or error, and the held bodies' files are removed after them whatever happens.
     - A grant it cannot give back is one stderr line naming it lost (`docs/hooks.md` § `safety:owner-pass`).
   - The real `gh` starts with this process's id added to `WORKKIT_RUN` (`withRun`), so what it starts itself (a push at `gh pr create`) stands in the call's run.
   - It loads the gate, the session rule, the roster and the journal modules only where a call needs them, so a call the gate never sees (`gh auth`, `WORKKIT_IDENTITY_OFF=1`) loads none; what it reads of gh's argv comes from `hooks/mods/argv.js`.
 - gh's argv, as the shim's files read it:
   - Every reader below lives in `hooks/mods/argv.js`, the one home: the shim's files `require()` it there, and the hooks module imports it too (`writesOf` in `hooks/mods/writes.js` reads `subOf`, `flagValues` and `GH_WRITES` there).
   - `subAt(rest)`: the subcommand's place, the first word after the verb that is neither a flag nor the value of `-R`/`--repo`, -1 for none.
-    - The rule's one home: `gate.js`, `rest.js` and `subOf` call it.
+    - The rule's one home: `rest.js`, `readArgv` and `subOf` call it.
   - `subOf(argv)`: the subcommand under its real name, gh's own alias of one read as the name it stands for (`SUB_ALIASES`: `issue new`, `pr new`, `release new` are `create`, `ls` is `list`, `pr co` is `checkout`), `''` for none.
     - The rule's one home: `gate.js`, `rest.js`, `postsNothing`, `writesOf` and the shim's bookkeeping test (`botVerb` in `identity/call.js`) call it, so every check sees `create` for `new`.
   - `flagWord(word)`: one flag word read whole, its name (`--title`, `-R`) and the value joined to it (`--title=<value>`, `-R<value>`, `-R=<value>`, the `=` after a short flag dropped as gh drops it), else `null`.
-    - The rule's one home: the gate's flag read, `flagRepo` and the cloud parser in `rest.js` call it, each taking a value from the next word itself.
+    - The rule's one home: `readArgv`, `flagRepo` and the cloud parser in `rest.js` call it, each taking a value from the next word itself.
+  - `readArgv(argv)`: the whole argv word by word, each flag by its long name with its value, and each positional, with the place of the word that holds the value.
+    - The flags that take no value are its `BOOLEANS` table, by verb and subcommand. So short flags joined in one word (`-dF notes.md`) are read one by one, and any other keeps the rest of its word as its value.
+    - The rule's one home: the gate's `classify` and `filesOf` read through it.
+  - `filesOf(argv)`: the files whose text a call sends, each with its word's place: a body or notes file, an api call's `--input`, a field's `@<file>`, and a gist's files. None for a call that asks for help.
+    - The one list of them: the shim holds each that can be read only once, and the gate reads each (`docs/hooks.md` § `safety:issue-guard`).
   - `flagRepo(args)`: the last `-R`/`--repo` value in any spelling, as gh reads a repeated one, else `null`; the shim's repo and the gate's hand-over of a read to `rest.js` read it.
   - `flagOn(values)`: whether a boolean flag is on from its values in order, its last read as gh reads it (bare is on, `false`, `0` or `f` in any case off); `asksHelp(rest)` is it over the `-h`/`--help` words, for `rest.js` and `botVerb`.
   - `postsNothing(argv)`: whether a call posts nothing, a read subcommand (`list`, `view`, `status`, `checks`, `diff`) or `issue develop --list` (`-l`) left on (`flagOn`).
     - The rule's one home: the gate's kind and `botVerb` call it.
   - `cloudServed(argv)`: whether a cloud session's shim hands the call to `rest.js`, an `issue`, `label`, `pr` or `release` verb or `gh api graphql` (whose issues read `rest.js` answers); `call.js` and the gate's reads ask it.
   - `ISSUE_URL`, and `ALIASES`, the short flags the gate reads as their long names, by verb.
-  - `spellingsOf(verb, longs)` is every spelling of some long flags under a verb, the long names, then each short one `ALIASES` gives; the shim's prose, stdin and field flags are built through it.
+  - `spellingsOf(verb, longs)` is every spelling of some long flags under a verb, the long names, then each short one `ALIASES` gives; the shim's prose, body and field flags are built through it.
   - It imports nothing, so a call the gate never sees loads no gate.
 - `identity/gate.js`:
   - `classify(argv, repo)` reads the call from its argv:
@@ -1585,11 +1602,11 @@
     - the repo, its last `--repo` when it was given none;
     - the issue and pull request numbers among the positionals, an issue URL's included;
     - a `gh issue transfer`'s destination slug, the positional after the issue (`dest`, else `''`);
-    - the `--add-label`/`--label` and `--remove-label` values, the title, the body files;
+    - the `--add-label`/`--label` and `--remove-label` values, the title, the body files (`filesOf`);
     - an `api` call's method and endpoint, its subcommand the method lowered (`graphql` for a graphql call), and its `queryFiles`, the body files a graphql document can ride in (`--input`, `-F query=@<file>`);
     - the node ids a graphql call's field values name, each string literal read decoded (`ids`, `nodeIds` in `hooks/mods/reach-guard.js`), else `[]`;
     - a graphql call's documents, its `query` field values (`documents`, else `[]`), to which `judge` adds each query file's.
-  - `subAt`, `subOf`, `flagOn` and the short flags' long names (`ALIASES`) are `hooks/mods/argv.js`'s; it exports `classify`, `journalLine`, `judge`, `main` and `gateFailed`.
+  - `readArgv`, `filesOf`, `subOf` and `flagOn` are `hooks/mods/argv.js`'s; it exports `classify`, `journalLine`, `judge`, `main` and `gateFailed`.
   - It gives one step `{ sub, number, add, remove }` per number the call names.
     - An `issue create` is one step carrying `title`.
     - An edit whose call writes the issue's title or body too carries `title` or `body`, true.
@@ -1616,7 +1633,8 @@
     - gh's placeholders are filled first, in both its spellings (`{owner}/{repo}`, `:owner/:repo`), from the repo the shim resolved (`endpointOf`).
   - A close with `--reason` `not planned` or `duplicate` (`-r` the same flag, any letter case), or with `--duplicate-of`, builds nothing (`nothingBuilt`).
   - `judge(args, env)` runs the leak scan on every call; `main` is its program form, `node gate.js <cwd> <gh argv...>`.
-    - The scan is `leakVerdict` in `hooks/mods/issue-guard.js`, over the argv joined by newlines and every body file's text, with `leakFacts` for the cwd.
+    - The scan is `leakVerdict` in `hooks/mods/issue-guard.js`, over the argv joined by newlines and every body file's text, `SCAN_BYTES` (1 MiB) of it at most, with `leakFacts` for the cwd and the session's own project root.
+    - A gist's quoted pattern is expanded as `gh` expands it (`matched`), a leading dot no exception, which Node's own glob leaves out.
     - The one call it skips is one whose whole job is sending a value to GitHub's encrypted store (`sendsToStore`).
     - That is the `secret` and `variable` verbs, and an `api` write to an Actions secret or variable endpoint.
   - With `WORKKIT_GATE_JUDGES=1` (the shim's `sessionJudges` answer) it runs the gates on an issue's steps too (`gatesOf`):
@@ -1632,8 +1650,10 @@
     - then a flip to `status:building` takes the issue's `go` mark, and a flip to `status:complete` or a close that builds something its `pass` mark (`flipTakes`, by the label `flip` names in `ACTS`), each clearing its open asks; a marks pass it cannot write is one stderr line, never a refusal;
     - a call that stands in a run the passes hold a record of (`WORKKIT_RUN`) goes on that record and takes nothing, but a creation on the home repo, which takes its own line;
     - each with its facts from `lib/io.js`, whose run starts a child named `node` under the gate's own Node (`process.execPath`), so the tree id needs no node on PATH.
-  - Without it, a write still meets the reach and the issue format's gates (`awayGates`) where the session rule holds for the session's own project root, its crew record's `cwd` (`reachJudges` in `reach-guard.js`), whatever the cwd; the work folder, proof and findings gates do not run there.
-    - A repo takes part there by the session's own root, never by the folder's repo.
+  - Without it, a write still meets the same gates in the same order (`awayGates`) where the session rule holds for the session's own project root, its crew record's `cwd` (`reachJudges` in `reach-guard.js`), whatever the cwd.
+    - The reach gate reads the call's own folder. The others get the same facts with that root as the `cwd`, so each judges as if the call ran there.
+    - They run only on a repo that takes part (`targetOf`), by the session's own root, never by the folder's repo.
+    - That asks git and the roster, so only a new issue or pull request, an edit of a title or a body, a flip and a close ask it, once a call (`withTarget`).
     - A fault of the format's check there, of an edit's anywhere and of the graphql check lets the call go ahead on one stderr line (`failsOpen`).
   - A graphql creation's repos come from one `gh api graphql` read of its node ids (`nodeRead` in `hooks/mods/gh.js`); a read that fails blocks it (`docs/hooks.md` § `safety:reach-guard`).
   - The repo is `WORKKIT_GATE_REPO`, the one the shim resolved, so no `--repo` is ever unreadable.
@@ -1665,7 +1685,7 @@
     - It serves them as `gh api` calls through the real `gh`, its path and the repo handed by the shim (the program reads them from `WORKKIT_REAL_GH` and `GH_REPO`).
     - It prints gh's own output, and returns the exit code.
     - A failed `gh api` call's output and code are relayed as they came.
-  - A call no verb names, or one asking `-h`/`--help`, runs the real `gh` as it came.
+  - A call no verb names, or one asking `-h`/`--help`, runs the real `gh` as it came, through `handOver` of `identity/shim.js`, so a `<(command)` reaches it here too. The shim's call hands `served` that function's `onHeld` and `onExit`.
   - It exports the helpers the two files share: `api`, `getJson`, `send`, `parse`, `repoOf`, `fieldsOf`, `pick`, `printJson` and the rest, with `GhFailure` and `UsageError`.
     - They are set before its main run, so they are whole when `verbs()` requires the files at the call.
   - The verbs, fields and flags it serves are [`docs/cloud.md`](../docs/cloud.md) § gh in a session.
@@ -3106,7 +3126,7 @@ workkit note fix the tower poller
     - The owner's own terminal calls and a cloud session's are included.
     - The leak scan runs always.
     - The reach, work folder, label, filing and text gates run where `sessionJudges` holds for the cwd's git toplevel (the `identity/call.js` and `identity/gate.js` entries).
-      - The checks of `awayGates`, the reach gate and the issue format's, run also where it holds for the session's own project root, from any folder.
+      - They run also where it holds for the session's own project root, from any folder (`awayGates`), all but the reach gate only on a repo that takes part.
     - A bounce ends the call before any `gh` runs.
   - In a cloud session (`isCloud`: `CLAUDE_CODE_REMOTE=true`) it hands every `issue`, `label`, `auth`, `pr` and `release` call, and every `api graphql` call, to `identity/rest.js` (`cloudServed` in `hooks/mods/argv.js`).
     - The repo is resolved as below, and it fetches no token.

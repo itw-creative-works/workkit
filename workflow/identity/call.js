@@ -14,10 +14,11 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { isatty } = require('tty');
 const {
-  subOf, spellingsOf, flagRepo, asksHelp, postsNothing, cloudServed, ISSUE_URL,
+  subOf, spellingsOf, filesOf, flagRepo, asksHelp, postsNothing, cloudServed, ISSUE_URL,
 } = require('../../hooks/mods/argv.js');
-const { handOver } = require('./shim');
+const { handOver, isOpen, FD_PATH } = require('./shim');
 const { slugFromGhRepo } = require('../slug');
 const { ghRepoSlug } = require('../lib/repo');
 const { repoRoot } = require('../lib/git');
@@ -39,17 +40,9 @@ const OWNER_SUBCOMMANDS = {
 const BOT_VERBS = new Set(Object.keys(OWNER_SUBCOMMANDS));
 // The flags whose value is prose, never the repo a URL in it names: under every verb, as gh's issue and pr spell them.
 const PROSE_FLAGS = new Set(spellingsOf('pr', ['--body', '--body-file', '--title']));
-// The flags whose value may name stdin (api's --input has no short one), and the ones whose field's `@<file>` may.
-const STDIN_FLAGS = [...spellingsOf('pr', ['--body-file']), '--input'];
-const FIELD_FLAGS = spellingsOf('api', ['--field']);
-// How a value names stdin: gh's own `-`, and its device files, which gh opens as any other file: the gate's read of one
-// would leave gh an empty body. Git Bash hands a Windows program the last two with its own number in the place of `self`;
-// elsewhere a number may be another program's.
-const STDIN = `(?:-|/dev/stdin|/dev/fd/0|/proc/${process.platform === 'win32' ? '(?:self|[0-9]+)' : 'self'}/fd/0)`;
-// Such a value of its own, a field's, and either joined to its flag, the `=` after `-F` optional; the group is what stays.
-const STDIN_VALUE = new RegExp(`^()${STDIN}$`);
-const STDIN_FIELD = new RegExp(`^([^=]+=@)${STDIN}$`);
-const STDIN_JOINED = new RegExp(`^(--body-file=|--input=|--field=[^=]+=@|-F=?(?:[^=]+=@)?)${STDIN}$`);
+// The names of stdin that hold no number, gh's own `-` and its device file, and the whole path of a numbered one.
+const STDIN_NAMES = new Set(['-', '/dev/stdin']);
+const DESCRIPTOR = new RegExp(`^${FD_PATH}$`);
 
 /**
  * The owner/repo of the first argument that is a github.com issue or pull
@@ -100,21 +93,38 @@ const botVerb = (args) => {
 };
 
 /**
- * The one temp file that holds stdin for every body the call reads from it,
- * made at its first use and removed at the call's end or at an end signal
- * that comes first; `release` hands the signals to the child's wait.
- * @returns {{file: function(): string, release: function(): void, remove: function(): void}}
+ * What a file argument names that can be read only once, so the gate's read would leave gh an empty body: a descriptor's
+ * number (0 for stdin), or a named pipe's path, whole. Null for any other file, one that cannot be looked at too.
+ * @param {string} file
+ * @returns {number|string|null}
  */
-const stdinFile = () => {
-  let file = null;
+const sourceOf = (file) => {
+  if (STDIN_NAMES.has(file)) return 0;
+  const named = DESCRIPTOR.exec(file);
+  if (named !== null) return Number(named[1]);
+  try {
+    return fs.statSync(file).isFIFO() ? path.resolve(file) : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The temp files that hold what the call's bodies read only once (sourceOf), one for each source, made at its first use
+ * and all removed at the call's end or at an end signal that comes first; `release` hands the signals to the child's wait.
+ * @returns {{at: function((number|string), Buffer): string, release: function(): void, remove: function(): void}} `at`
+ *   answers a source's file, which holds the text read from it
+ */
+const heldFiles = () => {
+  const files = new Map();
   const release = () => {
     for (const signal of END_SIGNALS) process.removeListener(signal, onSignal);
   };
   const remove = () => {
     release();
-    if (file !== null) fs.rmSync(file, { force: true });
+    for (const file of files.values()) fs.rmSync(file, { force: true });
   };
-  // A signal before a child holds the signals: the file goes, then the signal
+  // A signal before a child holds the signals: the files go, then the signal
   // ends this process as it would have (on Windows, which has none to end by, its code).
   function onSignal(signal) {
     remove();
@@ -122,15 +132,14 @@ const stdinFile = () => {
     process.kill(process.pid, signal);
   }
   return {
-    file: () => {
-      if (file === null) {
-        const body = fs.readFileSync(0);
+    at: (source, text) => {
+      if (!files.has(source)) {
         const made = `${ownedTemp('workkit-gh-body.')}${crypto.randomBytes(3).toString('hex')}`;
-        fs.writeFileSync(made, body, { flag: 'wx', mode: 0o600 });
-        file = made;
-        for (const signal of END_SIGNALS) process.on(signal, onSignal);
+        if (files.size === 0) for (const signal of END_SIGNALS) process.on(signal, onSignal);
+        fs.writeFileSync(made, text, { flag: 'wx', mode: 0o600 });
+        files.set(source, made);
       }
-      return file;
+      return files.get(source);
     },
     release,
     remove,
@@ -138,23 +147,37 @@ const stdinFile = () => {
 };
 
 /**
- * The args with each body gh would read from stdin, in any spelling of it (STDIN), as a value of --body-file, -F
- * or --input or a field's `@<file>`, joined to its flag or not, pointed at the temp file instead, so the gate
- * reads the same body gh sends.
- * @param {string[]} args
- * @param {{file: function(): string}} stdin stdinFile's answer
- * @returns {string[]}
+ * A call's argv with each text it sends that can be read only once (filesOf, sourceOf) held in a temp file, so the gate
+ * reads the very text gh sends. A source that cannot be read throws, before any file is made.
+ * @param {string[]} argv gh's argv, the verb first
+ * @param {{at: function((number|string), Buffer): string}} files heldFiles' answer
+ * @returns {{args: string[], typed: string[], held: Map<number, string>}} `args`, every such word pointed at its file, is
+ *   what the gate and rest.js read; `typed` is what the real gh gets, a word as it was typed where `held` has its number
  */
-const stdinBodies = (args, stdin) => {
-  let prev = '';
-  return args.map((given) => {
-    const named = STDIN_JOINED.exec(given)
-      ?? (STDIN_FLAGS.includes(prev) ? STDIN_VALUE.exec(given) : null)
-      ?? (FIELD_FLAGS.includes(prev) ? STDIN_FIELD.exec(given) : null);
-    prev = given;
-    return named === null ? given : `${named[1]}${stdin.file()}`;
+const heldBodies = (argv, files) => {
+  const isGist = argv[0] === 'gist';
+  const named = filesOf(argv).map(({ file, at, lead }) => ({ at, lead, source: sourceOf(file) })).filter(({ at, source }) => {
+    // gh reads a gist from a stdin no word names only where it is no terminal, and says itself that a number is not open.
+    if (isGist && ((at === null && isatty(0)) || (typeof source === 'number' && !isOpen(source)))) return false;
+    return source !== null;
   });
+  // All read before the first file: a read can wait on its writer, and no handler of a signal runs meanwhile.
+  const texts = new Map();
+  for (const { source } of named) if (!texts.has(source)) texts.set(source, fs.readFileSync(source));
+  const [args, typed, held] = [[...argv], [...argv], new Map()];
+  for (const { at, lead, source } of named) {
+    const file = files.at(source, texts.get(source));
+    args[at ?? args.length] = `${lead}${file}`;
+    // gh names a gist's file after its path, so that word stays as typed; a release's notes stay so too, but from stdin,
+    // whose device file a Windows program cannot open.
+    if (typeof source === 'number' && (isGist || (argv[0] === 'release' && source > 2))) held.set(source, file);
+    else typed[at] = args[at];
+  }
+  return { args, typed, held };
 };
+
+/** One turn of the event loop, in which a signal caught during the sync work before it reaches its handler. */
+const loopTurn = () => new Promise((resolve) => { setImmediate(resolve); });
 
 // The variables with each folder the shell spelled read as Node opens it (shellEnvOf).
 const shellEnv = (env) => require('../../hooks/mods/markers.js').shellEnvOf(env, process.platform);
@@ -215,16 +238,18 @@ const call = async (argv, env, gh) => {
   const off = env.WORKKIT_IDENTITY_OFF === '1';
   const cwd = cwdOf(env);
   const repo = auth ? '' : repoOf(argv, env);
-  const stdin = stdinFile();
-  let args = argv;
+  const files = heldFiles();
+  let { args, typed, held } = { args: argv, typed: argv, held: new Map() };
   let line = '';
   let root = null;
   // Gives back what the gate took for the call (judge's `undo`).
   let undo = null;
+  // A call interrupted while it was judged ends in the turn right before the real gh, so it sends nothing.
   const runGh = async (runEnv) => {
     await drained(process.stdout);
     await drained(process.stderr);
-    return handOver(gh, args, { ...runEnv, WORKKIT_RUN: withRun(env, process.pid) }, { onHeld: stdin.release, onExit: stdin.remove });
+    await loopTurn();
+    return handOver(gh, typed, { ...runEnv, WORKKIT_RUN: withRun(env, process.pid) }, { onHeld: files.release, onExit: files.remove, held });
   };
   // The call's code: the gate's bounce, else the token client's, the cloud's REST run's or the real gh's.
   const ran = async () => {
@@ -232,10 +257,10 @@ const call = async (argv, env, gh) => {
       // The gate and the hooks modules load here, where the gate runs.
       const { judge, gateFailed } = require('./gate');
       const { judgedAt, sessionJudges } = require('../../hooks/mods/gate.js');
-      args = stdinBodies(argv, stdin);
+      ({ args, typed, held } = heldBodies(argv, files));
       root = repoRoot(cwd);
       // The session half rules where the session rule holds for the cwd's git toplevel; elsewhere
-      // the gate asks it of the session's own root for the reach and issue format gates alone (reachJudges).
+      // the gate asks it of the session's own root, and judges the call from there (reachJudges).
       const gateEnv = { ...env, WORKKIT_REAL_GH: gh, WORKKIT_GATE_REPO: repo };
       delete gateEnv.WORKKIT_GATE_JUDGES;
       if (judgedAt(sessionJudges, env, root, readOrNull)) gateEnv.WORKKIT_GATE_JUDGES = '1';
@@ -255,8 +280,11 @@ const call = async (argv, env, gh) => {
       // The gate's calls (cloudServed), and `auth`, which the gate never sees.
       if (auth || cloudServed(args)) {
         await drained(process.stderr);
+        await loopTurn();
         // The real gh rest.js starts reads the repo from GH_REPO; this process's env keeps none.
-        return require('./rest').served(args, { gh, repo, env: { ...env, GH_REPO: repo } });
+        return require('./rest').served(args, {
+          gh, repo, env: { ...env, GH_REPO: repo }, onHeld: files.release, onExit: files.remove,
+        });
       }
       return runGh(repo ? { ...env, GH_REPO: repo } : env);
     }
@@ -286,8 +314,8 @@ const call = async (argv, env, gh) => {
       // Every end past the gate but 0 made nothing, so each grant it took is given back.
       if (code !== 0 && undo !== null) for (const lost of await undo()) writeErr(`${lost}\n`);
     } finally {
-      // Every run above has ended, so the file outlives the real gh's read.
-      stdin.remove();
+      // Every run above has ended, so the files outlive the real gh's read.
+      files.remove();
     }
   }
   return code;

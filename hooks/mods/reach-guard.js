@@ -6,8 +6,8 @@
  * good for one creation, or holds the word of a step that writes there (`triage`, `checkpoint`, `ship`),
  * or the ship pass covers the repo being shipped; the home repo (`site.repo`), never the session's own, on
  * a line of its slug alone. Every other write runs; a graphql creation is judged on its Repository node
- * ids' repos. The gh shim's gate runs it ahead of the session's other gates, or, where the cwd's repo did not
- * opt in, with safety:spec-guard alone (workflow/identity/gate.js, docs/hooks.md § safety:reach-guard).
+ * ids' repos. The gh shim's gate runs it ahead of the session's other gates, from any folder once the session's
+ * own project root opted in (workflow/identity/gate.js, docs/hooks.md § safety:reach-guard).
  */
 
 import { ACTS, actOf } from './acts.js';
@@ -173,7 +173,7 @@ export function reachVerdict({ call, facts }) {
 }
 
 /**
- * Whether the reach-guard, and safety:spec-guard with it, judges where the cwd's repo did not opt in: the
+ * Whether the gh shim's session gates, this one first, judge where the cwd's repo did not opt in: the
  * session rule (sessionJudges) holds for the session's own project root, so a
  * call from any folder (a scratchpad, a repo not on the kit) is judged.
  * @param {object} facts the call's facts (facts.js bashFacts)

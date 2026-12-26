@@ -6,7 +6,8 @@
  */
 
 // The kinds of `prompt.submit` origin that are the owner's; any other, one not known here included, is not.
-const OWNER_KINDS = ['composer', 'bridge', 'sdk', 'slack-ping', 'auto-continuation', 'scheduled-trigger', 'unclassified'];
+// Never `scheduled-trigger`, a wake-up: a stored text sent at its time, bare, so only its origin tells it from his.
+const OWNER_KINDS = ['composer', 'bridge', 'sdk', 'slack-ping', 'auto-continuation', 'unclassified'];
 
 /**
  * Whether a prompt's origin can be the owner's: one of OWNER_KINDS, or none seen (undefined or null),
@@ -28,8 +29,9 @@ const GRANT_OPENING = String.raw`^\s*Permission granted for (this|these) exact `
 export const GRANT = new RegExp(GRANT_OPENING);
 export const GRANT_HEAD = new RegExp(String.raw`${GRANT_OPENING}[^:\n]*:`);
 // Claude Code's notice that another session is idle, which may quote a question: its one line and nothing else, that
-// session's quoted address right after the tag, so the owner's words after the tag or under a pasted notice stay his.
-const IDLE_NOTICE = /^\s*\[Cross-session idle notice\] "uds:[^"\r\n]+"[^\r\n]*(?:[\r\n]\s*)?$/;
+// session's quoted name or address and the notice's own next words right after the tag, so any other words of his after
+// the tag, quoted or not, or under a pasted notice stay his.
+const IDLE_NOTICE = /^\s*\[Cross-session idle notice\] "[^\r\n]+", which you asked to be notified about[^\r\n]*(?:[\r\n]\s*)?$/;
 // The line Claude Code sends when it takes up a chat again: the whole prompt, letter for letter.
 const RESUMED = /^\s*Continue from where you left off\.\s*$/;
 // A teammate's message or idle notice, its tag named, so a prompt opening with any other tag that holds fields stays his.

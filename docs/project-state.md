@@ -80,7 +80,7 @@
     - the `gh` write's in the `gh` shim, on the expanded argv;
     - the shared-tree guard's in the `git` shim, on git's real arguments;
     - the deploy's in npm's script shell, at each event of a deploy run.
-    - Each rules only in a Claude session of a repo that is a yes ([`hooks.md`](hooks.md) § Where every hook stands down): the cwd's repo, and for `safety:reach-guard` the session's own project root too, whatever folder the call runs from.
+    - Each rules only in a Claude session of a repo that is a yes ([`hooks.md`](hooks.md) § Where every hook stands down): the cwd's repo, and for the `gh` shim's guards the session's own project root too, whatever folder the call runs from.
     - The first three ask `sessionJudges`, which `WORKKIT_HOOKS_OFF=1` stands aside; the deploy's asks `deployJudges`, which no switch does.
   - Every Bash call's changed files are checked on disk after it runs.
   - No guard reads the text of a command the agent types. The hooks read it in two places: whether a Bash command names `.workkit/capture.md`, handed to `safety:capture-guard` as a yes or no, and the commands a grant note quotes, which open the owner's `commit`, `push` or `deploy` pass ([`hooks.md`](hooks.md) § `safety:owner-pass`).

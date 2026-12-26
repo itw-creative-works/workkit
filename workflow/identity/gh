@@ -1,2 +1,4 @@
-#!/usr/bin/env node
+#!/bin/sh
+':' //; exec node -- "$0" "$@"
+// Line 2 runs under sh alone, a string and a comment to node. Its `--` keeps node from reading gh's own `--env-file`.
 require('./shim.js').main(process.argv.slice(2), process.env).then((code) => { process.exitCode = code; });

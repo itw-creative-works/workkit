@@ -823,7 +823,7 @@ tower/
                 │   ├── issue.js         # the issue dialog: its triggers, the external link, what an issue depends on, the delegated opener
                 │   ├── agent.js         # the crew card's dialog: its trigger, the header and rows, the live refresh
                 │   └── document.js      # the published document's dialog: its trigger, the excerpt, the body, the card
-                ├── page.js              # the runtime every page boots into: the feeds it arms, the repo selection, the paint loop; imports the pieces below
+                ├── page.js              # the runtime every page boots into: the feeds it arms, the repo selection, the form manager on every form, the paint loop; imports the pieces below
                 ├── page/                # its pieces, none importing page.js
                 │   ├── chrome.js        # the strip above the body: the frame and the status
                 │   ├── sidebar.js       # the selector menu as markup from state, and the key it is redrawn by

@@ -1,8 +1,8 @@
 // Rules the kit keeps in one home each, read against the tree's own text: each case names
 // every file outside the home that spells the rule by hand, a write's temp name
 // (workflow/lib/temp.js, its infix hooks/mods/text.js's), whether a pid runs (workflow/lib/proc-state.js), a path from a
-// root with `/` (workflow/lib/platform.js) or an issue's headings (the dashboard's github/issue-format.js); then each
-// check runs over the spellings it must catch.
+// root with `/` (workflow/lib/platform.js), an issue's headings (the dashboard's github/issue-format.js) or a form's
+// wiring (the dashboard's page.js); then each check runs over the spellings it must catch.
 
 const path = require('path');
 const fs = require('fs');
@@ -40,11 +40,24 @@ const SLASH_JOIN = new RegExp(String.raw`\.split\(\s*${SEP_ARG}\s*\)\s*\.join\(\
 const HEADING_WORDS = new RegExp(`(?<!#)(?:${HEADINGS.join('|')})\\b`);
 const HEADING = { test: (text) => HEADING_WORDS.test(maskSpans(text, { comment: ' ', literal: null }).code) };
 
+// A form wired by hand: a `submit` listener, an `onsubmit` set in code or in markup, a form manager
+// of its own, the fields read whole, or the form sent from code.
+const FORM_WIRING = new RegExp([
+  String.raw`\b(?:addEventListener|on)\(${GAP}(['"\x60])submit\1`,
+  String.raw`\bonsubmit\s*=(?!=)`,
+  String.raw`\bnew\s+(?:FormManager|FormData)\s*\(`,
+  String.raw`\brequestSubmit\s*\(`,
+].join('|'));
+
 // Every code file in the kit's tree, by its path from the root with `/`.
 const codeFiles = () => treeFiles().filter((rel) => /\.(c|m)?[jt]s$/.test(rel));
 
 // Every kit code file outside test/ and the suites.
 const kitCode = () => codeFiles().filter((rel) => !rel.startsWith('test/') && !/\.test\.(c|m)?[jt]s$/.test(rel));
+
+// The dashboard's sources, and the html ones among them, where a form's markup stands.
+const DASHBOARD = 'tower/app/targets/web/src/';
+const dashboardHtml = () => treeFiles().filter((rel) => rel.startsWith(DASHBOARD) && rel.endsWith('.html'));
 
 /** Each of `files` but `homes` whose text `spells` holds. */
 const spelledOutside = (files, homes, spells) => files.filter((rel) => !homes.includes(rel)
@@ -80,6 +93,12 @@ describe('one home per rule', () => {
     const spelled = spelledOutside(kitCode(), [ISSUE_FORMAT], (text) => HEADING.test(text));
     assert.deepStrictEqual(spelled, [], `each of these spells a heading of the issue format by hand: ${spelled.join(', ')}`);
   });
+
+  test('no kit code file but the dashboard\'s page.js, and none of its html, wires a form by hand: every form goes through manageForm', () => {
+    const home = `${DASHBOARD}assets/js/libs/tower/page.js`;
+    const spelled = spelledOutside([...kitCode(), ...dashboardHtml()], [home], (text) => FORM_WIRING.test(text));
+    assert.deepStrictEqual(spelled, [], `each of these wires a form by hand, where manageForm belongs: ${spelled.join(', ')}`);
+  });
 });
 
 describe('one home per rule: the checks\' own reach', () => {
@@ -105,6 +124,22 @@ describe('one home per rule: the checks\' own reach', () => {
       'const body = `intro\n\n## Problem\n\n${text}`;',
       'if (/^### Contract\\s*$/.test(line)) return true;',
     ], ['// the ## Spec of an issue', '/**\n * its ### Plan\n */', "'#### Contract'", "'## Problems'", "'## Unreleased'"]],
+    ['a form wired by hand', FORM_WIRING, [
+      "form.addEventListener('submit', save)",
+      'form.addEventListener(\n  "submit",\n  save,\n)',
+      'manager.on(`submit`, save)',
+      "manager.on(\n  // the save\n  'submit',\n  save,\n)",
+      'form.onsubmit = save',
+      '`<form onsubmit="return false">`',
+      'new FormManager(omega, form)',
+      'new FormData(form)',
+      'form.requestSubmit()',
+    ], [
+      'manageForm(form, { submit: save })',
+      '`<button type="submit">`',
+      "if (state === 'submitting') return;",
+      "dialog.addEventListener('show.bs.modal', fill)",
+    ]],
   ];
 
   for (const [rule, check, caught, passed] of REACH) {

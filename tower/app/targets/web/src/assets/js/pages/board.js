@@ -3,7 +3,7 @@
 // in the URL, read back on every draw, so a filtered board is a shareable link
 // and a repaint is harmless. The drag's payload and write are api.js's.
 
-import { startPage } from '../libs/tower/page.js';
+import { manageForm, startPage } from '../libs/tower/page.js';
 import { issuesFor, board, feed, issueByKey } from '../libs/tower/state.js';
 import { selectedSlugs } from '../libs/tower/scope.js';
 import {
@@ -17,8 +17,8 @@ import { boardGraph } from '../libs/tower/graphdef.js';
 import { WRITABLE, MOVABLE_STATUSES, moveRequest, postIssueStatus } from '../libs/tower/api.js';
 import { motionPlan } from '../libs/tower/board-motion.js';
 
-// The filter names, which are also their URL parameter names. `repo` is the
-// chrome's, and `view` is not something a filter clears.
+// The filter names, which are also their field names and URL parameter names.
+// `repo` is the chrome's, and `view` is not something a filter clears.
 const PARAMS = ['type', 'priority', 'agent', 'assignee', 'q'];
 
 // `list` is the default, written into the URL as nothing at all; an unknown
@@ -70,7 +70,7 @@ const optionsFrom = (issues, pick) => [...new Set(issues.flatMap(pick).filter(Bo
 
 const select = (id, label, chosen, values) => `<label>
   <span class="omega-micro d-block">${esc(label)}</span>
-  <select class="form-select form-select-sm" id="${esc(id)}" data-filter="${esc(id.replace('board-', ''))}">
+  <select class="form-select form-select-sm" id="${esc(id)}" name="${esc(id.replace('board-', ''))}">
     <option value="">any</option>
     ${values.map((value) => `<option value="${esc(value)}"${value === chosen ? ' selected' : ''}>${esc(value)}</option>`).join('')}
   </select>
@@ -82,17 +82,17 @@ const viewToggle = (view) => `<span class="btn-group btn-group-sm" role="group" 
     ${VIEWS.map((name) => `<button class="btn btn-sm btn-${view === name ? '' : 'outline-'}adaptive" type="button" data-view="${name}" aria-pressed="${view === name}">${name === 'list' ? 'List' : 'Graph'}</button>`).join('')}
   </span>`;
 
-const toolbar = (issues, filters, view) => `<form class="d-flex flex-wrap align-items-end gap-2 mb-3" id="board-filters" onsubmit="return false">
+const toolbar = (issues, filters, view) => `<form class="d-flex flex-wrap align-items-end gap-2 mb-3" id="board-filters">
   <label class="flex-grow-1">
     <span class="omega-micro d-block">Search</span>
-    <input class="form-control form-control-sm" type="search" id="board-q" data-filter="q" value="${esc(filters.q)}" placeholder="title or number" aria-label="Search titles and numbers">
+    <input class="form-control form-control-sm" type="search" id="board-q" name="q" value="${esc(filters.q)}" placeholder="title or number" aria-label="Search titles and numbers">
   </label>
   ${select('board-type', 'Type', filters.type, optionsFrom(issues, (issue) => [issue.type]))}
   ${select('board-priority', 'Priority', filters.priority, optionsFrom(issues, (issue) => [issue.priority]))}
   ${select('board-assignee', 'Assignee', filters.assignee, optionsFrom(issues, (issue) => issue.assignees || []))}
   <label>
     <span class="omega-micro d-block">Agent</span>
-    <select class="form-select form-select-sm" id="board-agent" data-filter="agent">
+    <select class="form-select form-select-sm" id="board-agent" name="agent">
       <option value="">any</option>
       <option value="ok"${filters.agent === 'ok' ? ' selected' : ''}>agent:ok</option>
     </select>
@@ -328,12 +328,14 @@ const render = (root, state, { instant = false } = {}) => {
   }
 
   const form = root.querySelector('#board-filters');
-  // `input` covers the search box and the selects alike.
-  form.addEventListener('input', () => {
-    const next = {};
-    for (const control of form.querySelectorAll('[data-filter]')) next[control.dataset.filter] = control.value.trim();
-    writeFilters(next);
-    render(root, state, { instant: true });
+  // At every key of the search box and every pick of a list alike.
+  manageForm(form, {
+    change: ({ data }) => {
+      const next = {};
+      for (const name of PARAMS) next[name] = data[name].trim();
+      writeFilters(next);
+      render(root, state, { instant: true });
+    },
   });
   root.querySelector('#board-clear').addEventListener('click', () => {
     writeFilters({});

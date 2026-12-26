@@ -45,6 +45,9 @@ cd targets/web && npx omega dev # serving https://localhost:4300
   - From 2.0.7 the library's `browser` map alone keeps its Node-only code out of a page, and omega's bundler skips that map, so the build stops on errors.
   - Omega's main branch holds the fix ([omega#1437](https://github.com/omegajs-dev/omega/issues/1437)). The pin goes with the move to the first published version that has it.
   - A folder installed with 2.0.7 before the pin keeps it, since npm follows the lock file already there: delete its `package-lock.json` and `node_modules`, then install again.
+- The pinned form manager tells a screen reader nothing about a wrong field, and it loses the keyboard's place when a form is sent.
+  - Two steps of the tower's own stand in for that: the empty `role="alert"` box after the token field (`libs/tower/token.js`), and putting the focus back in `manageForm` (`libs/tower/page.js`).
+  - Omega's main branch does both itself. The two steps go with the move to the first published version that has them.
 - `tower/README.md` § "Where a published copy comes from" has the longer explanation.
 
 ## The shape of it
@@ -88,14 +91,19 @@ tower/app/
     - So the one item in that block is a placeholder that makes Liquid ship the `ul`.
     - The entries are markup from the `repos` feed like everything else.
     - The same page JS patches the button's label and rewrites the nav's own links to carry `?repo=`.
-  - **Charts, refreshing in place and markdown are the FRAMEWORK's.**
+  - **Charts, refreshing in place, forms and markdown are the FRAMEWORK's.**
     - The chart helpers come from `__main_assets__/js/libs/charts.js`.
     - Chart.js is a dependency of `@omega.js/web`, dynamically imported into its own chunk; the tower declares no charting dependency.
     - `loading`, `swap` and the feed poller behind the page runtime come from `@omega.js/client/modules/live-page`.
+    - Every form runs on the form manager of `@omega.js/client/modules/form-manager.js`, put on by `manageForm` in `libs/tower/page.js`.
+      - It is the only code that wires a form. A caller hands it plain functions, by the form manager's event: `manageForm(form, { submit: save })`.
+      - A new form does the same: `test/scripts/one-home.test.js` fails a file that wires one by hand.
+      - A field takes its first value from the page's address when a parameter there has its `name`, which is the form manager's own.
     - The issue dialog's body is drawn with `omega.utilities().renderMarkdown`, handed to `mountIssueModal` by `main.js`.
     - So `libs/tower/modal.js` stays pure string functions the suite runs under Node.
   - **The API origin is written once**, in `assets/js/libs/tower/api.js`, and is overridable per page load with `?api=http://host:port`.
   - **Settings is the one page that draws without a token**.
     - It declares `tokenless: true` to the page runtime, which is what keeps the locked arm from returning before it renders.
     - Every other page in that state writes one line pointing at Settings and sends the viewer there with `location.replace`.
-    - The card, its guidance and its two listeners are `libs/tower/token.js`, beside the storage they read and write.
+    - The card, its guidance and what Save and Clear do are `libs/tower/token.js`, beside the storage they read and write.
+      - `pages/settings.js` hands it `manageForm`, so its suite loads it under Node, where the form manager is not installed.

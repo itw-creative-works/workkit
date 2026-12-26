@@ -11,6 +11,12 @@ const fs = require('fs');
 const path = require('path');
 const floor = require('../lib/floor');
 
+// How a path names a file the caller's shell opened (`<(command)`), its number the group. Git Bash hands a Windows
+// program the second form with its own number in the place of `self`; elsewhere a number may be another program's.
+const FD_PATH = `/(?:dev|proc/${process.platform === 'win32' ? '(?:self|[0-9]+)' : 'self'})/fd/(0|[1-9][0-9]*)`;
+// An argument that is such a path whole, alone, behind its flag or behind a field's `<key>=@`.
+const FD_ARG = new RegExp(`^(?:--[^=]+=|-[A-Za-z]+=?)?(?:[^=]+=@)?${FD_PATH}$`);
+
 /**
  * The folder a PATH entry names, for a compare: resolved from the cwd (an
  * empty entry is the cwd), and on Windows in one letter case.
@@ -50,25 +56,54 @@ function realGh(self, env) {
   };
 }
 
+// Whether a descriptor is open in this process.
+function isOpen(fd) {
+  try {
+    fs.fstatSync(fd);
+    return true;
+  } catch (closed) {
+    return false;
+  }
+}
+
+/**
+ * The files the real gh gets: the caller's three streams, and each descriptor
+ * of 3 or higher an argument names (FD_ARG), under its own number, which Node
+ * keeps from a child it is not handed to. One that is not open is left out, so
+ * gh says so in its own words; one `held` was read already, and its file stands in.
+ * @param {string[]} args gh's argv
+ * @param {Map<number, string>} held each such number, with the file that holds its text
+ * @returns {string|Array<string|number>} spawn's `stdio`
+ */
+function stdioOf(args, held) {
+  const named = args.map((arg) => Number((FD_ARG.exec(arg) || [])[1])).filter((fd) => fd > 2 && isOpen(fd));
+  if (named.length === 0 && held.size === 0) return 'inherit';
+  const stdio = Array(Math.max(2, ...named, ...held.keys()) + 1).fill('ignore');
+  for (const fd of [0, 1, 2, ...named]) stdio[fd] = 'inherit';
+  for (const [fd, file] of held) stdio[fd] = fs.openSync(file, 'r');
+  return stdio;
+}
+
 /**
  * Runs the real gh as the call's last step, a child on the caller's own stdin,
- * stdout and stderr, waited on as a shell waits on its foreground command
- * (childEnd): HUP and TERM passed on, INT left to the terminal that sent it to both.
+ * stdout and stderr and the files its arguments name by number (stdioOf),
+ * waited on as a shell waits on its foreground command (childEnd): HUP and TERM
+ * passed on, INT left to the terminal that sent it to both.
  * @param {string} gh the real gh
  * @param {string[]} args its argv
  * @param {object} env its variables
- * @param {{onHeld?: function, onExit?: function}} [hooks] onHeld runs once the
- *   child's wait holds the signals, onExit once the child has ended
+ * @param {{onHeld?: function, onExit?: function, held?: Map<number, string>}} [options] onHeld runs once
+ *   the child's wait holds the signals, onExit once the child has ended; `held` is stdioOf's
  * @returns {Promise<number>} its code, a signal's as 128 + its number
  */
-function handOver(gh, args, env, { onHeld, onExit } = {}) {
+function handOver(gh, args, env, { onHeld, onExit, held = new Map() } = {}) {
   const run = require('../lib/run');
   const { childEnd } = require('../lib/child-end');
   // One sync run from the wait's hold through the spawn to onHeld: no signal
   // is handled in between, so the caller's handlers give way to the wait's
   // with no gap and no overlap.
   const ended = childEnd(() => {
-    const child = run.spawn(gh, args, { stdio: 'inherit', env: env });
+    const child = run.spawn(gh, args, { stdio: stdioOf(args, held), env: env });
     if (onExit) child.once('exit', onExit);
     return child;
   });
@@ -122,4 +157,4 @@ function main(argv, env) {
   return shimCall(argv, env).catch(failed);
 }
 
-module.exports = { main, handOver };
+module.exports = { main, handOver, isOpen, FD_PATH };

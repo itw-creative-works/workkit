@@ -3,7 +3,7 @@
 // this file composes and mounts it. `repos` is armed only for the sidebar's
 // project selector; the tier line under the token section reads it once more.
 
-import { startPage } from '../libs/tower/page.js';
+import { manageForm, startPage } from '../libs/tower/page.js';
 import { LIVE, MODE, readAnyFeed } from '../libs/tower/api.js';
 import { readToken, safeStorage } from '../libs/tower/github.js';
 import {
@@ -36,7 +36,7 @@ const render = (root, state) => {
     <div class="col-12 col-xl-6">${tokenCard({ held, problem: state.tokenProblem })}</div>
     <div class="col-12 col-xl-6">${tokenGuidance()}</div>
   </div>
-  <div data-tower-tier></div>`)) mountTokenCard(root);
+  <div data-tower-tier></div>`)) mountTokenCard(root, { manageForm });
 
   tierHost = root.querySelector('[data-tower-tier]');
   paintTier();

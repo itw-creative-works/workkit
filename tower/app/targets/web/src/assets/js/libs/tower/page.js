@@ -1,9 +1,10 @@
 // The page runtime every tower page boots into: the feeds a page arms, the
-// `?repo=` selection, the sidebar selector's wiring and the paint loop. A page
-// module supplies a mount id, its feeds and `render(root, state)`; the feed
-// table is api.js's and the polling is the framework's `createFeedPoller`.
+// `?repo=` selection, the forms, the sidebar selector's wiring and the paint
+// loop. A page module supplies a mount id, its feeds and `render(root, state)`;
+// the feed table is api.js's, the polling the framework's `createFeedPoller`.
 
 import omega from '@omega.js/web/runtime';
+import { FormManager } from '@omega.js/client/modules/form-manager.js';
 import { createFeedPoller, swap } from '@omega.js/client/modules/live-page';
 import { loadCharts } from '__main_assets__/js/libs/charts.js';
 import {
@@ -43,6 +44,54 @@ const scopeNav = (value) => {
     const href = link.getAttribute('href');
     if (isScopedPath(href)) link.setAttribute('href', scopedHref(href, value));
   }
+};
+
+// ── The forms ──────────────────────────────────────────────────────────────
+
+// Every form manager whose form is on the page.
+const managers = new Set();
+
+/**
+ * Run a form on the framework's form manager. The one place a form is wired:
+ * a caller hands in its listeners and never listens to the form itself.
+ *
+ * @param {HTMLFormElement} form
+ * @param {Object<string, Function>} listeners - by form manager event, `submit` or `change`
+ * @param {object} [options] - the form manager's own
+ * @returns {void}
+ */
+export const manageForm = (form, listeners, options = {}) => {
+  // A repaint takes a form off the page, and its manager would keep listening
+  // on the window: each one left behind is let go here.
+  for (const manager of managers) {
+    if (manager.$form.isConnected) continue;
+    manager.destroy();
+    managers.delete(manager);
+  }
+
+  // Off by default: Save and Clear reload the page themselves, so the framework's
+  // "Leave site?" would come up on each.
+  const manager = new FormManager(omega, form, { warnOnUnsavedChanges: false, ...options });
+  managers.add(manager);
+  for (const [event, listener] of Object.entries(listeners)) manager.on(event, listener);
+
+  // It fills each field from the address, and a value that is no line of a list,
+  // such as `?repo=` before the roster is read, blanks it: back to the first line.
+  for (const list of form.querySelectorAll('select')) {
+    if (list.selectedIndex === -1) list.selectedIndex = 0;
+  }
+
+  // Every control is off while a form is sent, which drops the focus to the
+  // body. It goes back, unless the person moved it, one microtask later: the
+  // controls are still off when the event comes.
+  let focused = null;
+  manager.on('statechange', ({ state, previousState }) => {
+    if (state === 'submitting') focused = document.activeElement;
+    if (previousState !== 'submitting') return;
+    queueMicrotask(() => {
+      if (document.activeElement === document.body) focused.focus();
+    });
+  });
 };
 
 // ── The runtime ────────────────────────────────────────────────────────────

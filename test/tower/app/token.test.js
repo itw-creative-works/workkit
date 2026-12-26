@@ -13,22 +13,18 @@ describe('tower/app: token - the card the Settings page owns', () => {
   let format, scope, api, github, token;
   before(async () => { ({ format, scope, api, github, token } = await loadLibs()); });
 
-  // The card as the two listeners see it: a form carrying the field and, where
-  // there is a token to forget, the Clear button. Exactly the nodes
-  // `mountTokenCard` reaches for; what the card looks like is the markup tests
-  // above, and a browser's answer besides.
+  // The nodes `mountTokenCard` reaches for: the form with its field and, where
+  // there is a token to forget, the Clear button. `manageForm` stands in for
+  // page.js's, whose framework no Node suite loads: it keeps what it is handed,
+  // and `send` gives the submit listener the field as typed, as that one does.
   const mkCardHost = (options = {}) => {
-    const input = {
-      value: options.value || '', focused: 0, focus() { input.focused += 1; },
-    };
+    const input = { value: options.value || '' };
     const clear = options.clear === false ? null : {
       listeners: [],
       addEventListener: (type, fn) => clear.listeners.push({ type, fn }),
       fire: () => clear.listeners.forEach((one) => one.fn()),
     };
     const form = {
-      listeners: [],
-      addEventListener: (type, fn) => form.listeners.push({ type, fn }),
       querySelector: (sel) => {
         if (sel === '[data-token-input]') return input;
         if (sel === '[data-token-clear]') return clear;
@@ -36,12 +32,14 @@ describe('tower/app: token - the card the Settings page owns', () => {
       },
     };
     const host = { querySelector: (sel) => (sel === '[data-token-form]' ? form : null) };
+    const managed = [];
     return {
       host,
       form,
-      input,
       clear,
-      submit: () => form.listeners.forEach((one) => one.fn({ preventDefault: () => {} })),
+      managed,
+      manageForm: (handed, listeners) => { managed.push({ form: handed, listeners }); },
+      send: () => managed[0].listeners.submit({ data: { token: input.value } }),
     };
   };
 
@@ -59,6 +57,22 @@ describe('tower/app: token - the card the Settings page owns', () => {
   test('the box saying GitHub refused the token is one a screen reader says when it appears', () => {
     const box = token.tokenCard({ problem: 'the token was refused' }).split('<').find((tag) => tag.includes('data-token-problem'));
     assert.ok(box.includes('role="alert"'), `the box's own tag, got: <${box}`);
+  });
+
+  test('an empty field is refused by the form manager, in one box a screen reader says', () => {
+    // `required` is all that keeps an empty save from clearing the stored token,
+    // and the form manager writes its error into the box drawn after the field.
+    for (const held of [true, false]) {
+      const tags = token.tokenCard({ held }).split('<').map((tag) => tag.trim());
+      const has = (tag, attribute) => tag.split(/[\s>]+/).includes(attribute);
+      const at = tags.findIndex((tag) => tag.startsWith('input'));
+      assert.ok(has(tags.find((tag) => tag.startsWith('form')), 'novalidate'), `held ${held}: the browser's own check stands aside`);
+      assert.ok(has(tags[at], 'name="token"'), `held ${held}: the field has the name its value is sent under, got: <${tags[at]}`);
+      assert.ok(has(tags[at], 'required'), `held ${held}: an empty field is refused, got: <${tags[at]}`);
+      assert.ok(tags[at + 1].includes('invalid-feedback') && has(tags[at + 1], 'role="alert"'), `held ${held}: its error box is next, got: <${tags[at + 1]}`);
+      assert.ok(tags[at + 1].endsWith('>') && tags[at + 2].startsWith('/'), `held ${held}: with nothing in it yet, got: <${tags[at + 1]}<${tags[at + 2]}`);
+      assert.strictEqual(tags.filter((tag) => tag.includes('invalid-feedback')).length, 1, `held ${held}: and it is the only one`);
+    }
   });
 
   test('the clear button is drawn only where there is a token to forget', () => {
@@ -151,52 +165,45 @@ describe('tower/app: token - the card the Settings page owns', () => {
     assert.ok(hostile.includes('&lt;img src=x'), 'and shows as what it says');
   });
 
-  test('saving stores what was typed and reads the page again with it', () => {
+  test('saving stores what was typed and reads the page again with it', async () => {
     for (const hostname of ['alice.github.io', 'tower.example.com', '203.0.113.5']) {
       assert.ok(!token.isLocalHost(hostname), `${hostname} is not this machine`);
     }
 
-    // A stub the wiring can be read off: every paint that wrote the card mounts
-    // it once (swap returns false otherwise), so the listener count here is one
-    // per mount.
-    const wired = mkCardHost({ value: '  github_pat_TEST  ' });
+    const { host, manageForm, send } = mkCardHost({ value: '  github_pat_TEST  ' });
     const storage = mkStorage();
     const reloads = [];
-    token.mountTokenCard(wired.host, { storage, reload: () => reloads.push(1) });
-    assert.strictEqual(wired.form.listeners.length, 1, 'the submit is wired');
-    assert.strictEqual(wired.clear.listeners.length, 1, 'and so is the clear beside it');
+    token.mountTokenCard(host, { manageForm, storage, reload: () => reloads.push(1) });
 
-    wired.submit();
-    assert.strictEqual(storage.held[github.TOKEN_KEY], 'github_pat_TEST', 'submitting stores what was typed, trimmed');
+    await send();
+    assert.strictEqual(storage.held[github.TOKEN_KEY], 'github_pat_TEST', 'sending the form stores what was typed, trimmed');
     assert.strictEqual(reloads.length, 1, 'and reads the page again with it - the mode is decided at module load');
     assert.strictEqual(github.readToken(storage), 'github_pat_TEST', 'through the one door every other reader uses');
   });
 
-  test('a blank save leaves the stored token alone - Clear is what forgets one', () => {
-    // The trap: `writeToken(storage, '')` is the clear, so asking it and
-    // reacting to the empty string it hands back would already have thrown the
-    // token away. The guard is before the call.
+  test('Clear forgets the stored token and reads the page again without it', () => {
     const storage = mkStorage({ [github.TOKEN_KEY]: 'fake-token-for-tests' });
-    const blank = mkCardHost({ value: '   ' });
+    const { host, manageForm, clear } = mkCardHost();
     const reloads = [];
-    token.mountTokenCard(blank.host, { storage, reload: () => reloads.push(1) });
+    token.mountTokenCard(host, { manageForm, storage, reload: () => reloads.push(1) });
 
-    blank.submit();
-    assert.strictEqual(github.readToken(storage), 'fake-token-for-tests', 'what this browser holds survives an empty submit');
-    assert.strictEqual(reloads.length, 0, 'and nothing reloads, since nothing changed');
-    assert.strictEqual(blank.input.focused, 1, 'the caret goes back in the field instead');
-
-    blank.clear.fire();
+    clear.fire();
     assert.strictEqual(github.readToken(storage), '', 'the Clear button is what forgets it');
     assert.strictEqual(reloads.length, 1, 'and that reloads - a copy with no token is a different copy');
   });
 
-  test('a card with nothing to forget wires only the save', () => {
-    const none = mkCardHost({ value: 'ghp_TEST', clear: false });
-    token.mountTokenCard(none.host, { storage: mkStorage(), reload: () => {} });
-    assert.strictEqual(none.form.listeners.length, 1, 'one listener, on the form');
-    const bare = { querySelector: () => null };
-    token.mountTokenCard(bare, { storage: mkStorage(), reload: () => {} });
+  test('a card with nothing to forget still hands its form to the form manager, once', () => {
+    const { host, form, manageForm, managed } = mkCardHost({ clear: false });
+    token.mountTokenCard(host, { manageForm, storage: mkStorage(), reload: () => {} });
+    assert.strictEqual(managed.length, 1, 'one form manager, never two on one form');
+    assert.strictEqual(managed[0].form, form, 'on the card\'s own form');
+    assert.strictEqual(typeof managed[0].listeners.submit, 'function', 'with the save as its submit listener');
+  });
+
+  test('a page that drew no card gets no form manager, and mounting it is no error', () => {
+    const { manageForm, managed } = mkCardHost();
+    token.mountTokenCard({ querySelector: () => null }, { manageForm, storage: mkStorage(), reload: () => {} });
+    assert.strictEqual(managed.length, 0, 'there is no form to hand over');
   });
 
   test('every other page points at Settings in one line, carrying the scope', () => {

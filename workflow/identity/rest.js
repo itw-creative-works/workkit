@@ -6,6 +6,7 @@
 // WORKKIT_REAL_GH=<gh> GH_REPO=<owner/name> node rest.js <gh argv> (the gate's reads)
 
 const fs = require('fs');
+const { handOver } = require('./shim');
 const { spawnSync } = require('../lib/run');
 const { bounded } = require('../lib/bounded');
 const { writeErr } = require('../lib/say');
@@ -627,7 +628,7 @@ const notFound = (n) => `Could not resolve to an issue or pull request with the 
  */
 const issuesRead = async (ctx, argv) => {
   const asked = issuesReadOf(argv, ctx);
-  if (asked === null) return passThrough(ctx.gh, ['api', 'graphql', ...argv], ctx.env);
+  if (asked === null) return handOver(ctx.gh, ['api', 'graphql', ...argv], ctx.env, ctx);
   const { repo, numbers, fields } = asked;
   const nodeOf = async (n) => {
     let issue;
@@ -676,35 +677,22 @@ const VERBS = {
 const verbs = () => ({ ...VERBS, ...require('./rest-pr'), ...require('./rest-release') });
 
 /**
- * Runs the real gh on the call as it came, its stdio this process's.
- * @param {string} gh
- * @param {string[]} argv
- * @param {object} env the call's variables
- * @returns {number} gh's exit code, 1 when a signal ended it
- */
-const passThrough = (gh, argv, env) => {
-  const result = spawnSync(gh, argv, { stdio: 'inherit', env });
-  if (result.error) throw result.error;
-  return result.status ?? 1;
-};
-
-/**
  * Serves one gh call: its verb, its subcommand (the first word after the verb
  * that is no flag and no `--repo` value, under its real name: subOf) and the rest as that verb's arguments.
- * A call `verbs()` does not name, or one asking for help (asksHelp), goes to the real gh.
+ * A call `verbs()` does not name, or one asking for help (asksHelp), goes to the real gh as it came (handOver).
  * @param {string[]} argv gh's argv, the verb first
- * @param {{gh: string, repo?: string, env?: object}} opts the real gh's path, the
- *   repo the shim resolved, and the variables every real gh it starts gets
+ * @param {{gh: string, repo?: string, env?: object, onHeld?: function, onExit?: function}} opts the real gh's path,
+ *   the repo the shim resolved, the variables every real gh it starts gets, and handOver's hooks for a call it hands on
  * @returns {Promise<number>} the exit code; a failed `gh api` call's own, its output relayed
  */
-const run = async (argv, { gh, repo = '', env = process.env }) => {
+const run = async (argv, { gh, repo = '', env = process.env, onHeld, onExit }) => {
   if (!gh) throw new Error('rest.js: no real gh to run; the shim hands its path over in WORKKIT_REAL_GH');
   const [verb, ...rest] = argv;
   const at = subAt(rest);
   const serve = !asksHelp(rest) && at >= 0 && verbs()[`${verb} ${subOf(argv)}`];
-  if (!serve) return passThrough(gh, argv, env);
+  if (!serve) return handOver(gh, argv, env, { onHeld, onExit });
   try {
-    return await serve({ gh, repo, env }, rest.filter((_, i) => i !== at));
+    return await serve({ gh, repo, env, onHeld, onExit }, rest.filter((_, i) => i !== at));
   } catch (err) {
     if (err instanceof GhFailure) {
       process.stdout.write(err.result.stdout);
@@ -721,7 +709,7 @@ const run = async (argv, { gh, repo = '', env = process.env }) => {
  * run, with any failure it does not relay said as its message on stderr: the
  * shim's call in its own process, and this file's program.
  * @param {string[]} argv gh's argv, the verb first
- * @param {{gh: string, repo?: string, env?: object}} opts run's
+ * @param {{gh: string, repo?: string, env?: object, onHeld?: function, onExit?: function}} opts run's
  * @returns {Promise<number>} run's code, else 1
  */
 const served = async (argv, opts) => {

@@ -71,7 +71,7 @@
   - The chain after a Bash call runs when the repo it began or ended in opted in, or when it left a gh journal line from one that did.
 - The commit guards judge in git's own `pre-commit`, `commit-msg` and `pre-push` hooks, the `gh` guards in the `gh` shim, and `safety:tree-guard` in the `git` shim. `safety:ship-guard` also judges a deploy run, in npm's script shell, under `deployJudges`, which no switch stands aside.
   - The first three judge the real tree, message and argv.
-  - They sit under one gate, `sessionJudges` in `hooks/mods/gate.js`, asked of the cwd's repo; `safety:reach-guard` and `safety:spec-guard` also ask it of the session's own project root, so they judge from any folder (`docs/hooks.md` § Where every hook stands down).
+  - They sit under one gate, `sessionJudges` in `hooks/mods/gate.js`, asked of the cwd's repo; the `gh` shim's guards also ask it of the session's own project root, so they judge from any folder (`docs/hooks.md` § Where every hook stands down).
   - The `git` shim (`workflow/gitshim/git`) is on a session's PATH alone, put first there at session start.
   - The `gh` shim's secrets scan runs on every `gh` call.
 - No guard reads a command's text, but npm's script shell compares an `npx` call with the repo's deploy. `safety:capture-guard` gets one yes or no: whether the command names `.workkit/capture.md`.
@@ -91,7 +91,7 @@
 
 ## The engine (`workflow/`)
 
-- Agent-agnostic: Node, with the thin shell git's hooks, the `git` shim and npm's script shell need, which is why the hooks call it rather than contain it.
+- Agent-agnostic: Node, with the thin shell git's hooks, the `git` shim, npm's script shell and the `gh` shim's first line need, which is why the hooks call it rather than contain it.
 - It calls the `claude` CLI in one place only: the command's machine steps in `workflow/workkit/`.
   - Those are the plugin's install and list, and `claude setup-token`.
   - The test library's `modCase` (`claude plugin test`) lives in `workkit-core`.
@@ -226,7 +226,7 @@
 
 ## Conventions
 
-- **Portable by default.** macOS, Windows and Linux all run the kit; on Windows `workkit` starts from cmd, PowerShell and Git Bash, and git's hooks, the `git` shim and npm's script shell run through Git for Windows' bash.
+- **Portable by default.** macOS, Windows and Linux all run the kit; on Windows `workkit` starts from cmd, PowerShell and Git Bash, and git's hooks, the `git` shim, npm's script shell and the `gh` shim's first line run through Git for Windows' bash.
   - A spelling that differs branches once, in the engine's Node (`workflow/lib/platform.js`, `workflow/lib/run.js`; `docs/hooks.md` § Platforms).
   - The hooks module resolves the kit through `$.plugin.root`; the engine's stable address is `~/.claude/workkit`.
   - Every program the shipped Node code starts goes through `workflow/lib/run.js`.
