@@ -52,8 +52,8 @@ describe('turn: agentWords, what the agent said since the owner\'s previous mess
     assert.strictEqual(words(), '', 'no message at all');
   });
 
-  test('more than 8,000 characters: the last 8,000', () => {
-    const got = words(row.user('explain it'), row.say('a'.repeat(5000)), row.say('b'.repeat(5000)), row.user('yes'));
-    assert.strictEqual(got, `${'a'.repeat(2998)}\n\n${'b'.repeat(5000)}`);
+  test('more than 16,000 characters: the last 16,000', () => {
+    const got = words(row.user('explain it'), row.say('a'.repeat(9000)), row.say('b'.repeat(9000)), row.user('yes'));
+    assert.strictEqual(got, `${'a'.repeat(6998)}\n\n${'b'.repeat(9000)}`);
   });
 });

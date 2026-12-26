@@ -24,6 +24,9 @@ const PROOF_KEEP_DAYS = 1;
 const GIT_HOME_FILE = '.gitconfig';
 const GIT_XDG_FILES = ['config', 'ignore', 'attributes'].map((name) => `.config/git/${name}`);
 
+// omega's list of the brands on the machine, by which it finds a brand's company. Its folder can hold keys, so nothing beside it is copied.
+const OMEGA_BRANDS_FILE = '.omega/brands.json';
+
 /**
  * The folder every proof run folder lives under, `~/.cache/workkit/proof`:
  * HOME moves it, TMPDIR and WORKKIT_USER_DIR do not.
@@ -96,19 +99,19 @@ const makeKeychain = (home) => {
 /**
  * The home of what a proof run starts in its copy, `<dir>/home`, gone with the
  * run folder, so a tool that finds its machine state through the home (the
- * engine address among them) reads and changes the run's. It holds only a copy of
- * git's user-level config, each part when present, every link followed, so git
- * in the copy reads the ignore rules the copy was filled by and a write never
- * lands in the caller's file; `.config/git` only with XDG_CONFIG_HOME unset or
- * empty, and an empty `.gitconfig` when the caller has none; the caller's
- * downloaded browsers (linkBrowsers); and, on a Mac, an empty keychain (makeKeychain).
+ * engine address among them) reads and changes the run's. It holds only these. Copied when
+ * present, every link followed, so a write never lands in the caller's file: git's user-level
+ * config, so git in the copy reads the ignore rules the copy was filled by (`.config/git` only
+ * with XDG_CONFIG_HOME unset or empty, an empty `.gitconfig` when the caller has none), and
+ * omega's `.omega/brands.json`. Linked: the caller's downloaded browsers (linkBrowsers). Made,
+ * on a Mac: an empty keychain (makeKeychain).
  * @param {string} dir a run folder proofDir made
  * @returns {string|null} the folder, null when it cannot be made or seeded
  */
 const proofHome = (dir) => {
   const home = `${dir}/home`;
   const real = homeOf(shellEnvOf(process.env, process.platform));
-  const parts = process.env.XDG_CONFIG_HOME ? [GIT_HOME_FILE] : [GIT_HOME_FILE, ...GIT_XDG_FILES];
+  const parts = [GIT_HOME_FILE, ...(process.env.XDG_CONFIG_HOME ? [] : GIT_XDG_FILES), OMEGA_BRANDS_FILE];
   try {
     fs.mkdirSync(home);
     for (const part of parts) {

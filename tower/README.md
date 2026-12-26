@@ -270,7 +270,7 @@ workkit tower    # the API on http://127.0.0.1:8693 + the dashboard on https://l
 - The ROSTER, `data/repos.json`, goes to the home repo's DEFAULT branch instead.
   - It holds the `owner/name` slugs the site sweeps as `repos`, plus `home`, the repo its summaries are read from.
   - It comes from `workflow/publish/site-repos.js`, from the same roster the tower and the brief read.
-  - The reason for the default branch: Pages is public even when the repo serving it is private, and repo names are private when the repos are.
+  - The reason for the default branch: Pages is public even when the repo serving it is private, and the whole list of a person's repos is not for a public page, though one repo's name is never private.
   - It carries `machines` as well: one slug list per machine, keyed by the first label of the machine's hostname, lowercased.
     - Each list is written only by that machine, and `repos` is their union.
     - So two machines sharing one home repo never overwrite each other.

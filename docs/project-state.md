@@ -265,10 +265,12 @@
   - A new issue is a create, or a move, which lands the issue on its destination as a new one. Every other write there (a comment, a label or body change, a close, a merge) runs without his word.
   - The word is his yes, in any words, to the agent's ask for that repo; his naming that repo himself for a new one ("file it in workkit"); or a word that runs a cross-repo step, `triage`, a checkpoint, or `ship`, `commit`, `push` or a `deploy` that opens the steps before it, for the repo being shipped.
     - He names a repo by its folder's name, whole or cut short at a word ("acme" for `acme-web`), or by its `owner/name`, on this machine's list or not. A name two repos fit, or none, opens nothing, and the agent asks which he means.
-  - A yes or a named repo opens one new issue or pull request and is held until a creation uses it or he takes it back, whatever else he says meanwhile. Two new issues there take two asks, or his order for each: "9 yes file" and a second issue ordered there in the same message open two.
+    - A name he gets wrong means the one repo of the agent's reply it sounds like ("Notify" for `notifly-app`), where this machine's list has that repo.
+    - His order to fix, do or file a numbered item of that reply ("81 fix") is his word for one new issue in the repo the item names, where this machine's list has it and the item names no issue of it (`docs/hooks.md` § Owner words).
+  - A yes, a named repo or such an order opens one new issue or pull request and is held until a creation uses it or he takes it back, whatever else he says meanwhile. Two new issues there take two asks, or his order for each: "9 yes file" and a second issue ordered there in the same message open two.
   - A step's word covers every creation its step makes, and lasts until his next message. A creation it covers uses up a yes or a named repo held for that repo too.
   - A creation his push, commit, ship or deploy starts itself is part of that run and needs no word of its own (§ Ship authorization).
-  - The home repo (`site.repo`) opens on his yes to an ask alone, one creation for each ask, from its own session too: no `triage`, checkpoint or ship word, no naming it, no run of his, and no order to "file" covers it. It is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo's work is filed on that repo.
+  - The home repo (`site.repo`) opens on his yes to an ask alone, one creation for each ask, from its own session too: no `triage`, checkpoint or ship word, no naming it, no run of his, and no order to "file" or to fix an item covers it. It is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo's work is filed on that repo.
   - An order to comment on, label or close an issue on another repo grants no new one there; those writes need no word. An order to move an issue into it does, since the move lands there as a new one.
   - The ask is the agent's question in chat, naming the act and the repo ("File it on `<owner/name>`?", "Open a pull request on `<owner/name>`?"), one question for each new issue or pull request, or one with its count ("File 3 issues on `<owner/name>`?"). The kit records it from the reply (the **One path for every ask** bullet, below).
     - It takes any GitHub repo, someone else's too, where his yes opens one plain `gh pr create --repo <owner/name>` or `gh issue create --repo <owner/name>`.
@@ -403,7 +405,7 @@ flowchart TB
     - It runs the root suite in a throwaway copy of the index outside the repo and, on green, records the index's tree.
     - With `CI` set it refuses before the copy, exit 1, since the record is its only product.
     - So held work stays in the folder, and neither the folder nor the index changes.
-    - The suite there runs with a home of its own in the run folder, holding only a copy of git's user-level config, the browsers Puppeteer and Playwright downloaded and, on a Mac, an empty keychain; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry.
+    - The suite there runs with a home of its own in the run folder, holding only a copy of git's user-level config, a copy of omega's list of brands, the browsers Puppeteer and Playwright downloaded and, on a Mac, an empty keychain; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry.
       - `workkit proof red`'s copy mode runs its command the same way; `--live` keeps the caller's home.
     - The commit gate's bounce names it for exactly that state.
     - The ship picks it after staging when the index differs from the disk, untracked files included. So the whole-folder run never starts there.
@@ -706,6 +708,7 @@ flowchart TB
 
 - **Every repo this system touches is assumed PUBLIC: issues, PRs, and comments included.**
   - Issue content carries no secrets, no credentials, no tokens, and no private business or personal details.
+  - A repo's name is never private, a private repo's too: it stays in the text, linked as any other, and nobody asks about it.
   - Sensitive context stays in chat or in local files.
   - The `safety:issue-guard` hook blocks the outbound `gh issue`/`gh pr` write when it can see a secret; the rest is judgment.
 
@@ -803,9 +806,10 @@ flowchart TB
     - it is a one-time thing (**The one-time test** below).
   - **Bring it to the owner** in every other case, while `findings.file` is false (the default): one bullet under **🧭 Findings** in the reply.
     - The bullet reads in the cold-reader line (§ Restating an issue).
+    - A finding in another repo names that repo in its own item, by its folder's name or its `owner/name`, so his "81 fix" opens the issue it needs there (§ Labels, the cross-repo bullet). Where the item names none, the agent has to ask him for the repo first.
     - It asks file or drop in the question shape, the recommended one the question ("File it?", or "Leave it unfiled?"). The agent files nothing on its own.
-  - **File an issue** only on the owner's "file" or his yes to a question that asks to file, or at once when `findings.file` is true; each opens one ship's review-notes create per filing (`docs/hooks.md` § `safety:owner-pass`).
-    - `file` alone files on the session's own repo. Filing on another repo needs his word for that repo too (his yes to "File it on `<owner/name>`?", or "file it in workkit"), and runs on that repo's `findings.file` (§ Labels, the cross-repo bullet).
+  - **File an issue** only on the owner's "file", his yes to a question that asks to file or his order to fix a finding of another repo ("81 fix"), or at once when `findings.file` is true; each opens one ship's review-notes create per filing (`docs/hooks.md` § `safety:owner-pass`).
+    - `file` alone files on the session's own repo. Filing on another repo needs his word for that repo too (his yes to "File it on `<owner/name>`?", "file it in workkit", or his order to fix the item that names it), and runs on that repo's `findings.file` (§ Labels, the cross-repo bullet).
     - `~/.workkit/settings.json` holds the setting, and a repo's `.workkit/settings.json` overrides it under the same key.
   - The litmus question decides where a filed finding lands. It is asked every time an issue is about to be created.
     - The question: *would closing an OPEN issue automatically mean this is done too?*
@@ -1291,7 +1295,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - The central copy, built from this kit for every viewer, carries none and finds each viewer's home repo from their token.
   - The roster of repos to sweep (`data/repos.json`) is written to that repo's DEFAULT branch.
     - It is read back through the API with the viewer's token.
-    - Pages is public even on a private repo, which is why no issue data (and no list of private repo names) is ever written into it.
+    - Pages is public even on a private repo, which is why no issue data is ever written into it, nor the list of a person's repos. One repo's name is never private (§ Issue anatomy), but the whole list is not for a public page.
   - Whether anything publishes AT ALL is `site.publish`: the same owner's call and the same default off, all or nothing.
     - It is checked before the build, and taken at its word: the engine detects no plan and checks no visibility.
   - The owner is ASKED for that call once, by the interactive `workkit setup` that built the publish path.

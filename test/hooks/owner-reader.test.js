@@ -287,6 +287,60 @@ describe('owner-reader: the answer to what is open', () => {
   });
 });
 
+describe('owner-reader: a finding of the reply he answers, and a repo named by ear', () => {
+  const { openLines } = mods('owner-pass');
+  const NAMES = [{ name: 'acme-web', dir: '/repos/acme-web' }];
+  const UPLOAD = '- **81. The upload:** in acme-web, it keeps the old name.';
+  // The finding as wordsIn hands it on.
+  const TOLD = {
+    line: 'told 81 acme-web', act: 'create', target: 'acme-web', at: '81', when: '-', count: 1, words: 'The upload: in acme-web, it keeps the old name.', isGrant: false, isTold: true,
+  };
+
+  /** What wordsIn resolves for his `message` to the reply `agent`, with `open` lines, and each request its model got, the model answering `reply`. */
+  const readOver = async (agent, message, reply, open = []) => {
+    const { read, requests } = readerOver((complete, log, clock) => mods('owner-reader').ownerReader(complete, log, agent, clock), () => replied(JSON.stringify(reply)));
+    return { got: await heard(message, read, { names: NAMES, open, agent }), requests };
+  };
+
+  test('case 9: a finding\'s line is in the request under its key, with its item and words, and the rules on such lines come with it alone', () => {
+    const { readerRequest, ITEM_RULES } = mods('owner-reader');
+    const { system, prompt } = readerRequest('81 fix', [], [], [OPEN[0], TOLD]);
+    assert.strictEqual(openKeyLines(textOf(system))[1], 'k2. An item that names acme-web [item 81]: The upload: in acme-web, it keeps the old name.');
+    assert.match(textOf(prompt).split('\n---\n')[2], /k2 \(told, item 81\)/, 'the last line');
+    assert.ok(textOf(system).includes(ITEM_RULES), 'the rules beside a finding');
+    assert.ok(!textOf(readerRequest('81 fix', [], [], [OPEN[0]]).system).includes(ITEM_RULES), 'no finding, no rules on one');
+  });
+
+  test('case 10: with nothing open, a message asked about for its repos takes the agent\'s words along, and the rule on a name heard wrong; with no words of the agent\'s, no such rule', async () => {
+    const { HEARD_RULE } = mods('owner-reader');
+    const said = 'The upload in acme-web keeps the old name.';
+    const systemOver = async (agent) => textOf((await readOver(agent, 'file an issue in Akme', { file: 1, repos: [], no: [] })).requests[0].system);
+    const spoken = await systemOver(said);
+    assert.deepStrictEqual([spoken.includes(said), spoken.includes(HEARD_RULE)], [true, true], 'the agent spoke');
+    assert.ok(!(await systemOver('')).includes(HEARD_RULE), 'the agent said nothing');
+  });
+
+  test('case 11: "yes" and "all yes" answer the question alone, with no model, so the finding beside it opens nothing; "81 yes" goes to the model, which judges the finding', async () => {
+    const reply = `${UPLOAD}\n- **90.1 Commit the 12 files?**`;
+    const ask = 'ask new 90.1 commit - 1 Commit the 12 files?';
+    const over = (message) => readOver(reply, message, { issue: 0, asks: { k1: null, k2: 'yes' }, no: [] }, openLines(ask));
+    for (const message of ['yes', 'all yes']) {
+      const { got, requests } = await over(message);
+      assert.deepStrictEqual([requests.length, got.approved, got.repos], [0, [ask], []], message);
+    }
+    const { got, requests } = await over('81 yes');
+    assert.deepStrictEqual([requests.length, got.approved, got.repos], [1, [], ['acme-web']], '81 yes');
+  });
+
+  test('case 30: "81 yes" and "81.1 yes" to a finding\'s own "File it?", which names no repo, open one issue in the repo the finding names, and one filing', async () => {
+    const ask = 'ask new 81.1 file - 1 File it?';
+    for (const message of ['81 yes', '81.1 yes']) {
+      const { got } = await readOver(`${UPLOAD}\n  - **81.1 File it?**`, message, { issue: 0, asks: { k1: 'yes', k2: 'yes' }, no: [] }, openLines(ask));
+      assert.deepStrictEqual([got.repos, got.counts, got.approved], [['acme-web'], said({ file: 1 }).counts, [ask]], message);
+    }
+  });
+});
+
 describe('owner-reader: ownerReader waits for an answer', () => {
   const MESSAGE = '6.1 yes, then commit both repos';
   const ANSWER = '{"commit":2,"asks":{"k1":"yes"},"no":[]}';

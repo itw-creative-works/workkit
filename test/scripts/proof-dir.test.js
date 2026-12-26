@@ -2,10 +2,10 @@
 // new folder under proof/ in the kit's cache folder, first removing each run folder there last
 // changed over a day ago, save one that holds `live` (a --live run's only copy of the live files),
 // and save one a running process uses, its links unlinked first. proofBase names proof/ itself;
-// proofHome seeds a run's own home with git's user config, the caller's downloaded browsers (which
-// folders: browsers.test.js) and, on a Mac, an empty keychain, and proofEnv hands a command that
-// home. In process, under a scratch HOME set before the module loads; the sweep and proofHome under
-// a world's env in a node of their own.
+// proofHome seeds a run's own home with git's user config, omega's list of brands, the caller's
+// downloaded browsers (which folders: browsers.test.js) and, on a Mac, an empty keychain, and
+// proofEnv hands a command that home. In process, under a scratch HOME set before the module loads;
+// the sweep and proofHome under a world's env in a node of their own.
 
 const fs = require('fs');
 const path = require('path');
@@ -28,7 +28,7 @@ Object.assign(process.env, homeEnv(HOME, { WORKKIT_USER_DIR: USER_DIR }));
 
 const kit = require('../../workflow/lib/proof-dir');
 
-// What proofHome puts in the home of a caller with no .config/git; Library holds the keychain.
+// What proofHome puts in the home of a caller with no .config/git and no .omega; Library holds the keychain.
 const SEEDED = process.platform === 'darwin' ? ['.gitconfig', 'Library'] : ['.gitconfig'];
 
 describe('proofDir', () => {
@@ -121,6 +121,23 @@ describe('proofHome', () => {
     assert.strictEqual(fs.readFileSync(path.join(home, chrome, '.metadata'), 'utf8'), '{"aliases":{}}\n', 'the note reads the same');
     assert.strictEqual(fs.lstatSync(path.join(home, version)).isDirectory(), true, 'the version folder is the run\'s own');
     assert.strictEqual(fs.realpathSync(path.join(home, program)), fs.realpathSync(path.join(caller, program)), 'the program folder is the caller\'s');
+  });
+
+  test('a caller with a .omega/brands.json and a key beside it, XDG_CONFIG_HOME unset or set: the home holds a copy of that file and nothing else of .omega', () => {
+    const caller = mkTmp('proof-dir-caller-');
+    const brands = path.join('.omega', 'brands.json');
+    const listed = `${JSON.stringify({ parent: { root: path.join(caller, 'parent') } })}\n`;
+    fs.mkdirSync(path.join(caller, '.omega', 'router'), { recursive: true });
+    fs.writeFileSync(path.join(caller, brands), listed);
+    fs.writeFileSync(path.join(caller, '.omega', 'router', '.env'), 'SERVICE_KEY="kept-here"\n');
+    for (const XDG_CONFIG_HOME of [undefined, mkTmp('proof-dir-xdg-')]) {
+      const env = { ...process.env, ...nodeHomeEnv(caller), XDG_CONFIG_HOME };
+      const [home] = kitUnder(env, 'proof-dir.js', 'proofHome', [[mkTmp('proof-dir-run-')]]);
+      const shown = `XDG_CONFIG_HOME ${XDG_CONFIG_HOME ? 'set' : 'unset'}`;
+      assert.deepStrictEqual(treeOf(path.join(home, '.omega')), { 'brands.json': `file ${listed}` }, `${shown}: the file alone`);
+      fs.writeFileSync(path.join(home, brands), '{}\n');
+      assert.strictEqual(fs.readFileSync(path.join(caller, brands), 'utf8'), listed, `${shown}: a write there leaves the caller's file`);
+    }
   });
 });
 

@@ -9,10 +9,11 @@ import {
   ACTS, coveredBy, ordersShip, wordOf,
 } from './acts.js';
 import {
-  MAX_ORDERS, ON_REPO, askOf, isSlug, keepsOffDeploy, letterOf, pushesLive, questionOf,
+  MAX_ORDERS, NONE, ON_REPO, askOf, isSlug, issuesIn, itemsIn, keepsOffDeploy, letterOf, pushesLive, questionOf,
 } from './asks.js';
 import { unwrapped } from './frame.js';
 import { NAME_GAP } from './optin.js';
+import { isRenumbered } from './owner-pass.js';
 import {
   WORD_END, escapeRegex, lowered, wholeWord,
 } from './text.js';
@@ -67,14 +68,24 @@ function stepLines(line) {
 export const asksRepos = (own, words, repoNames) => words.includes('file') || repoNames.length > 0 || ACTS.create.hint.test(readable(own));
 
 // A repo name the reader gave, as the owner's text holds it, letter case and the marks between its words aside: the name where
-// it stands alone, the whole `owner/name` he wrote where it stands only after an owner's `/`, null where it is no more than a
-// part of a longer name (`omega` in `omega-docs`). An `owner/name` may stand in a url.
+// it stands alone, the whole `owner/name` he wrote where it stands only after an owner's `/`, null where its folder's name is
+// no more than a part of a longer name (`omega` in `omega-docs`), undefined for none of it. An `owner/name` may stand in a url.
 function writtenAs(own, name) {
-  const words = lowered(name).split(NAME_GAP).filter(Boolean).map(escapeRegex);
-  if (words.length === 0) return null;
-  const found = (before) => new RegExp(String.raw`${before}${words.join(`(?:${NAME_GAP.source})?`)}(?![a-z0-9]|[._-][a-z0-9])`).exec(readable(own));
-  if (found(String.raw`(?<![a-z0-9]|[a-z0-9][._-]${name.includes('/') ? '' : '|/'})`)) return name;
-  return found(String.raw`(?<![\w.-])[a-z0-9][\w-]*/`)?.[0] ?? null;
+  const sourceOf = (part) => lowered(part).split(NAME_GAP).filter(Boolean).map(escapeRegex).join(`(?:${NAME_GAP.source})?`);
+  if (sourceOf(name) === '') return null;
+  const found = (before, part) => new RegExp(String.raw`${before}${sourceOf(part)}(?![a-z0-9]|[._-][a-z0-9])`).exec(readable(own));
+  const alone = (part) => found(String.raw`(?<![a-z0-9]|[a-z0-9][._-]${part.includes('/') ? '' : '|/'})`, part);
+  if (alone(name)) return name;
+  const owned = found(String.raw`(?<![\w.-])[a-z0-9][\w-]*/`, name);
+  if (owned) return owned[0];
+  const folder = name.split('/').pop();
+  return !alone(folder) && new RegExp(sourceOf(folder)).test(readable(own)) ? null : undefined;
+}
+
+// The entries of a list an async test holds for, each tested once.
+async function kept(list, test) {
+  const isKept = await Promise.all(list.map(test));
+  return list.filter((_, i) => isKept[i]);
 }
 
 /**
@@ -85,8 +96,9 @@ function writtenAs(own, name) {
  * @param {string[]} asked the slugs open asks name, lowered, each a name on the roster or not
  * @param {function(string): boolean|Promise<boolean>} isListed whether the roster holds an `owner/name`: a listed `app` makes
  *   no `src/app` a repo
- * @returns {{mention: function(string): string[], only: function(string): Promise<string[]|null>}}
- *   the names a line mentions, as written (lowered), and those of a line holding only names, else null
+ * @returns {{mention: function(string): string[], only: function(string): Promise<string[]|null>, named: function(string): Promise<string[]>}}
+ *   the names a line mentions, as written (lowered), those of a line holding only names, else null, and the roster's
+ *   repos a whole text names, each spelling once
  */
 function repoMatcher(names, asked, isListed) {
   const all = names.map(({ name }) => escapeRegex(name)).join('|');
@@ -97,7 +109,8 @@ function repoMatcher(names, asked, isListed) {
     const tokens = line.trim().replace(/[.!]$/, '').split(/[\s,]+/).filter((t) => t !== '' && t !== 'and');
     return tokens.length > 0 && (await Promise.all(tokens.map(isRepo))).every(Boolean) ? tokens : null;
   };
-  return { mention, only };
+  const named = (text) => kept([...new Set(mention(readable(text)))], isRepo);
+  return { mention, only, named };
 }
 
 // Whether two names are one repo's, either maybe without its owner.
@@ -105,6 +118,26 @@ const isOneRepo = (a, b) => {
   const [one, other] = [a, b].map((name) => name.toLowerCase());
   return one === other || one.endsWith(`/${other}`) || other.endsWith(`/${one}`);
 };
+
+// A line for each repo an item of the agent's words names, for the reader to judge beside what is open: his order to work
+// on that item needs an issue there. None for a repo no word of his has to open or can (`slugToOpen`) or one the item names
+// an issue of, nor for an item whose own open question asks for one.
+async function toldLines(agentSaid, names, open, isListed, slugToOpen) {
+  const repo = repoMatcher(names, [], isListed);
+  const issues = issuesIn(agentSaid);
+  const isAsked = (number) => open.some((ask) => ask.act === 'create' && !ask.isGrant && isRenumbered(ask, [number]));
+  const needsIssue = async (number, name) => {
+    const slug = await slugToOpen(name);
+    return slug !== null && !issues.some((issue) => issue.number === number && isOneRepo(slug, issue.repo));
+  };
+  const lines = await Promise.all(itemsIn(agentSaid).filter(({ number }) => !isAsked(number)).map(async ({ number, words }) => {
+    const targets = await kept(await repo.named(words), (name) => needsIssue(number, name));
+    return targets.filter((name, i) => targets.findIndex((each) => isOneRepo(each, name)) === i).map((target) => ({
+      line: `told ${number} ${target}`, act: 'create', target, at: number, when: NONE, count: 1, words, isGrant: false, isTold: true,
+    }));
+  }));
+  return lines.flat();
+}
 
 // What the approved asks count for each word: one for each question and target it was approved in, its count for an act a
 // grant of is good for one issue or one repo (ACTS' `per`): a filing for each issue, a commit and a push for each repo.
@@ -156,16 +189,16 @@ function shutsDeploy({
 /**
  * What the owner's own text (wrapped blocks out) asks for: each word's count, the order words it says no to, and the repo names it
  * grants (`repos`, as written, lowered, one for each new issue there). A bare line (`alone`, or names only) counts its word or grants
- * its names with no model; any other mention, and any text while a line is `open`, goes to `read` once, whole. An answer joins the
- * bare counts (the higher), a no zeroing its word, its repos, those that stand in his text, the bare names neither they nor an approved
- * ask cover; no answer gives each asked word its `unheard` count at least (`guessed`). A `skip` word is 0. An approved ask counts
- * its word too (askedCounts), whatever word he says no to. `noDeploy`: it shuts the deploy (shutsDeploy).
+ * its names with no model; any other mention, and any text while a line is `open` or toldLines has one, goes to `read` once, whole. An
+ * answer joins the bare counts (the higher), a no zeroing its word, and the bare names neither its repos (each in his text, or in
+ * `agentSaid`) nor an approved ask cover; none gives each asked word its `unheard` count at least (`guessed`). A `skip` word is 0. An
+ * approved ask, and an item he orders, counts its word too, whatever word he says no to. `noDeploy`: it shuts the deploy (shutsDeploy).
  * @param {string} prompt the owner's prompt, '' for one that is not his (promptWords in register.js judges whose it is)
- * @param {function} read the reader's seam (ownerReader), `(prompt, words, repoNames, open)`; `skip` the words left out
- * @param {object[]} [names] repoNames' (optin.js); `open` openLines' (owner-pass.js); `isListed` isRostered (ask-hook.js)
+ * @param {function} read the reader's seam (ownerReader), `(prompt, words, repoNames, open)`; `skip` the words left out; `agentSaid` the agent's words he answers (agentWords in turn.js)
+ * @param {object[]} [names] repoNames' (optin.js); `open` openLines' (owner-pass.js); `isListed` isRostered (ask-hook.js); `slugToOpen` the repo a name opens a new issue in, null for none (repoPlacer in ask-hook.js)
  * @returns {Promise<{counts: Record<string, number>, noes: string[], repos: string[], approved: string[], refused: string[], guessed: string[], noDeploy: boolean, outcome: string, why?: string}>}
  */
-export async function wordsIn(prompt, read, skip = [], names = [], open = [], isListed) {
+export async function wordsIn(prompt, read, skip = [], names = [], open = [], isListed, agentSaid = '', slugToOpen) {
   const counts = zeroCounts();
   const nothing = nothingSaid();
   const own = unwrapped(prompt);
@@ -205,11 +238,12 @@ export async function wordsIn(prompt, read, skip = [], names = [], open = [], is
   const words = live.filter((word) => mentioned.has(word));
   // A `ship` he ordered himself is no line he answers: the word's own no takes it back.
   const answerable = open.filter(({ act, isGrant, words: said }) => !(isGrant && said === '' && ordersShip(act)));
-  if (words.length === 0 && !asksRepos(own, [], [...named]) && answerable.length === 0) {
+  const told = await toldLines(agentSaid, names, open, isListed, slugToOpen);
+  if (words.length === 0 && !asksRepos(own, [], [...named]) && answerable.length === 0 && told.length === 0) {
     const isBare = granted.size > 0 || Object.values(counts).some((count) => count > 0);
     return judged({ ...nothing, counts, repos: [...granted], outcome: isBare ? 'bare' : 'none' });
   }
-  const answer = await read(own, words, asked, answerable);
+  const answer = await read(own, words, asked, [...answerable, ...told]);
   if ('why' in answer) {
     const guessed = words.filter((word) => counts[word] < TRIGGERS[word].unheard);
     for (const word of guessed) counts[word] = TRIGGERS[word].unheard;
@@ -223,12 +257,24 @@ export async function wordsIn(prompt, read, skip = [], names = [], open = [], is
   // A no to a push to production is one to the deploy alone.
   const isLive = answer.noes.includes('deploy') && pushesLive(own);
   const noes = answer.noes.filter((word) => word !== 'push' || !isLive);
-  const { approved, refused } = answer;
-  const askedFor = askedCounts(approved.map(askOf).filter(Boolean));
+  const [approved, refused] = [answer.approved, answer.refused].map((lines) => lines.filter((line) => !told.some((each) => each.line === line)));
+  const asks = approved.map(askOf).filter(Boolean);
+  // One item is one issue, whatever repos its words name, and one filing, unless his yes to its own question to file counts it.
+  const yeses = told.filter(({ line }) => answer.approved.includes(line));
+  const ordered = yeses.filter(({ at }, i) => yeses.findIndex((each) => each.at === at) === i).slice(0, MAX_ORDERS);
+  const filings = ordered.filter(({ at }) => !asks.some((ask) => ask.act === 'file' && isRenumbered(ask, [at]))).map((each) => ({ ...each, act: 'file' }));
+  const askedFor = askedCounts([...asks, ...filings]);
   for (const word of live) counts[word] = Math.min(Math.max(counts[word], askedFor[word] ?? 0), MAX_ORDERS);
+  // A name his text holds nothing of is one he got wrong: it counts as the repo of the roster the agent's words name.
+  const known = await repo.named(agentSaid);
+  const heardAs = (name) => {
+    const said = writtenAs(own, name);
+    return said === undefined ? known.find((each) => isOneRepo(each, name)) : said;
+  };
+  const written = asksRepos(own, words, asked) ? answer.repos.map(heardAs).filter(Boolean) : [];
+  const repos = [...written, ...ordered.map(({ target }) => target)];
   // A repo's name alone on its line orders one there at least, so it adds none where a yes or the reader's count gives one.
-  const filed = approved.map(askOf).filter((ask) => ask?.act === 'create').map(({ target }) => target);
-  const repos = asksRepos(own, words, asked) ? answer.repos.map((name) => writtenAs(own, name)).filter((name) => name !== null) : [];
+  const filed = asks.filter(({ act }) => act === 'create').map(({ target }) => target);
   const alone = [...granted].filter((name) => ![...filed, ...repos].some((each) => isOneRepo(name, each)));
   return judged({
     ...nothing, counts, noes, repos: [...alone, ...repos], approved, refused, outcome: 'read',

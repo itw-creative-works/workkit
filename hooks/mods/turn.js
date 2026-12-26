@@ -2,7 +2,7 @@
  * hooks/mods/turn.js: the turn that just ended, read off the session's
  * transcript: every entry after the last owner prompt, which manager:close-guard
  * reads, and the agent's words in it, which the owner-word reader judges a bare
- * yes by (agentWords); the one test of whether a stop already continued the turn
+ * yes and a repo's name by (agentWords); the one test of whether a stop already continued the turn
  * (the Stop hooks and safety:background-guard's two stops); and the stop's notes, which
  * the Stop holds under STOP_NOTES and the next prompt carries (stopNotesContext).
  */
@@ -51,7 +51,7 @@ export function turnMessages(messages, isSystem = isSystemPrompt) {
 }
 
 // The most of the agent's words agentWords answers, in characters.
-const AGENT_WORDS_MAX = 8000;
+const AGENT_WORDS_MAX = 16000;
 
 /**
  * What the agent said since the owner's previous message: the text of its rows there, a blank line

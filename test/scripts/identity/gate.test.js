@@ -599,6 +599,32 @@ describe('identity/gate: the gates from any folder, and an issue out of the form
       }
     });
 
+    test('leak case 5: a .env value that is a repo\'s name is no secret for a repo on the roster or the one the call is for; with the roster missing or broken it is refused', async (t) => {
+      const LEDGER = 'quiet-harbor/tide-ledger';
+      const comment = ['issue', 'comment', '7', '--body', `it broke in ${LEDGER} last night`];
+      const REFUSED = LEAK_OF('the value of REPO from a local .env file');
+      /** The chat's repo with REPO=LEDGER in its .env, and the roster file as `rosterFor(<the ledger's folder>)` answers it, null for none. */
+      const withRoster = (rosterFor) => ({ mine, machine }) => {
+        fs.writeFileSync(path.join(mine, '.env'), `REPO=${LEDGER}\n`);
+        const ledger = path.join(path.dirname(mine), 'ledger');
+        fs.mkdirSync(ledger);
+        mkOriginRepo(ledger, `https://github.com/${LEDGER}.git`);
+        const roster = rosterFor(gitPath(ledger));
+        if (roster === null) fs.rmSync(path.join(machine, '.repos.json'));
+        else fs.writeFileSync(path.join(machine, '.repos.json'), roster);
+      };
+      const missing = withRoster(() => null);
+      for (const [what, world, code] of [
+        ['on the roster', { plant: withRoster((dir) => JSON.stringify({ repos: { [dir]: 'enabled' } })) }, 0],
+        ['no roster', { plant: missing }, 1],
+        ['a broken roster', { plant: withRoster((dir) => `{ "repos": { "${dir}": "enabled"`) }, 1],
+        ['no roster, the call\'s own repo', { plant: missing, repo: LEDGER }, 0],
+      ]) {
+        const run = await judgedFrom(t, 'mine', 'mine', comment, world);
+        assert.deepStrictEqual([run.code, run.told.includes(REFUSED)], [code, code === 1], `${what}, got: ${run.told}`);
+      }
+    });
+
     /** The gate on `argv` from the chat's own repo, where the file sent.txt holds `text`. */
     const sending = (t, text, argv) => judgedFrom(t, 'mine', 'mine', argv, { plant: ({ mine }) => fs.writeFileSync(path.join(mine, 'sent.txt'), text) });
 

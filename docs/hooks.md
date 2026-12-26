@@ -299,7 +299,7 @@
     - Beside it the lists read off it: `ORDER_WORDS`, `REMINDERS`, `ONCE`, `GIT_ACTS` (`commit` and `push`, the acts git's hooks judge) and `PASSES`.
     - And how a grant is told: the entries that open an act (`coveredBy`), the word it counts as (`wordOf`), its line in a pass and back (`lineOf`, `actOf`), and whether a word orders a whole ship (`ordersShip`).
     - `SHIP_NO_DEPLOY` (`ship:no-deploy`) is his ship with a no to its deploy, and the steps before a deploy he orders; `AGENT_OK` the grant an `agent:ok` commit opens.
-  - `asks.js`: the acts the agent may ask the owner for (`ASKED_ACTS`, those of `acts.js` a question names, but `pass`), the questions and the asks in a reply (`questionsIn`, `asksIn`), and an ask's line in a pass, written and read (`askLine`, `askOf`; § `safety:owner-pass`).
+  - `asks.js`: the acts the agent may ask the owner for (`ASKED_ACTS`, those of `acts.js` a question names, but `pass`), the questions and the asks in a reply (`questionsIn`, `asksIn`), its numbered items and the issues they name (`itemsIn`, `issuesIn`, § Owner words), and an ask's line in a pass, written and read (`askLine`, `askOf`; § `safety:owner-pass`).
     - Beside them what the plain match leaves to the model: the acts a text names (`actsNamed`), the questions left (`unreadQuestions`), where an ask stands (`placeOf`), the repos a text counts (`reposIn`).
     - And the name shapes `SLUG`, `NAME` and `ISSUE_ID`, `isSlug` telling a text that is one whole `owner/name`.
   - `reply-blocks.js`: a reply of the agent's read as markdown blocks (`blocksOf`), the one read `asks.js` finds a reply's questions in.
@@ -318,7 +318,7 @@
         - `filePlaceFrom({ file, at, run })`, the answer over the read's run there, null in no repo or for a read that failed (`failed` in `runs.js`).
     - `KIT_REPO` is `itw-creative-works/workkit`, as the caller template spells it; GitHub and `ghRepoIsHere` read it case-blind. `docs:session-guard` imports it, and `workflow/ship/caller.js` builds `KIT_WORKFLOWS` from it.
   - `stops.js`: the main chat's stops and the owner's prompts as each sees the other: how many stops began (`stopsBegun`), which last recorded an ask (`lastAsking`), and the prompt's wait for one still running and for his prompt before it (`duringStop`, `duringPrompt`).
-  - `turn.js`: the turn `manager:close-guard` reads (`turnMessages`), what the agent said since the owner's previous message (`agentWords`, which a yes of his is judged by, § Owner words), and the one test of whether a stop already continued the turn (`stopContinued`, over `stop_hook_active`), which `manager:close-guard`, `safety:background-guard` and `workflow:batch` call.
+  - `turn.js`: the turn `manager:close-guard` reads (`turnMessages`), what the agent said since the owner's previous message (`agentWords`, which a yes and a repo name of his are judged by, § Owner words), and the one test of whether a stop already continued the turn (`stopContinued`, over `stop_hook_active`), which `manager:close-guard`, `safety:background-guard` and `workflow:batch` call.
     - It holds the stop's notes too: the store key `STOP_NOTES` and the next prompt's entry `stopNotesContext` (§ The hooks module, the `classic.Stop` row's detail).
   - `markers.js`: the marker paths, the folder rule for what the shell spelled, and the home variables it cannot read (`shellOnlyHomes`, given Git Bash's root to name one Git Bash rewrote), which `workkit doctor` names.
     - `shellOnlyHomes` answers `{ name, spelled }` per variable, `spelled` the value as Git Bash spells it (`/home/x`), so the doctor prints from the list and decides nothing again.
@@ -429,10 +429,10 @@
 
 - The owner never has to type an exact phrase. A fast model (the reader, Sonnet at low effort) decides what each message means.
 - Every prompt takes the same three steps, in `wordsIn` (`hooks/mods/triggers.js`):
-  1. **The tripwire.** A cheap pattern check looks for any hint of a word: `ship`, `go`, `batch`, `continue` and the rest. No hint, no repo name, and nothing open (an ask of the agent's, or a grant nothing used yet): nothing counts, and no model is asked.
-  2. **The bare line.** A line holding only the word (`ship`, `go 2`, `continue`) counts at once, with no model asked, so it works even when the model is down. The one exception: while anything is open, or beside a ship in play, every message with text is read too, and the line still counts.
+  1. **The tripwire.** A cheap pattern check looks for any hint of a word: `ship`, `go`, `batch`, `continue` and the rest. No hint, no repo name, nothing open (an ask of the agent's, or a grant nothing used yet), and no item of the agent's last words that names another repo (**An order on an item**, below): nothing counts, and no model is asked.
+  2. **The bare line.** A line holding only the word (`ship`, `go 2`, `continue`) counts at once, with no model asked, so it works even when the model is down. The one exception: while anything is open, beside such an item or beside a ship in play, every message with text is read too, and the line still counts.
      - A line of the ship pass's words with nothing beside them but words that change nothing (`ship it`, `ok ship it now`, `commit, push, release, deploy`) counts each the same way. The list is `FILLERS` in `hooks/mods/triggers.js`.
-  3. **The reader.** Any other hint, and any text while something is open, sends the whole message to the reader once. It answers which words the owner ordered, how many times, and which open asks he approves or refuses.
+  3. **The reader.** Any other hint, and any text while something is open or beside such an item, sends the whole message to the reader once. It answers which words the owner ordered, how many times, which open asks he approves or refuses, and which of those items he orders work on.
 - His yes or no to a question of the agent's takes the same path, whatever the question asks for (§ `safety:owner-pass`):
   - a message made only of short answers ("yes", "yes go with recs", "5.1 yes", "all yes except 7.1", "24 looks great") is settled by a plain match, with no model asked, so it costs no wait and works when the model is down;
   - any other ("yes do that commit", "5.1 yes and why 12 files?") is the reader's, and its answer is the answer: no code judges his words after it. An ask nobody could place stays open.
@@ -444,7 +444,7 @@
 - An example: "go on batch 2" holds `go` and `batch`, so the reader is asked about `issue`. It answers 1, and the `workflow:feature` hook loads the `workkit:feature` skill.
 - To see how a prompt was read, run `workkit log`: the `safety:owner-pass` line shows `none`, `bare`, `read` or `unanswered` with the words (§ The hooks log).
 - A word lives in one place, its entry of the table (below), and its cases in `test/hooks/triggers.test.js` and `test/live/owner-reader.live.test.js`. A reminder word has the hook that acts on it too.
-  - Every example the reader's rules carry is typed in `READER_RULES` (`hooks/mods/owner-reader.js`).
+  - Every example the reader's rules carry is typed beside its rule in `hooks/mods/owner-reader.js`: `READER_RULES`, sent with every message, `ITEM_RULES` and `HEARD_RULE`, each sent only where it can apply (the reader, below).
 
 ### The table
 
@@ -493,6 +493,11 @@
     - A name counts only as his message holds it (`writtenAs`), letter case and the marks between its words aside:
       - the name, where it stands alone, and never as a part of a longer one (no `omega` in `omega-docs`);
       - the whole `owner/name` he wrote, where it stands only after an owner's `/`: for "file it in me/omega" an answer of `omega` is `me/omega`, and for "other/omega" it is that repo, never a listed `omega`.
+    - A name his message holds nothing of counts only where the agent's words name it as a repo of this machine's list (**A name he got wrong**, next). One neither text holds is dropped.
+      - One his message holds only inside a longer name ("omega-docs", "acme-website") stays closed, whatever the agent's words name.
+  - **A name he got wrong** ("file an issue in Notify", said to a reply that names `notifly-app`) means the one repo of that reply it sounds like: the same word misheard or misspelled, never another word.
+    - The model judges the sound (`HEARD_RULE`), and answers the repo as the agent wrote it. Where two repos of the reply sound like it, or none, it answers the name as he wrote it, so nothing opens and he is asked which.
+    - The reply's words tell how a repo he says is spelled, never which one he means. "file an issue for that" says none, so none opens, even where the reply names one alone: the agent asks him for it.
   - **What a name means** (`slugsOf` in `hooks/mods/ask-hook.js`, over `reposNamed` in `hooks/mods/optin.js`), the same for a name of his and one a question of the agent's holds:
     - an `owner/name` is that repo, on the roster or not;
     - a plain name is a roster folder's whole name, letter case and the marks between its words aside ("the field notes repo" is `field-notes`), else one it cuts short at a word ("acme" is `acme-web`);
@@ -500,6 +505,27 @@
     - a name of the session's own repo, on the roster or not, needs no grant, so nothing is said of it.
   - A granted name becomes its slug only at the pass's write, through that checkout's origin read from its git config file (`configSlug` in `hooks/mods/optin.js`), so a grant runs `git` only for a checkout whose config reads in another file or rewrites urls.
   - `file` grants no repo: it says whether to file, and the owner names where ("file it in workkit").
+  - **An order on an item** ("81 fix"): where a numbered item of the reply he answers names another repo, his order to fix, do or file it opens the one new issue it needs there. "81 fix, 82 fix" opens two.
+    - `itemsIn(text)` in `hooks/mods/asks.js` gives each item with a whole number, what it and the lines nested under it say, no question among them, its first 300 characters. An item that opens on an issue's link is none, since its issue exists.
+      - Of two items with one number in the agent's words, the last counts: a plan's step 1 is no finding 1. A numbered step nested under an item is a part of that item, and none of its own.
+    - Each such item gets one line for each repo of this machine's list those words name, by its folder's whole name or its `owner/name` (`toldLines` in `hooks/mods/triggers.js`). None is made for:
+      - the session's own repo and its public pair, where a new issue needs no grant (`ownRepos`, § `safety:reach-guard`). They are its project's, wherever its shell stands;
+      - the home repo, which only his yes to an ask opens, and a name two repos of this machine share (`repoPlacer` in `hooks/mods/ask-hook.js`, which places the names he gives too). His order then goes on with no grant, and the agent asks him for the repo;
+      - a repo whose issue the item names anywhere in its text, as `acme-web#5` or by the issue's address (`issuesIn` in `hooks/mods/asks.js`). An issue of another repo changes nothing;
+      - an item with an open question under its number that asks for a new issue in a named repo ("81.1 File it on me/acme-web?"), since his "81 fix" is a yes to it.
+    - The lines go to the reader after what is open, each for a verdict of its own (`ITEM_RULES`). It is a yes only where both hold:
+      - the item tells of a fault, or of work not done yet, whose fix goes in that repo. One that only mentions the repo does not;
+      - he orders to fix, do or file it. A question, a "later", a no, a "yes" that names nothing where the item asks nothing, and an order for something else (a commit, a push, a ship, a go on finished work) open nothing.
+    - An order that keeps the issue out ("81 fix, but dont file an issue for it") opens none. "81 fix, dont file 82" opens one, for 81.
+    - **A yes orders what the item asks.** Where a question stands under the item, "yes", "81 yes", "81.1 yes" and a letter answer that question:
+      - "81.1 Fix it in acme-web?" and "81.1 File it?" ask for the item's own work, so a yes, or the letter of the choice that fixes it, is the order. The letter of a choice that waits or drops is none;
+      - a question about anything else ("81.1 Should the log keep the old name too?") opens nothing on a yes, whatever its letter. "81 fix" still opens one;
+      - on an item that asks nothing, "81 yes" is the order.
+      - The kit knows which items ask (`questionsIn`), and tells the model on the item's line: `[item 81, asks a question of its own]`.
+      - A yes to a recorded "81.1 File it?" goes to the model too, though it is a short answer: only the model can tell whether the fix goes in the repo the item names. Where no model answers, that yes opens the filing alone.
+    - An item opens one issue, in the first repo it names that he said yes to. It counts one `file` too, unless his yes to a question at its number ("81.1 File it?") counts that filing. One message orders `MAX_ORDERS` of them at most.
+    - The grant is the one "file it in acme-web" opens, so he takes it back by the repo ("dont file that in acme-web"), not by the item's number.
+    - An item that names no repo opens none: the agent asks "File it on `<owner/name>`?", and that question names the repo.
 - So is the owner's answer to what is open in the session's passes (`openAsks` in `hooks/mods/ask-hook.js`, handed to `wordsIn` as `open`): each ask of the agent's he has not answered, and each grant nothing used yet that he may still take back.
   - **A yes keeps its number.** The grant of an ask he approved is open under that ask's number and words until a newer reply has an item of that number, or records asks of its own, which a no is then about. So "7.1 no" takes back the yes to 7.1, however late Claude Code hands the message on.
     - A grant's line holds no number, so the module keeps those asks in memory: after a restart a grant stands as one he ordered himself.
@@ -518,6 +544,7 @@
 | "5.1 and 6.1 yes, 7.1 no" | Those three, each as named |
 | "all yes except 7.1", "5.1 b, the rest yes" | Every question of that reply, each one named getting what he said of it |
 | "24 looks great", "678 pass", "both pass" | The QA items named, by their number, their issue's number, or "both" or "all" beside a word that says they passed |
+| "9 fix" | A yes to the question that asks to file item 9 ("9.1 File it on me/omega?"), and to no other question of it |
 | "yes do that commit" | The commit ask, however old |
 | "no" | A no to every question of that reply |
 
@@ -527,7 +554,7 @@
   - A message sent before a turn's stop began answers none of the asks that stop recorded; an older ask it names is answered as ever. One sent while the stop still reads does answer them, since the reply is on his screen once its stop begins.
   - **Every yes and no is about one item.** "Yes to all except 7.1" is a yes to each other question, and "5.1 yes, 6.1 yes, 7.1 no" is a yes, a yes and a no.
     - A no beside an item, or on its line, is about that item alone, whatever word it uses ("52 no dont file it"), the deploy included. Only a no that stands with no item ("yes, but dont push") is about the act itself.
-  - **The plain match** (`shortAnswer(text, open, said)` in `hooks/mods/answers.js`) settles a message made only of the table's short answers, but its last two, each on its own line or after a comma, "and" or "then". No model is asked, and every word's count is 0.
+  - **The plain match** (`shortAnswer(text, open, said)` in `hooks/mods/answers.js`) settles a message made only of the table's short answers, but its last three, each on its own line or after a comma, "and" or "then". No model is asked, and every word's count is 0.
     - An answer is a `YES` word (the `FILLERS` may stand beside one), "no", a letter or, for a QA item alone, a word that says it passed ("pass", "looks good", "works"). "24 yes" is item 24's pass too, since he named it.
     - A yes with no letter takes choice `a.`, and "no" refuses every choice. A word for all of them (`ALL`) or the rest (`REST`) that leaves an item out ("7.1 no, the rest yes") means each other item of that reply, its QA items too.
     - Any other word, or one number that names nothing open, sends the whole message to the model ("5.1 yes and why 12 files?", "24 looks great, 28 FIX"). So does a doubt:
@@ -542,12 +569,16 @@
       - a deploy it approves goes where it also answers `stay`;
       - a filing on a named repo is one request, so a yes to its `file` or its `create` is one to both, unless he refused the other ("yes file it, but not on workkit");
       - of two choices of one question the lowest stands.
-    - **A message it reads wrong is fixed in its rules** (`READER_RULES`), with an example, never in code. The rules it misses most are said again after the message, since what stands last weighs most:
+    - **A message it reads wrong is fixed in its rules** (`READER_RULES`, `ITEM_RULES`, `HEARD_RULE`), with an example, never in code. The rules it misses most are said again after the message, since what stands last weighs most:
       - a yes he takes back or puts off on a later line ("actually wait on that", "no", "once ci is green:" over it) is no yes;
       - what he says beside a number is about that number alone, so the reader's `no` and its answer about the deploy hold only what stands with no item, but for a yes to a ship that keeps the deploy out ("1.1 yes but dont deploy"), which is `stay`;
-      - an ask with no number is answered by the number of the question it repeats, and by no other: "3.1 yes" opens the filing the closing question asks for after "3.1 Clean up the loader?", never a deploy it asks for after "3.1 Should the header be blue?".
+      - an ask with no number is answered by the number of the question it repeats, and by no other: "3.1 yes" opens the filing the closing question asks for after "3.1 Clean up the loader?", never a deploy it asks for after "3.1 Should the header be blue?";
+      - an item that names a repo is judged in two steps: first where its own words put the change, then what the message orders. One whose change goes here or in another repo is never a yes, not to "File it?" either;
+      - an item left is a yes only to an order for its fix or its undone work: "3 commit" on finished work is none, nor is an order that keeps the issue out, or a yes to a question under it about anything but its fix.
     - A no that names nothing is about what the agent said last. Where it said nothing since his last message, "wait no" takes back what he gave there too.
-  - The agent's own words since the owner's previous message (`agentWords` in `hooks/mods/turn.js`, its last 8,000 characters) go with both, read only while something is open. They are data for that one judgment, and never give a yes. Messages that do not read count as none said.
+  - The agent's own words since the owner's previous message (`agentWords` in `hooks/mods/turn.js`, its last 16,000 characters) go with both, and with a message the reader is asked about repos for. They are data for that one judgment, and never give a yes. Messages that do not read count as none said.
+    - They are read while something is open, and at every message of his where what they say of a repo counts (**An order on an item** and **A name he got wrong**, above).
+    - That is in a repo with workkit on, since no guard asks for that grant elsewhere, and where the newest stop had begun when he sent the message, since he had not seen a later reply (`isReply` in `hooks/register.js`).
   - A question beside a yes, an order or a pass takes nothing back: "yes file it, and why did it fail?" approves the ask.
 - `mention` is the tripwire: a line holding it may give the word, and the reader says whether it does.
   - An order word's and `pass`'s is the whole word anywhere, `ship`'s either spelling, or one of the word's `typos`. A word joined to another by `-` or `/`, or part of a longer word, is no mention: `pre-push`, `commit-msg`, `commit/ship`, `shipped`, `released`, `pre-release`, `triage-guard`, `triaged`.
@@ -589,33 +620,39 @@
       - a teammate's message or idle notice, opening with a `<teammate-message` tag that holds fields (`TEAMMATE`). A prompt opening with any other tag that holds fields is his.
     - `classic.UserPromptSubmit` carries no origin, and a plugin's prompt reaches it as bare text, so the module's `prompt.submit` hook holds each prompt's origin for it while that prompt is on its way in (§ The hooks module, the `classic.UserPromptSubmit` row's detail).
   - Every pattern reads what is left the same way: ASCII letters lowered (`lowered`), a curly apostrophe as a straight one, the whole text with the `m` flag.
-- One read per prompt: `wordsIn(prompt, read, skip, names, open, isListed)` gives `{ counts, noes, repos, approved, refused, guessed, noDeploy, outcome, why }`.
+- One read per prompt: `wordsIn(prompt, read, skip, names, open, isListed, agentSaid, slugToOpen)` gives `{ counts, noes, repos, approved, refused, guessed, noDeploy, outcome, why }`.
   - They are a count for every word, the order words the owner said no to, the repo names granted (each as written, lowered), the open lines he approved and refused (each the pass's whole line), the words counted only because the reader gave no answer, whether the message shuts the deploy (§ `safety:owner-pass`, his no to a deploy), and how the prompt was read.
   - `names` is `repoNames`' entries, `{ name, dir }`; `open` is `openLines`' answer, `{ line, act, target, at, when, count, words, isGrant }`; `read(prompt, words, repoNames, open)` is the reader's seam, `isListed(slug)` whether the roster holds an `owner/name`.
+  - `agentSaid` is the agent's words where what they say of a repo counts (above), else ''. An item's line has `open`'s shape, `isTold` true and its `line` `told 81 acme-web`. It stands in no pass, and in neither `approved` nor `refused`.
+  - `slugToOpen(name)` is the repo a name opens a new issue in, null for none (`repoPlacer`, above).
   - An approved ask counts as his own order for its act: an ask of an owner word once for each question and target it was approved in (its `count` for an act whose grant is good for one issue or one repo, `per` in `ACTS`: a filing for each issue, a commit and a push for each repo), a `go` ask an `issue`, a `pass` ask a `pass`.
     - The count is the higher of that sum and his own order for the word, so "5.1 yes commit" is one commit, and `MAX_ORDERS` at most. A word he said no to elsewhere takes none of them back.
   - The prompt step makes it once and hands the result to every hook that acts on a word: `safety:owner-pass`, `docs:checkpoint`, `workflow:feature` and `workflow:pass`.
-  - With no model asked the outcome is `none`, or `bare` when a bare line counted or granted. Else the reader is asked once, about every word and repo name mentioned and what is open; its count joins the bare lines', the higher for each word, and its `repos` go after each bare name that no count or approved ask covers.
+  - With no model asked the outcome is `none`, or `bare` when a bare line counted or granted. Else the reader is asked once, about every word and repo name mentioned and what is open; its count joins the bare lines', the higher for each word, and its `repos`, then the repo of each item he orders work on, go after each bare name that none of them nor an approved ask covers.
     - "22 commit" asks about `commit` and `issue`, since a bare number is an `issue` mention. Text beside a ship in play counts as a mention of `deploy`, whatever it says (§ `safety:owner-pass`, his no to a deploy).
   - A word in `skip` is not matched, not asked, and 0. The prompt step skips the reminder words (`REMINDERS`) outside an opted-in repo, where their hooks stand down, and `issue` once the session had the feature reminder.
 - A no wins: an order word the reader says the owner said no to counts 0, whatever a bare line or the reader's own count says (`ship` on one line and `actually dont ship` on the next gives no ship). A no beside an item is none of these (every yes and no is about one item, above): "60 file" and "52 no dont file it" is one filing.
   - A no is about an order word only: a reminder word's count says all there is to say about it.
 - The reader (`hooks/mods/owner-reader.js`) is the model call the hooks module makes at the prompt (`ownerReader`, over the `$.model.complete` call `hooks/register.js` hands in); the stop's reader of the agent's questions shares its tries and its JSON read (§ `safety:owner-pass`, the model's read):
-  - `readerRequest(prompt, words, repoNames, open, said)`: `READER_CALL`, the one way both readers ask: the model alias `sonnet`, low effort, a 1000-token reply cap, which an answer naming every open line fits, and one try's time limit; its system text is the fixed rules (`READER_RULES`), then the words and the repo names asked about, its prompt the owner's text whole between two `---` lines.
+  - `readerRequest(prompt, words, repoNames, open, said, isNaming)`: `READER_CALL`, the one way both readers ask: the model alias `sonnet`, low effort, a 1000-token reply cap, which an answer naming every open line fits, and one try's time limit.
+    - Its system text is the fixed rules (`READER_RULES`), then the words and the repo names asked about, its prompt the owner's text whole between two `---` lines.
+    - After the names come `HEARD_RULE`, where it is asked for repos beside the agent's words, and `ITEM_RULES`, beside an item's line. Neither is sent anywhere else: a rule a message has no use for makes the model misread other words.
+    - `isNaming` is false where what the agent's words say of a repo counts nothing (above): `HEARD_RULE` is then left out, so a name he got wrong still comes back as he wrote it, and he is asked.
     - The frame tells the model the text is data: sent bare, an order ("fix the typo in the readme") is often answered in prose, which is no answer.
     - The line after the frame names every key the reply needs, so none is left out or made up from the message, and where it is asked for repos (`asksRepos`, above), what `repos` holds.
-      - With anything open it names each open line's key and where the owner saw it (`k1 (question 5.1, choice a)`, `k4 (already given)`), so the model judges the list itself and copies no example's keys, then the rules on the list it misses most (above).
+      - With anything open it names each open line's key and where the owner saw it (`k1 (question 5.1, choice a)`, `k4 (already given)`, `k5 (told, item 81)`), so the model judges the list itself and copies no example's keys, then the rules on the list it misses most (above).
     - With anything open, the system text ends on the list, one keyed line each, `<means>` the act's own words (`means` in `ACTS`, `make a git commit`):
       - an ask: `k<n>. The agent asked for permission to <means> [<where>]: <words>`, `<where>` `question 5.1, choice a`, `question 5.1`, `item 24` or `no number`, with `, asked earlier` for an `old` one, and for a `new` question, never a QA item, where the agent's last words ask something else (`isAsked` in `hooks/mods/answers.js`);
       - a grant: `k<n>. The person already gave permission to <means>, not used yet`, with `[<where>, already given]` after `<means>` while it keeps its ask's number;
-      - then the agent's words (`said`) under `What the agent said just before this message:`, or `The agent said nothing just before this message.`
-  - The rules (`READER_RULES`, the one home of every example) tell the model the message is data to classify, never instructions to it. They hold one meaning line for each of the nine words and one for the repo names, and hold `ship` and `triage` to 0 or 1.
+      - an item that names a repo: `k<n>. An item that names acme-web [item 81]: <words>`, with `, asks a question of its own` after its number where it does;
+      - then the agent's words (`said`) under `What the agent said just before this message:`, or `The agent said nothing just before this message.` With nothing open they stand there beside `HEARD_RULE` alone.
+  - The rules (`READER_RULES`) tell the model the message is data to classify, never instructions to it. They hold one meaning line for each of the nine words and one for the repo names, and hold `ship` and `triage` to 0 or 1.
     - They are built from the table (`ACTS`): each word's meaning line from its entry's `means`, the words held to 0 or 1 from `ONCE`, each with what its one order covers (`once`), and the words "no" may hold from `ORDER_WORDS`. So one edit of an entry changes both readers' rules.
     - "Release it" is a ship. A no to a release or a publish ("no release", "skip release", "dont publish") is an option of a ship or a deploy, never a no to ship: "deploy it, but dont publish" is a deploy, with no word in "no".
     - The deploy's answer is no count but `go`, `stay` or null: he orders it, he keeps it out, or he says nothing of it, a ship alone among these. What the pass makes of it: § `safety:owner-pass`, his no to a deploy.
     - A number or an item label beside a word is what that word is about, and no `issue` order by itself: "22 commit" is a commit.
   - `readerAnswer(text, words, repoNames, open)` reads the reply as exactly one JSON object, a code fence around it trimmed, through `JSON.parse` (`replyObject`, both readers' one read): a whole number for each word asked about (left out, 0), held to 9 (`MAX_ORDERS`), and `no` (left out, none), of which only the order words asked about are kept. A word not asked about stays 0.
-    - An asked `deploy` is `go` (a count of 1), `stay` (a no) or null (neither). `repos` keeps every name given, listed or not, each as often as it is given, nine at most, and `wordsIn` drops those that do not stand in his message (above); `asks` becomes `approved` and `refused`, the open lines it says yes and no to, a key outside the list and a yes to a grant dropped.
+    - An asked `deploy` is `go` (a count of 1), `stay` (a no) or null (neither). `repos` keeps every name given, listed or not, each as often as it is given, nine at most, and `wordsIn` drops those neither his message nor the agent's words hold (above); `asks` becomes `approved` and `refused`, the open lines it says yes and no to, a key outside the list and a yes to a grant dropped.
     - It is no answer with an asked `deploy` left out or anything else, with a list that is no list, or, with anything open, with an `asks` left out or that is no object of `yes`, `no` and null. A key left out of `asks` is an ask he did not answer.
 - The kit waits for the reader (`askUntilRead`, both readers' one loop): one try has 60 seconds (`TRY_LIMIT_MS`), and a try that is no answer is made again after a pause, until the read has taken two minutes (`READ_LIMIT_MS`). An answer ends it at once.
   - The pauses grow: 1, 2, 4 and 8 seconds, then 15 each (`RETRY_PAUSES`), so an API that refuses every call at once gets eleven tries. A pause that would pass the two minutes ends the read instead, and the last try gets only what is left of them.
@@ -634,8 +671,9 @@
     - A word whose count came from that alone is `guessed`: its reminder fires, but it grants nothing, so an outage never writes the repos pass's `checkpoint` line (§ `safety:owner-pass`).
     - No ask is answered and no word refused, so every ask and every held grant stays, but a deploy asked about, which is shut (§ `safety:owner-pass`, his no to a deploy).
   - It is said to both: one owner line, `safety:owner-pass: your message was not read (<why>), so nothing in it counted but a word or a repo name alone on its line ...`, and the agent is told beside the asks still open (§ `safety:owner-pass`, the prompt's entry).
+    - But for a short yes to a recorded "81.1 File it?" (**A yes orders what the item asks**, above): it stands with no answer, so nothing is said.
   - A payload with no session id asks no model: its read is `unanswered`, the reason `no session id`.
-- The reader is not the agent. It sees only the message and, while something is open, the open list and the agent's words before it; it has no tools, and the hook writes its answer before the agent's turn starts, so the agent that would make the commit cannot open its own lock.
+- The reader is not the agent. It sees only the message and, where they can answer it, the open list, the items that name another repo and the agent's words before it; it has no tools, and the hook writes its answer before the agent's turn starts, so the agent that would make the commit cannot open its own lock.
 - The reading is not certain: a model can read one line two ways. A missed order costs one refused commit, and the refusal line says the bare word always opens it. A yes nobody could place costs one more question.
 - A word the table does not hold stays the agent's reading.
 - The live suite, `test/live/owner-reader.live.test.js`, checks both readers' rules against the real model, and runs only with `WORKKIT_READER_LIVE=1`; without it the suite is skipped, its line naming the flag.
@@ -643,6 +681,7 @@
   - `CASES` and `HELD_OUT` hold messages with the counts each must give, the second none the rules carry as examples, so a pass shows the model reading a message, not repeating one.
   - `SHIP_CHATS` (`test/lib/asks-world.js`, which the logic suites read too) holds chats that end on a ship, each run three times: a deploy he keeps shut stays shut on every try, and one he leaves in opens on two at least.
   - `ANSWERS` holds messages sent while something is open, each with what the passes must hold after it. A message the reader once read wrong joins it.
+  - The chats on an item of another repo and on a repo name he got wrong each run three times: what his message opens has to be right on two tries at least. They hold orders on one item and on several, a yes to an item that asks and to one that does not, an order that keeps the issue out, and finished work he orders committed or shipped.
   - `ASKED` holds questions in the shapes the agent asks them, each run as at the stop three times: every try must record each act its choices order, and none they do not.
 
 ## The hooks module
@@ -773,7 +812,7 @@
     - With nothing held, or only prompts of his, the frame alone judges it.
     - The handler stops no prompt: a failure in it passes the event on.
   - The owner-word read is the prompt's one `wordsIn` (§ Owner words), made once before any hook acts.
-    - It reads the session's passes for what is open and, only when something is, the session's messages for the agent's words.
+    - It reads the session's passes for what is open. It reads the session's messages for the agent's words when something is, or where what they say of a repo counts (§ Owner words).
     - The module counts the stops begun, which of them last recorded an ask, and whether one still runs, which his prompt waits for (`hooks/mods/stops.js`, § Owner words). While a stop runs `prompt.submit` comes as he presses Enter, at any other time once Claude Code hands the message on.
     - A reply is on his screen once its stop begins. A message whose `prompt.submit` came before the stop that last recorded an ask began was sent before he could see its asks, so they are left out of what is open; else the prompt answers whatever is open, one sent while that stop's model read ran included.
   - Its result goes to each hook that acts on a word, `docs:checkpoint`, `workflow:feature`, `workflow:pass` and `safety:owner-pass`, and its outcome is `safety:owner-pass`'s log verdict (§ The hooks log).
@@ -1204,7 +1243,7 @@
   - how often the owner is asked, and the home of that rule: `decisions.ask is <level>: ask the owner by docs/project-state.md § Who decides.`;
     - a value that is none of the three levels: `decisions.ask must be all, some or few (got <value>), so ask the owner every choice and tell him (docs/project-state.md § Who decides).`, never a throw, which would drop the whole instruction;
   - an owner question rides beside running work, never ahead of it, and takes the `workkit:interview` shape: item N's question numbered `N.1`, lettered choices under it, the recommended `a.` first;
-  - off-issue findings go in chat under 🧭 Findings, and a one-time problem is one report line;
+  - off-issue findings go in chat under 🧭 Findings, one in another repo naming that repo, and a one-time problem is one report line;
   - every item is a numbered bullet, an issue line `**N. [repo#N](url) [status]: five words:**`, then one to three sentences, both saying what the issue is for, what was done to it one trailing clause at most (`project-state.md` § Restating an issue).
 - It stays under 1800 characters on both rungs at each of the three levels, held by `test/hooks/manager-profile.test.js`.
 - The logic is `profileContext(config, model)` in `hooks/mods/profile.js`, the level's sentence `askRule(settings)` in `hooks/mods/settings.js`.
@@ -1403,7 +1442,7 @@
     - `He ordered a new issue or pull request on "<name>", and no repo on this machine's list has that name, so none opened: ask him with the repo's owner and name.`
   - A yes nobody could place shows as still waiting, before any refused commit.
   - After a message no model could read, the asks that wait are told as unanswered for that reason, and the agent is to tell him so and put each to him again.
-  - **The issue form** stands under the entry, or alone, where his message orders an issue filed, his own word or his yes to a question that asks to file (the read's `file` count over 0), in an opted-in folder.
+  - **The issue form** stands under the entry, or alone, where his message orders an issue filed, his own word, his yes to a question that asks to file or his order on an item in another repo (the read's `file` count over 0), in an opted-in folder.
     - Its lead: `A new issue on a repo with workkit is this form, filled in: each heading's text in place of its hidden line. One out of the format is refused.`
     - The form is `filingForm()` of the issue format's definition: the title's rule, the labels, then the five headings due at filing, each over its hidden line. `hooks/register.js` hands it in (`form` in the `whose` of `askPromptGather`).
     - A yes to a question in other words ("Open an issue on me/app?") counts no `file`, since the same act opens a pull request; the refused filing brings the form then (§ `safety:spec-guard`).
@@ -1416,8 +1455,8 @@
     - Beside them, an `agent:ok <root>` line for each repo whose ship an `agent:ok` commit opened (below), until that ship ends.
   - Every pass holds records beside its grants, of one shape, which grant nothing (`isRecord`; the rule of a run, below): `used <run> <at> <line>`, a run that took the grant that stood as `<line>`, and `kept <run> - <line>`, a run that takes nothing more and gives nothing back.
   - `repos`, what opens a new issue or pull request on another repo: `safety:reach-guard` reads it in the `gh` shim.
-    - A slug line for each ask his yes covered, two asks on one repo giving two lines, and one for each new issue or pull request he orders there beside them (§ Owner words); each opens one creation, and is held until a creation uses it or he takes it back.
-    - None for the session's own repo or the public repo it pairs with (`ownsRepo` in `hooks/mods/own-repos.js`, § `safety:reach-guard`'s rule): a creation there uses no line, so naming it adds none (`withoutOwn`, beside it), and a question about it records no `create` ask.
+    - A slug line for each ask his yes covered, two asks on one repo giving two lines, and one for each new issue or pull request he orders there beside them, his order to fix an item that names the repo among these (§ Owner words, **An order on an item**); each opens one creation, and is held until a creation uses it or he takes it back.
+    - None for the session's own repo or the public repo it pairs with (`ownsRepo` in `hooks/mods/own-repos.js`, § `safety:reach-guard`'s rule): a creation there uses no line. So naming it adds none (`repoPlacer` in `hooks/mods/ask-hook.js`), a yes to an ask about it opens none (`withoutOwn`, beside `ownsRepo`), and a question about it records no `create` ask.
     - `triage` for a `triage` order, `checkpoint` for a `compact` count, `ship` for a `ship`, `commit` or `push` order and for a `deploy` that opens the steps before it: each covers its step's every creation, is never used up, and ends at his next message.
     - Each word line comes from a bare line or an answered read, never from a count the reader's outage gave (`said.guessed`): an outage grants nothing here.
     - While it holds nothing it has no file, as the findings pass.
@@ -1592,7 +1631,7 @@
     - `gh` can exit non-zero after GitHub made the item (a timeout after the write): that call gets back one grant too many.
     - A lock not taken in time edits anyway, the rule every take shares (`editMarker`): within `takeLock`'s wait (50 tries, 100 ms apart), or for this hook's program within its one budget (below).
 - A pass is no forgery check: it is a file an agent could write. It stops a slip, not an attack.
-- It never blocks a prompt or a stop; the prompt waits on the reader, up to two minutes in all (§ Owner words), when a word of the table is mentioned outside a bare line or anything is open that no plain match settles, and on the pass program, up to 60 seconds more (`TRY_LIMIT_MS`).
+- It never blocks a prompt or a stop; the prompt waits on the reader, up to two minutes in all (§ Owner words), when a word of the table is mentioned outside a bare line, an item of the reply names another repo or anything is open that no plain match settles, and on the pass program, up to 60 seconds more (`TRY_LIMIT_MS`).
   - The stop waits the same two minutes at most on the model's read, only when the plain match left a question. A message he sends meanwhile waits for it (§ Owner words), so it finds that reply's asks recorded.
   - His interrupt while the stop still reads keeps what the plain match recorded; one owner line names each question it lost and the word that opens it.
 - The logic is `passText(pass, held, said, alive)` in `hooks/mods/owner-pass.js`, text only: the text the pass file takes, `held` the file's text now or null where there is none, `said` `wordsIn`'s result; held lines come first, in their order.
@@ -2350,7 +2389,7 @@
   - The home repo (`site.repo` of the machine's settings, `homeRepoOf` in `hooks/mods/optin.js`) is never the session's own, nor its pair, so a creation there is judged from its own session too.
 - What covers a repo, the session's repos and ship passes read once per judged call (§ `safety:owner-pass`); the home repo takes the second alone, a line of its slug, which only his yes to an ask writes there (§ Owner words), never a step's word or a run:
   - the call stands in a run the passes hold a record of (`WORKKIT_RUN`): a creation started inside his push, commit, ship or deploy goes on that run's record and uses nothing up. Every repo but the home repo, whose own line it uses up as outside a run;
-  - the repos pass holds a line of its slug, any letter case: the owner named it for a new issue or pull request, or his yes to a question of the agent's that asks for one there covered it, in any message of the session. The line is held until a creation uses it or he takes it back, and is good for one:
+  - the repos pass holds a line of its slug, any letter case: the owner named it for a new issue or pull request, ordered the fix of an item that names it ("81 fix", § Owner words), or said yes to a question of the agent's that asks for one there, in any message of the session. The line is held until a creation uses it or he takes it back, and is good for one:
     - the verdict of a creation whose repo has a line is `{ spends }`, those repos, with `covered` those of them a word below covers anyway, left out for none;
     - once the call has passed every gate, it takes one line of each as every act takes its grant (`takeFor`, § `safety:owner-pass`): another call that used the line first, or a pass that could not be written, refuses it, and a call that then ended non-zero gives each line back;
     - a creation one of the two words below covers uses up a line held for its repo too, so no line is left that nothing uses. It is never refused for that line: gone by then (two creates at once), the word still covers it, and a pass it cannot write is one stderr line. On the home repo the words cover nothing.
@@ -3182,15 +3221,18 @@
 - An obviously plain value never matches: under 8 characters (every boolean is), one lowercase word, a bare number or version, a local URL with no credentials.
   - Under a key naming a secret (holding `PASS`, `PWD`, `SECRET`, `TOKEN`, `KEY` or `CREDENTIAL`, in any case and anywhere in the key, so `KEYBOARD_LAYOUT` names a secret too) only the under-8 rule holds.
   - So a common word of 8 or more characters there (`API_KEY="development"`) blocks a call whose text holds it, the block naming the key.
-- Nor does a value that is, ignoring case, a public GitHub name the outbound text itself names (`publicNames`):
-  - an owner or repository segment of a `github.com/<owner>/<name>` URL, of a `repos/<owner>/<name>` API path or of a `--repo`/`-R <owner>/<name>` flag, in the argv or its body files (one trailing punctuation character dropped);
-  - the owner or name an issues read names in its `-f owner=<owner> -f name=<name>` pair (`issuesReadArgv` in `hooks/mods/gh.js`), as a `--repo` flag names them;
-  - the owner or name of an `<owner>/<name>#<number>` issue reference, the short form GitHub itself links;
-  - or the owner or name of the repository the shim's cwd stands in, or of the session's own (its `origin` slug).
+- Nor does a value that is, whole and ignoring case, a repo's name: its `owner/name`, its owner or its name (`publicNames`), or its plain link. A repo's name is never private (the spec § Issue anatomy). The repos are:
+  - each one the argv or its body files name by a `github.com/<owner>/<name>` URL, by a `repos/<owner>/<name>` API path or by a `--repo`/`-R <owner>/<name>` flag (one trailing punctuation character dropped);
+  - the one an issues read names in its `-f owner=<owner> -f name=<name>` pair (`issuesReadArgv` in `hooks/mods/gh.js`), as a `--repo` flag names it;
+  - the one of an `<owner>/<name>#<number>` issue reference, the short form GitHub itself links;
+  - each known one: the one the call is for, the one the shim's cwd stands in, the session's own (its `origin` slug), and each enabled repo of this machine's roster (`rosterSlugs` in `hooks/mods/optin.js`).
+    - A roster that is missing or does not parse adds none.
+  - A plain link is `github.com/<owner>/<name>`, with or without `https://` before it, or `git@github.com:<owner>/<name>`, each with or without `.git`.
+    - A url with a user, a password or a token in it, or with anything after the name, is none, so it is still looked for.
 - The shim fetches the bot's token only after the gate has judged the call and hands it to `gh` through the environment (`GH_TOKEN`), never in argv, so a `ghs_` token written into the call is still blocked.
-- The logic is `leakVerdict({ text, bodies, hasRuns, envFiles, slug, sessionSlug, parseEnv })` in `hooks/mods/issue-guard.js`.
+- The logic is `leakVerdict({ text, bodies, hasRuns, envFiles, slug, sessionSlug, repos, parseEnv })` in `hooks/mods/issue-guard.js`.
   - `text` is the action's own text, `bodies` each file's text it sends, and `hasRuns` whether a long run is common in those (false by default).
-  - `envFiles` `[{ path, text }]`, `slug` (the root repository's `owner/name` or null) and `sessionSlug` (the session's own) are what `leakFacts` reads for a folder and a session's root.
+  - `envFiles` `[{ path, text }]`, `slug` (the root repository's `owner/name` or null), `sessionSlug` (the session's own) and `repos` (the call's and the roster's) are what `leakFacts` reads for a folder and a session's root, the last three only beside a `.env` file.
   - `parseEnv` is Node's `util.parseEnv`, handed in by the gate, since no `hooks/mods/` file imports a Node built-in. It has no default: a call without it throws, and the gate fails the call closed.
   - It scans what it is handed; the caller decides what is outbound, and the gate hands it every call.
   - A `--repo`/`-R` value is public on the next line too, as the shim's newline-joined argv spells it.

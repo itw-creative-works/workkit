@@ -6,7 +6,8 @@
  * (workflow/identity/gate.js, docs/hooks.md § safety:issue-guard).
  */
 
-import { repoSlug } from './optin.js';
+import { SLUG } from './asks.js';
+import { repoSlug, rosterSlugs } from './optin.js';
 import { chomp } from './text.js';
 
 // The public GitHub names a text spells: a github.com/<o>/<n> URL, a REST repos/<o>/<n> path, a --repo/-R <o>/<n>
@@ -19,6 +20,12 @@ const REPO_NAMED = /(?:^|\s)(?:--repo(?:=|\s+)|-R(?:=|\s*))["']?([^/\s"']+)\/([^
 const READ_NAMED = /(?:^|\s)-f\s+owner=([^/\s"']+)\s+-f\s+name=([^/\s#?"']+)/g;
 const REF_NAMED = /(?:^|[^A-Za-z0-9_.\/-])([A-Za-z0-9-]+)\/([A-Za-z0-9_.-]+)#\d+/g;
 const NAME_TAIL = /[.,;:)\]>`"']$/;
+
+// A repo's plain link and nothing else: a url with a user, a password, a token or anything past the name is none.
+const REPO_LINK = new RegExp(String.raw`^(?:(?:https://)?github\.com/|git@github\.com:)(${SLUG})$`, 'i');
+
+// The `owner/name` a repo's plain link spells; any other value as it is.
+const unlinked = (value) => value.match(REPO_LINK)?.[1].replace(/\.git$/i, '') ?? value;
 
 // The committed example and template variants hold public placeholders.
 const ENV_SKIP = new Set(['.env.example', '.env.sample', '.env.template', '.env.defaults']);
@@ -67,18 +74,18 @@ function isPlain(key, value) {
 }
 
 /**
- * The lowercase owner and name segments the text's GitHub URLs, REST repo
- * paths, repo flags, issues reads and `owner/name#N` issue references spell, plus the two segments of each origin slug:
- * public by construction.
+ * The lowercase owner, name and `owner/name` of each repo the text's GitHub URLs, REST repo
+ * paths, repo flags, issues reads and `owner/name#N` issue references spell, and of each known repo: a repo's name
+ * is never private.
  * @param {string} text the outbound text
- * @param {...(string|null)} slugs each origin's `owner/name`, null for no origin
+ * @param {...(string|null)} slugs each known repo's `owner/name`, null or '' for none
  * @returns {Set<string>}
  */
 export function publicNames(text, ...slugs) {
   const names = new Set();
-  const add = (owner, name) => {
-    names.add(owner.toLowerCase());
-    names.add(name.replace(NAME_TAIL, '').replace(/\.git$/, '').toLowerCase());
+  const add = (owner, given) => {
+    const name = given.replace(NAME_TAIL, '').replace(/\.git$/, '');
+    for (const one of [owner, name, `${owner}/${name}`]) names.add(one.toLowerCase());
   };
   for (const re of [GH_URL, REST_NAMED, REPO_NAMED, READ_NAMED, REF_NAMED]) {
     for (const m of text.matchAll(re)) add(m[1], m[2]);
@@ -87,8 +94,8 @@ export function publicNames(text, ...slugs) {
   return names;
 }
 
-// The key of the first local .env value the text carries and `names` does
-// not hold (lowercase), or null. Each file is read by Node's reader and line
+// The key of the first local .env value the text carries and `names` does not
+// hold (lowercase, a repo's plain link by its name), or null. Each file is read by Node's reader and line
 // by line, which keeps what Node drops: an earlier line of a repeated key, a
 // bare value holding `#`, a line under an unclosed quote.
 function envLeak(envFiles, text, names, parseEnv) {
@@ -100,7 +107,7 @@ function envLeak(envFiles, text, names, parseEnv) {
     ];
     for (const { key, values } of pairs) {
       for (const value of values) {
-        if (isPlain(key, value) || names.has(value.toLowerCase())) continue;
+        if (isPlain(key, value) || names.has(unlinked(value).toLowerCase())) continue;
         if (text.includes(value)) return key;
       }
     }
@@ -121,21 +128,21 @@ function tokenLeak(text, prose) {
  * issue-guard's scan of one outbound action: the block naming the key or the
  * kind its text or a body file carries, else null. It judges whatever it is
  * handed; which calls are outbound is the caller's to decide.
- * @param {{text: string, bodies?: string[], hasRuns?: boolean, envFiles: Array<{path: string, text: string}>, slug: string|null, sessionSlug?: string|null, parseEnv: function(string): Object<string, string>}} facts
+ * @param {{text: string, bodies?: string[], hasRuns?: boolean, envFiles: Array<{path: string, text: string}>, slug: string|null, sessionSlug?: string|null, repos?: string[], parseEnv: function(string): Object<string, string>}} facts
  *   the action's own text (the gh argv joined by newlines); each body file's text it sends, none when omitted, and whether
  *   a long high-entropy run is common in them (an embedded image, a sha512), so none is looked for there; the local
  *   .env files, the call's folder's, its repo root's, then the session's project root's; the `owner/name` of the call's
- *   repo and of the session's, null for none; Node's `.env` reader (`util.parseEnv`, the gate's), required
+ *   repo and of the session's, null for none, and of each other known repo; Node's `.env` reader (`util.parseEnv`, the gate's), required
  * @returns {{deny: string}|null}
  */
-export function leakVerdict({ text, bodies = [], hasRuns = false, envFiles, slug, sessionSlug = null, parseEnv }) {
+export function leakVerdict({ text, bodies = [], hasRuns = false, envFiles, slug, sessionSlug = null, repos = [], parseEnv }) {
   if (typeof parseEnv !== 'function') throw new TypeError('leakVerdict: no parseEnv; the gate hands in util.parseEnv');
   const all = [text, ...bodies.map((body) => chomp(body))].join('\n');
-  const key = envLeak(envFiles, all, publicNames(all, slug, sessionSlug), parseEnv);
+  const key = envLeak(envFiles, all, publicNames(all, slug, sessionSlug, ...repos), parseEnv);
   const found = key ? `the value of ${key} from a local .env file` : tokenLeak(all, hasRuns ? text : all);
   if (!found) return null;
   return {
-    deny: `issue-guard: BLOCKED this gh command: the outbound text carries ${found}.\nEvery repo workkit touches is assumed public, issues and PRs and comments included: no secrets, credentials, tokens, or private business or personal details. Keep that context in chat or in local files and reference it indirectly.`,
+    deny: `issue-guard: BLOCKED this gh command: the outbound text carries ${found}.\nEvery repo workkit touches is assumed public, issues and PRs and comments included: no secrets, credentials, tokens, or private business or personal details. Keep that context in chat or in local files and reference it indirectly. A repo's name is never private, a private repo's too: leave it in.`,
   };
 }
 
@@ -149,16 +156,19 @@ async function envFilesIn(dir, list, read) {
 /**
  * The local facts leakVerdict reads for an action run in `cwd`: the .env
  * files of that folder, of the repo root above it and of a Claude session's own
- * project root, and, when it found any .env file, the origin slugs of the two repos.
- * @param {{cwd: string, top: function, read: function, list: function, run: function, sessionRoot?: string|null}} facts the reads,
- *   and the session's project root (sessionRoot in own-repos.js), null for none, as from the owner's terminal
- * @returns {Promise<{envFiles: Array<{path: string, text: string}>, slug: string|null, sessionSlug: string|null}>}
+ * project root, and, when it found any .env file, the origin slugs of the two repos and the other known repos:
+ * the one the call is for and each on the roster (rosterSlugs).
+ * @param {{cwd: string, env: object, top: function, read: function, list: function, run: function, repo?: string, sessionRoot?: string|null}} facts the
+ *   variables and the reads, the call's repo, '' for none, and the session's project root (sessionRoot in own-repos.js),
+ *   null for none, as from the owner's terminal
+ * @returns {Promise<{envFiles: Array<{path: string, text: string}>, slug: string|null, sessionSlug: string|null, repos: string[]}>}
  */
-export async function leakFacts({ cwd, top, read, list, run, sessionRoot = null }) {
+export async function leakFacts({ cwd, env, top, read, list, run, repo = '', sessionRoot = null }) {
   const root = await top(cwd);
   const folders = [...new Set([cwd, root, sessionRoot])].filter(Boolean);
   const envFiles = (await Promise.all(folders.map((folder) => envFilesIn(folder, list, read)))).flat();
   const slugOf = async (folder) => (envFiles.length > 0 && folder ? (await repoSlug(folder, run)) || null : null);
   const slug = await slugOf(root ?? cwd);
-  return { envFiles, slug, sessionSlug: sessionRoot === root ? slug : await slugOf(sessionRoot) };
+  const repos = envFiles.length > 0 ? [repo, ...await rosterSlugs(env, read, (dir) => repoSlug(dir, run))] : [];
+  return { envFiles, slug, sessionSlug: sessionRoot === root ? slug : await slugOf(sessionRoot), repos };
 }

@@ -14,7 +14,9 @@ import {
 } from './engine.js';
 import { REMINDERS } from './mods/acts.js';
 import { addonContext, addonPaths } from './mods/addon.js';
-import { askPromptGather, askStopGather, isRostered, openAsks } from './mods/ask-hook.js';
+import {
+  askPromptGather, askStopGather, isRostered, openAsks, repoPlacer,
+} from './mods/ask-hook.js';
 import { askReader } from './mods/ask-reader.js';
 import { backgroundLeftGather, backgroundRecordGather, backgroundStopGather } from './mods/background-guard.js';
 import { batchPromptGather, batchRoot, batchStopGather } from './mods/batch-hook.js';
@@ -227,15 +229,18 @@ const askStopHook = async ($, io, env, e, signal) => (await caught($, HOOK.owner
 // The prompt's one read of the owner's words and repo names (wordsIn), for every hook that acts on a word, and its
 // verdict for safety:owner-pass's log line; a prompt not `isOwners` is read as an empty one. The reminder words are
 // skipped where their hooks stand down, `issue` once the session had the feature reminder; with no session id no model is asked.
-async function promptWords($, env, e, { opted, isOwners, isUnseen, signal }) {
+async function promptWords($, env, e, { opted, isOwners, isUnseen, isReply, signal }) {
   // What is open in the session's passes, the asks and the unused grants the message may answer: of the asks only the
   // older ones where he typed it before the newest reply (`isUnseen`).
   const all = isOwners && e.session_id ? await openAsks((path) => readText($, path), e.session_id, userDirOf(env)) : [];
   const open = all.filter(({ isGrant, when }) => !isUnseen || isGrant || when === 'old');
-  const agentSaid = open.length > 0 ? await caught($, HOOK.ownerPass, $.session.messages().then((rows) => agentWords(rows, e.prompt))) : null;
+  // A repo the agent's words name counts where he had seen them (`isReply`), in a repo with workkit on.
+  const isNaming = isOwners && Boolean(e.session_id) && opted && isReply;
+  const heard = open.length > 0 || isNaming ? await caught($, HOOK.ownerPass, $.session.messages().then((rows) => agentWords(rows, e.prompt))) : null;
+  const agentSaid = heard ?? '';
   const asked = [];
   const log = (text) => $.ui.log(`${HOOK.ownerPass}: ${text}`);
-  const reader = e.session_id ? ownerReader(complete($), log, agentSaid ?? '', clockOf($, signal)) : async () => ({ why: 'no session id' });
+  const reader = e.session_id ? ownerReader(complete($), log, agentSaid, clockOf($, signal), isNaming) : async () => ({ why: 'no session id' });
   const read = (prompt, words, names, lines) => {
     asked.push(...words);
     return reader(prompt, words, names, lines);
@@ -243,7 +248,8 @@ async function promptWords($, env, e, { opted, isOwners, isUnseen, signal }) {
   const skip = opted ? [] : REMINDERS;
   if (opted && (await storeGet($, e.session_id, 'feature'))) skip.push('issue');
   const names = await repoNames(env, (path) => readText($, path));
-  const said = await wordsIn(isOwners ? e.prompt : '', read, skip, names, open, (slug) => isRostered(ioOf($, env), names, slug));
+  const place = repoPlacer(ioOf($, env), env, e, names);
+  const said = await wordsIn(isOwners ? e.prompt : '', read, skip, names, open, (slug) => isRostered(ioOf($, env), names, slug), isNaming ? agentSaid : '', async (name) => (await place(name)).slug);
   return { said, names, verdict: wordsVerdict(said, asked) };
 }
 
@@ -483,17 +489,18 @@ export function register(on) {
       return next(e);
     }
     const isUnseen = arrived.stops < lastAsking();
+    const isReply = arrived.stops === stopsBegun();
     const env = await envOf($);
     const grants = fromOwner ? await grantsOf($, env, e) : [];
     // His words are recorded under the switch too, since the deploy check no switch stands aside reads them: his own lines
     // and the prompt's entry show as ever, and only the hooks log gets no line.
     if (env.WORKKIT_HOOKS_OFF === '1') {
-      const context = await ownerPassHook($, env, e, { isOwners, grants, form: null }, promptWords($, env, e, { opted: false, isOwners, isUnseen, signal: next.signal }), next.signal);
+      const context = await ownerPassHook($, env, e, { isOwners, grants, form: null }, promptWords($, env, e, { opted: false, isOwners, isUnseen, isReply, signal: next.signal }), next.signal);
       return withContext(await next(e), context ? [context] : []);
     }
     const opted = await folderOpted(ioOf($, env), e.cwd);
     const batchAt = await caught($, HOOK.batch, batchRoot(ioOf($, env)));
-    const words = promptWords($, env, e, { opted, isOwners, isUnseen, signal: next.signal });
+    const words = promptWords($, env, e, { opted, isOwners, isUnseen, isReply, signal: next.signal });
     const fires = [HOOK.profile, HOOK.reloadGuard, HOOK.checkpoint, HOOK.feature, HOOK.pass].map((hook) => [hook, verdictOf(hook, opted)]);
     // The work folder the chat holds comes first: the batch line is its plan's, and holding none is no line. The
     // marker's keep and the lines run whatever the cwd; a chat holding none has the next line in an opted-in project alone.

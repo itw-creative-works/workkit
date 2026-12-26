@@ -127,10 +127,14 @@ const shippingLine = 'ship';
 
 /**
  * What wordsIn resolves for a message whose reader is `read`: `skip` the words left out, `names` repoNames' entries, each
- * on the list as `me/<name>`, and `open` the open lines.
+ * on the list as `me/<name>`, `open` the open lines, `agent` what the agent said just before it, and `own` the names of the
+ * chat's own repos, where a new issue needs no grant, so none opens there.
  */
-const heard = (prompt, read, { skip = [], names = [], open = [] } = {}) => mods('triggers').wordsIn(
-  prompt, read, skip, names, open, (slug) => names.some(({ name }) => slug === `me/${name}`),
+const heard = (prompt, read, {
+  skip = [], names = [], open = [], agent = '', own = [],
+} = {}) => mods('triggers').wordsIn(
+  prompt, read, skip, names, open, (slug) => names.some(({ name }) => slug === `me/${name}`), agent,
+  (name) => (own.includes(name.split('/').pop()) ? null : `me/${name.split('/').pop()}`),
 );
 
 /** A stand-in clock for a model's reader (askUntilRead's in hooks/mods/owner-reader.js): a pause moves it on at once. */

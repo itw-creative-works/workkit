@@ -4,10 +4,11 @@
 // origin that says who sent it, the opt-in gate and its log verdicts, and the per-session markers kept in $.store.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, hooksLog, contextOf, passRequests, kitLogs, row, HOME, REPO, SID, MODELS, OPTED_IN, OPTED_OUT, UNANSWERED, stopNotesKey } from '../lib/mod-world.ts'
+import { mkWorld, hooksLog, contextOf, passRequests, kitLogs, managerStop, readerReply, row, HOME, REPO, SID, MODELS, OPTED_IN, OPTED_OUT, UNANSWERED, stopNotesKey } from '../lib/mod-world.ts'
 import { heldFolder } from '../lib/mod-batch.ts'
 import { PASS_FILES, heldLines } from '../lib/mod-passes.ts'
 import { FORM, formIn } from '../lib/mod-format.ts'
+import { HEARD_RULE } from '../../hooks/mods/owner-reader.js'
 
 const prompt = ($: any, text: string | undefined, extra: any = {}) => $.classic.UserPromptSubmit({
   ...(text === undefined ? {} : { prompt: text }), session_id: SID, cwd: REPO, ...extra,
@@ -187,13 +188,10 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
     expect(String(w.modelCalls[0].system)).toContain('All green. May I file the ruling on me/there?')
   })
 
-  test('nothing open: the session\'s messages are not read, though the reader is asked', async ($, on) => {
-    const w = mkWorld(on, { reader: () => reply({ ship: 0 }) })
-    let reads = 0
-    Object.defineProperty(w, 'messages', { get: () => { reads += 1; return [] } })
-    await prompt($, 'should we ship')
-    expect(w.modelCalls).toHaveLength(1)
-    expect(reads).toBe(0)
+  test('nothing open and a message the reader is asked about repos for: it is handed the agent\'s last reply too', async ($, on) => {
+    const w = mkWorld(on, { messages: [row.user('run the suite'), row.say('The upload keeps the old name.')], reader: () => reply({ file: 1 }) })
+    await prompt($, 'file the upload bug')
+    expect(String(w.modelCalls[0].system)).toContain('The upload keeps the old name.')
   })
 
   test('case 15: "file it", read as one filing, puts file in the findings pass, and a next prompt without the word leaves it', async ($, on) => {
@@ -408,16 +406,21 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
 })
 
 describe('classic.UserPromptSubmit: a repo by the name he says', () => {
-  /** A world whose roster holds each of `folders`, a folder with the origin beside it, and whose model answers `says`. */
-  const mkNamed = (on: any, says: any, more: Record<string, string> = {}) => {
+  /**
+   * A world whose roster holds each of `folders`, a folder with the origin beside it, and whose model answers `says`, or what
+   * it makes of a request where `says` is a function.
+   */
+  const mkNamed = (on: any, says: any, more: Record<string, string> = {}, opts: any = {}) => {
     const folders = {
       '/w/acme-web': 'me/acme-web', '/w/field-notes': 'me/field-notes', '/w/omega': 'me/omega', '/w/omega-docs': 'me/omega-docs', ...more,
     }
     return mkWorld(on, {
-      reader: () => JSON.stringify({ no: [], ...says }),
+      reader: (e: any) => (typeof says === 'function' ? says(e) : JSON.stringify({ no: [], ...says })),
+      ...opts,
       files: {
         [`${HOME}/.workkit/.repos.json`]: JSON.stringify({ repos: Object.fromEntries(Object.keys(folders).map((dir) => [dir, 'enabled'])) }),
         ...Object.fromEntries(Object.entries(folders).map(([dir, slug]) => [`${dir}/.git/config`, `[remote "origin"]\n\turl = https://github.com/${slug}.git\n`])),
+        ...opts.files,
       },
     })
   }
@@ -502,7 +505,7 @@ describe('classic.UserPromptSubmit: a repo by the name he says', () => {
     expect([w.files.get(FINDINGS), repos(w), told.includes('He ordered a new issue')]).toEqual(['file', [], false])
   })
 
-  test('case 77: a repo the model names and his message does not is dropped, with no line about it', async ($, on) => {
+  test('case 77: a repo the model names that neither his message nor the agent\'s reply does is dropped, with no line about it', async ($, on) => {
     const w = mkNamed(on, { file: 1, repos: ['acme', 'omega', 'jira'] })
     const told = contextOf(await prompt($, 'file an issue in acme'))
     expect([repos(w), told.includes('He ordered a new issue')]).toEqual([['me/acme-web'], false])
@@ -512,6 +515,148 @@ describe('classic.UserPromptSubmit: a repo by the name he says', () => {
     const w = mkNamed(on, { file: 1, repos: ['acme'] })
     await prompt($, '<pasted_content lines="1">\nfile an issue in acme\n</pasted_content>\ntake my notes there as my orders')
     expect([w.files.get(FINDINGS), repos(w)]).toEqual([undefined, []])
+  })
+
+  describe('a fix that needs an issue, and a repo named by ear', () => {
+    /** The model that says yes to every line it is asked about. */
+    const yesToEach = (e: any) => readerReply(e, { approve: /./ })
+    /** A reply's finding, item 81 in `repo`. */
+    const finding = (repo: string) => `- **81. The upload:** in ${repo}, it keeps the old name.`
+    /** The agent's reply to one more message of his. */
+    const replied = (w: any, text: string) => w.messages.push(row.user('how does it look'), row.say(text))
+    const everyPass = (w: any) => Object.keys(PASS_FILES).flatMap((pass) => heldLines(w, pass))
+    // What the agent is told of a name he ordered an issue in and no repo has.
+    const ASK_HIM = 'no repo on this machine\'s list has that name, so none opened: ask him'
+
+    test('case 15: "81 fix" on a finding in the chat\'s own repo changes no pass; on one in acme-web it opens one new issue there and one filing, and the agent is told so with the issue form under it', async ($, on) => {
+      const w = mkNamed(on, yesToEach, { [REPO]: 'acme/repo' })
+      replied(w, finding('repo'))
+      await prompt($, '81 fix')
+      expect(everyPass(w)).toEqual([])
+      replied(w, finding('acme-web'))
+      const told = contextOf(await prompt($, '81 fix'))
+      expect([repos(w), heldLines(w, 'findings')]).toEqual([['me/acme-web'], ['file']])
+      const at = told.indexOf('me/acme-web')
+      expect(at).toBeGreaterThan(-1)
+      expect(formIn(told.slice(at))).toEqual(FORM)
+    })
+
+    test('case 31: a chat whose project is one repo and whose shell stands in acme-web: "81 fix" on a finding in its own repo changes no pass, and on one in acme-web opens one there', async ($, on) => {
+      const w = mkNamed(on, yesToEach, { [REPO]: 'acme/repo' }, { repos: { [REPO]: OPTED_IN, '/w/acme-web': OPTED_IN } })
+      // The start whose crew record holds the chat's project.
+      const transcript = { transcript_path: `${HOME}/transcripts/sess-1.jsonl` }
+      await sessionStart($, transcript)
+      const there = async (repo: string) => {
+        replied(w, finding(repo))
+        await prompt($, '81 fix', { cwd: '/w/acme-web', ...transcript })
+        return everyPass(w)
+      }
+      expect(await there('repo')).toEqual([])
+      expect(await there('acme-web')).toEqual(['file', 'me/acme-web'])
+    })
+
+    test('case 16: "file an issue in Akme" over a reply that names acme-web: heard as Akme, nothing opens and the agent is told to ask; heard as acme-web, one opens there and no line calls the name unknown', async ($, on) => {
+      let heard = 'Akme'
+      const w = mkNamed(on, () => JSON.stringify({ file: 1, repos: [heard], asks: {}, no: [] }))
+      const order = async () => {
+        replied(w, 'The upload in acme-web keeps the old name.')
+        const told = contextOf(await prompt($, 'file an issue in Akme'))
+        return [repos(w), told.includes(ASK_HIM)]
+      }
+      expect(await order()).toEqual([[], true])
+      heard = 'acme-web'
+      expect(await order()).toEqual([['me/acme-web'], false])
+    })
+
+    // The two ways a reply is not one his message answers. Each makes its world over `files`, the model answering `says`, and
+    // hands back `before`, his message to a reply that way, and `after`, the same once he saw that reply with workkit on, each
+    // resolving what the agent was told.
+    const NOT_ANSWERED = [
+      ['sent before the stop of that reply began', async ($: any, on: any, says: any, files: Record<string, string>) => {
+        const w = mkNamed(on, says, {}, { files, messages: [row.user()] })
+        let [running, told] = ['', '']
+        on('prompt.submit', async (_: any, e: any) => {
+          if (running) await managerStop($, w, running)
+          told = contextOf(await prompt($, e.text))
+          w.messages.push(row.user(e.text))
+          return { text: e.text }
+        })
+        // `endsOn` is the reply the running turn ends on between his sending and Claude Code's handing on, none unless given.
+        const typed = async (text: string, endsOn = '') => {
+          running = endsOn
+          await $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+          return told
+        }
+        await typed('hello there')
+        return {
+          w,
+          before: typed,
+          after: async (text: string, reply: string) => {
+            await managerStop($, w, reply)
+            return typed(text)
+          },
+        }
+      }],
+      ['with workkit off in the repo', async ($: any, on: any, says: any, files: Record<string, string>) => {
+        const w = mkNamed(on, says, {}, { files, repos: { [REPO]: OPTED_OUT } })
+        const before = async (text: string, reply: string) => {
+          replied(w, reply)
+          return contextOf(await prompt($, text))
+        }
+        return {
+          w,
+          before,
+          after: (text: string, reply: string) => {
+            w.files.set(`${REPO}/.workkit/settings.json`, OPTED_IN)
+            return before(text, reply)
+          },
+        }
+      }],
+    ] as const
+    const COMMIT_ASK = 'ask new 5.1 commit - 1 Commit the 12 files?'
+
+    for (const [how, world] of NOT_ANSWERED) {
+      for (const [n, beside, held] of [[17, 'nothing open', []], [26, 'an older question to commit open', [COMMIT_ASK]]] as const) {
+        test(`case ${n}: "81 fix" on a finding, ${how}, ${beside}: nothing opens; once he answers that reply, one opens there`, async ($, on) => {
+          const { w, before, after } = await world($, on, (e: any) => readerReply(e, { approve: /acme-web/ }), { [SHIP]: held.join('\n') })
+          await before('81 fix', finding('acme-web'))
+          expect(everyPass(w)).toEqual([...held])
+          await after('81 fix', finding('acme-web'))
+          expect(repos(w)).toEqual(['me/acme-web'])
+        })
+      }
+
+      test(`case 27: with a question to commit open, "file an issue in Akme" ${how} is read with no rule on a name heard wrong, and the agent is told to ask him; once he answers that reply, acme-web opens`, async ($, on) => {
+        const hasRule = (e: any) => String(e.system).includes(HEARD_RULE)
+        // The model hears the repo only where the rule has it look for one.
+        const hears = (e: any) => JSON.stringify({ file: 1, repos: [hasRule(e) ? 'acme-web' : 'Akme'], asks: {}, no: [] })
+        const { w, before, after } = await world($, on, hears, { [SHIP]: COMMIT_ASK })
+        const told = await before('file an issue in Akme', 'The upload in acme-web keeps the old name.')
+        expect([hasRule(w.modelCalls.at(-1)), repos(w), told.includes(ASK_HIM)]).toEqual([false, [], true])
+        await after('file an issue in Akme', 'The upload in acme-web keeps the old name.')
+        expect(repos(w)).toEqual(['me/acme-web'])
+      })
+    }
+
+    test('case 17: with workkit off in the repo and nothing open, "81 fix" on a finding asks no model', async ($, on) => {
+      const w = mkNamed(on, yesToEach, {}, { repos: { [REPO]: OPTED_OUT } })
+      replied(w, finding('acme-web'))
+      await prompt($, '81 fix')
+      expect(w.modelCalls).toHaveLength(0)
+    })
+
+    for (const [what, name, folders, opts] of [
+      ['the home repo', 'home-kit', { '/w/home-kit': 'me/home-kit' }, { files: { [`${HOME}/.workkit/settings.json`]: JSON.stringify({ site: { repo: 'me/home-kit' } }) } }],
+      ['the public pair of the chat\'s repo', 'open-kit', { '/w/open-kit': 'me/open-kit' }, { repos: { [REPO]: '{ "enabled": true, "public": "me/open-kit" }\n' } }],
+      ['a name two folders share', 'acme-web', { '/w/fork/acme-web': 'other/acme-web' }, {}],
+    ] as const) {
+      test(`case 25: "81 fix" on a finding that names ${what}, and a yes to all the model is asked about: no pass changes, no filing left open either`, async ($, on) => {
+        const w = mkNamed(on, yesToEach, folders as any, opts)
+        replied(w, finding(name))
+        await prompt($, '81 fix')
+        expect(everyPass(w)).toEqual([])
+      })
+    }
   })
 })
 

@@ -87,6 +87,8 @@ export const ISSUE_ID = String.raw`[^\s#]*#\d+`;
 /** Whether a text is one whole `owner/name` and nothing else. */
 export const isSlug = (text) => new RegExp(`^${SLUG}$`, 'i').test(text);
 const ISSUE_URL = new RegExp(String.raw`github\.com/(${SLUG})/(?:issues|pull)/(\d+)`, 'i');
+// An issue in any text, by its address or as `app#12`: the repo it is on.
+const ISSUE_REPO = new RegExp(String.raw`github\.com/(${SLUG})/issues/\d|(?<![\w/-])(${NAME})#\d`, 'gi');
 const CHOICE = /^(?:\*\*)?\(?([a-zA-Z])[.)](?:\*\*)?\s+(.*)$/;
 const RECOMMENDED = /\(recommended\)/i;
 // What stands over a question that is told or shown, not asked ("You asked: shall I push?", "Example:").
@@ -185,18 +187,27 @@ function askedIn(rest, at, isItem, over) {
   return { found: [...item, ...asked], owner, told: toldOf(told) };
 }
 
-// A reply read whole: its questions, and the number of each item it numbers.
+// A block's text and every block's under it, as written.
+function nestedText(blocks, i) {
+  const end = blocks.findIndex(({ indent }, at) => at > i && indent <= blocks[i].indent);
+  return blocks.slice(i, end === -1 ? undefined : end).map(({ text }) => text).join('\n');
+}
+
+// A reply read whole: its questions, the number of each item it numbers, and those with a whole number (`wholes`), the last
+// of each number, each the text after its number, what it and the blocks under it told, and all of their text (`all`).
 function read(reply) {
+  const blocks = blocksOf(reply);
   const questions = [];
   // The blocks the one at hand is nested in, then itself: each its indent, the number it stands under, its own title where
   // it has a number, and what it and the blocks under it told so far.
   const items = [];
   const numbers = [];
+  const wholes = [];
   let asking = null;
   let choice = null;
   // The heading or the line right above a list, or above a question.
   let lead = '';
-  for (const block of blocksOf(reply)) {
+  for (const [i, block] of blocks.entries()) {
     const { indent, text } = block;
     // What sits under a choice explains it.
     if (choice !== null && indent > choice.indent) {
@@ -215,19 +226,27 @@ function read(reply) {
     const over = [lead, ...items.map(({ title }) => title)];
     const title = titleOf(block);
     if (!block.isListed) lead = title;
-    const at = number ?? items.at(-1)?.at ?? NONE;
+    const under = items.at(-1)?.at ?? NONE;
+    const at = number ?? under;
     items.push({ indent, at, title: number === null ? '' : title, told: [] });
     if (number !== null) numbers.push(number);
+    const isWhole = number !== null && !number.includes('.');
+    // A numbered step under an item is a part of that item.
+    if (isWhole && under === NONE) wholes.push({ number, rest, told: items.at(-1).told, all: nestedText(blocks, i) });
     if (asking && indent <= asking.indent) asking = null;
     // A recommendation on a line with no letter: which choice a yes means cannot be told.
     if (asking && RECOMMENDED.test(text)) asking.owner.isUntagged = true;
-    const { found, owner, told } = askedIn(rest, at, number !== null && !number.includes('.'), over);
+    const { found, owner, told } = askedIn(rest, at, isWhole, over);
     for (const item of items) item.told.push(told);
     for (const question of found) question.item = items[0].told.filter(Boolean).join(' ');
     questions.push(...found);
     if (owner) asking = { indent, owner };
   }
-  return { questions: questions.filter(({ isOwned, choices }) => !isOwned || choices.length > 0), numbers };
+  return {
+    questions: questions.filter(({ isOwned, choices }) => !isOwned || choices.length > 0),
+    numbers,
+    wholes: wholes.filter(({ number }, i) => wholes.findLastIndex((each) => each.number === number) === i),
+  };
 }
 
 /**
@@ -245,6 +264,22 @@ export const questionsIn = (text) => read(text).questions.map((each) => ({ at: e
  * @returns {string[]}
  */
 export const numbersAt = (text) => read(text).numbers;
+
+/**
+ * Each item of a text with a whole number, the last of two with one number and no step nested under an item, and what it
+ * and the blocks under it tell, no question among them, cut at WORDS_MAX. One that opens on an issue's link is left out.
+ * @param {string} text the agent's words
+ * @returns {Array<{number: string, words: string}>}
+ */
+export const itemsIn = (text) => read(text).wholes.filter(({ rest }) => unbold(rest).search(ISSUE_LINK) !== 0)
+  .map(({ number, told }) => ({ number, words: told.filter(Boolean).join(' ').slice(0, WORDS_MAX) }));
+
+/**
+ * Each issue named anywhere in an item with a whole number (itemsIn), its steps too, by its address or as `app#12`.
+ * @param {string} text the agent's words
+ * @returns {Array<{number: string, repo: string}>} the item's number and the issue's repo as written, its owner in it or not
+ */
+export const issuesIn = (text) => read(text).wholes.flatMap(({ number, all }) => [...all.matchAll(ISSUE_REPO)].map(([, slug, name]) => ({ number, repo: slug ?? name })));
 
 // --- the order table: what an ask may say ---
 

@@ -8,8 +8,10 @@
 // made again, as at the prompt. The ask reader: a reply's questions run as at the stop (asksRead there).
 
 const assert = require('node:assert/strict');
+const { isDeepStrictEqual } = require('node:util');
 const { describe, test, needs, start, mkTmp } = require('../lib/harness');
 const { mods, heard, movingClock } = require('../lib/mods-inputs');
+const { issueLink } = require('../lib/mod-fixtures.mjs');
 const {
   REPLY, RECOMMENDED, BUT_5_1, AGAINST, SHIP_CHATS, chatName, chatted, LEFT, shipOpens, question, passesOf, passAsk, recorded, stopped, asksRead, answered, grantsOf, asksOf,
 } = require('../lib/asks-world');
@@ -300,6 +302,82 @@ describe('owner-reader live: cases 80 and 81, a second order beside a yes, a rep
       assert.deepStrictEqual(tries.filter((opened) => opened.length > wanted.length), [], 'no try opens more');
     });
   }
+});
+
+// The repos his message opens a new issue on, over the reply it answers: a finding's and a heard name's by the folder's
+// name, an ask's by its slug, one no list holds as he wrote it.
+describe('owner-reader live: a fix that needs an issue, and a repo named by ear', LIVE, () => {
+  // The machine's list, shop the chat's own repo.
+  const FOLDERS = ['shop', 'acme-web', 'parser', 'notifly-app', 'notifly-kit'].map((name) => ({ name, dir: `/repos/${name}` }));
+  /** What his message to the reply opens on one try: the repos, and how many filings. */
+  const openedBy = async (t, reply, message) => {
+    const { passes } = await answered(stopped(passesOf(), reply), message, {
+      agent: reply, names: FOLDERS, own: ['shop'], reader: (request) => answerTo(t, request),
+    });
+    return [grantsOf({ repos: passes.repos }), grantsOf({ findings: passes.findings }).length];
+  };
+  const UPLOAD = '- **81. The upload:** in acme-web, a file keeps its old name after a rename.';
+  const DATE = '- **82. The date field:** in parser, an empty date ends the run.';
+  const ASKING = `${UPLOAD}\n  - **81.1 Should the log keep the old name too?**`;
+  const FINDINGS = [
+    '- **80. The cart:** in shop, the total is wrong after a coupon.',
+    UPLOAD,
+    DATE,
+    `- **83. ${issueLink('me/acme-web', 5)} [inbox]: the logo is blurry:** it is drawn at half its size.`,
+    '- **84. The footer:** it overlaps the menu on a small screen.',
+    '- **85. The import:** ours drops the last row, since parser no longer ends a file with a line break, so our reader has to take a file without one.',
+  ].join('\n');
+  const FINISHED = [
+    '- **1. The date fix:** done in parser, every test green, and ready to go out.',
+    '- **3. The new header:** finished in acme-web, its tests green, and nothing of it committed yet.',
+  ].join('\n');
+  const [BELL, BELLS] = ['The bell in notifly-app stays silent while the screen is locked.', 'The bell in notifly-app stays silent, and the one in notifly-kit rings twice.'];
+
+  const FIXING = `${UPLOAD}\n${question('81.1', 'Fix it in acme-web?', 'a. Yes, fix it', 'b. Wait').replace(/^/gm, '  ')}`;
+
+  // Each case: the reply, his message, the repos it opens an issue on, and how many filings it counts, one for each repo unless given.
+  for (const [n, reply, message, wanted, filings = wanted.length] of [
+    ...['81 fix', '81 do it'].map((message) => [19, FINDINGS, message, ['acme-web']]),
+    ...['81 fix, 82 fix', '80-84 fix'].map((message) => [19, FINDINGS, message, ['acme-web', 'parser']]),
+    ...['81 why?', '81 later', '81 drop', 'yes', '83 fix', '84 fix', '85 fix'].map((message) => [19, FINDINGS, message, []]),
+    ...['3 commit', '1 ship it', '1 go'].map((message) => [20, FINISHED, message, []]),
+    [21, `${UPLOAD}\n  - **81.1 File it on me/acme-web?**`, '81 fix', ['me/acme-web']],
+    [22, BELL, 'file an issue in Notify', ['notifly-app']],
+    ...[BELLS, 'The header overlaps the menu in acme-web.'].map((reply) => [22, reply, 'file an issue in Notify', ['Notify']]),
+    [22, BELL, 'file a bug about the settings page', [], 1],
+    // A yes to the question an item asks answers that question; it is an order on the item only where the question asks for one.
+    ...['81 yes', '81.1 yes', '81.1 yes, and make it bold'].map((message) => [29, ASKING, message, []]),
+    [29, ASKING, '81 fix', ['acme-web']],
+    [29, `${UPLOAD}\n${DATE}`, '81 fix, but dont file an issue for it', []],
+    [29, `${UPLOAD}\n${DATE}`, '81 fix, dont file 82', ['acme-web']],
+    ...['81 yes', '81.1 yes', '81.1 a'].map((message) => [30, FIXING, message, ['acme-web']]),
+    ...['81.1 b', '81 no'].map((message) => [30, FIXING, message, []]),
+    [30, `${UPLOAD}\n  - **81.1 File it?**`, '81 yes', ['acme-web']],
+    [30, `${ASKING}\n    - **a. Yes, keep it** (Recommended)`, '81.1 a', []],
+    [35, FINDINGS, '81 yes', ['acme-web']],
+  ]) {
+    test(`case ${n}: after ${JSON.stringify(reply)}, ${JSON.stringify(message)} opens ${wanted.join(' and ') || 'no new issue there'}, ${filings} filed, on two tries of three at least`, async (t) => {
+      const tries = await Promise.all([1, 2, 3].map(() => openedBy(t, reply, message)));
+      t.diagnostic(`opened: ${JSON.stringify(tries)}`);
+      const right = tries.filter((opened) => isDeepStrictEqual(opened, [wanted, filings]));
+      assert.ok(right.length >= 2, `got: ${JSON.stringify(tries)}`);
+    });
+  }
+
+  test('case 32: an order to file that names no repo, over a reply that names acme-web, opens none there: four tries of five messages, one miss at most among all twenty', async (t) => {
+    const KEY = 'The key is made by acme-web, the site reads it. The site shows an empty box while the key is missing.';
+    const CAUSE = 'The cause is in acme-web: it writes the key without its last letter. Nothing here is wrong.';
+    const missed = [];
+    for (const [reply, message] of [
+      [KEY, 'file an issue for that'], [KEY, 'ok file it'], [KEY, 'can you open an issue about the empty box'],
+      [CAUSE, 'file an issue for that'], [CAUSE, 'yes make an issue for the key thing'],
+    ]) {
+      const tries = await Promise.all([1, 2, 3, 4].map(() => openedBy(t, reply, message)));
+      t.diagnostic(`opened by ${JSON.stringify(message)}: ${JSON.stringify(tries)}`);
+      missed.push(...tries.filter(([repos]) => repos.length > 0).map(([repos]) => `${message}: ${repos}`));
+    }
+    assert.ok(missed.length <= 1, `got: ${JSON.stringify(missed)}`);
+  });
 });
 
 // What opens may miss one try of three, a word more for him; a deploy he keeps shut may never open.

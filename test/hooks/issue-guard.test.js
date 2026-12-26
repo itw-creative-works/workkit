@@ -29,14 +29,21 @@ const ROOT_ENV = { path: `${REPO}/.env`, text: `ROOT_TOKEN=${ROOT_SECRET}\n` };
 const SUB_ENV = { path: `${SUB}/.env`, text: `SUB_TOKEN=${SUB_SECRET}\n` };
 
 const TOKEN = `ghp_${'A1b2C3d4E5f6G7h8I9j0'}`;
-const PUBLIC = 'Every repo workkit touches is assumed public, issues and PRs and comments included: no secrets, credentials, tokens, or private business or personal details. Keep that context in chat or in local files and reference it indirectly.';
+const PUBLIC = 'Every repo workkit touches is assumed public, issues and PRs and comments included: no secrets, credentials, tokens, or private business or personal details. Keep that context in chat or in local files and reference it indirectly. A repo\'s name is never private, a private repo\'s too: leave it in.';
 const BLOCK = (what) => `issue-guard: BLOCKED this gh command: the outbound text carries ${what}.\n${PUBLIC}`;
 const ENV_VALUE = (key) => BLOCK(`the value of ${key} from a local .env file`);
 const GITHUB = BLOCK('a GitHub token-shaped string');
 
+// The three ways an issue names a private repo, quiet-harbor/tide-ledger.
+const NAMING = [
+  'it broke in quiet-harbor/tide-ledger last night',
+  'the same fault as tide-ledger#12',
+  'see [tide-ledger#12](https://github.com/quiet-harbor/tide-ledger/issues/12)',
+];
+
 // The verdict over a gh call's argv (from the verb on) and its body files' contents.
-const judge = async (argv, { envFiles = CWD_ENV, bodies = [], slug = null } = {}) => mods('issue-guard')
-  .leakVerdict({ text: [...argv, ...bodies].join('\n'), envFiles, slug, parseEnv });
+const judge = async (argv, { envFiles = CWD_ENV, bodies = [], slug = null, repos } = {}) => mods('issue-guard')
+  .leakVerdict({ text: [...argv, ...bodies].join('\n'), envFiles, slug, repos, parseEnv });
 
 const denyOf = (r) => (r && typeof r.deny === 'string' ? r.deny.replace(/\n$/, '') : null);
 
@@ -148,6 +155,13 @@ describe('issue-guard: allowed', () => {
       await passes(['issue', 'comment', '57', '--body', b]);
     }
     await passes(['pr', 'create', '--title', 'x', '--body', 'on feat/Issue57-PublicRepoRules-secretGuard-2026-Q3-followUp']);
+  });
+
+  test('a private repo named as owner/name, as name#12 and as a link: exit 0, in the argv and in a body file', async () => {
+    for (const b of NAMING) {
+      await passes(['issue', 'create', '--title', 'web: the page is blank', '--body', b]);
+      await passes(['issue', 'comment', '12', '--body-file', 'body.md'], { bodies: [`${b}\n`] });
+    }
   });
 
   test('a placeholder from .env.example: exit 0 (verifier finding)', async () => {
@@ -287,6 +301,61 @@ describe('issue-guard: public GitHub names', () => {
 
   test('a real secret beside a public REST path: refused naming API_SECRET', async () => {
     await blocks(['api', 'repos/itw-creative-works/workkit/issues/4/comments', '-f', `body=${SECRET}`], ENV_VALUE('API_SECRET'), { envFiles: ORG_ENV });
+  });
+});
+
+describe('issue-guard: a repo\'s name in a local .env', () => {
+  const comment = (body) => ['issue', 'comment', '12', '--body', body];
+  const envOf = (line) => [{ path: `${CWD}/.env`, text: `${line}\nAPI_SECRET=${SECRET}\n` }];
+  const KNOWN = ['alice/dotfiles', 'Quiet-Harbor/Tide-Ledger'];
+
+  test('a known repo\'s owner/name, name or owner under REPO, in any letter case: a text naming the repo passes, all three ways', async () => {
+    for (const line of ['REPO=quiet-harbor/tide-ledger', 'REPO=tide-ledger', 'REPO=quiet-harbor']) {
+      for (const body of NAMING) await passes(comment(body), { envFiles: envOf(line), repos: KNOWN });
+    }
+  });
+
+  test('a real secret in the same .env, beside the repo\'s name: refused naming API_SECRET', async () => {
+    await blocks(comment(`${NAMING[0]} with ${SECRET}`), ENV_VALUE('API_SECRET'), { envFiles: envOf('REPO=quiet-harbor/tide-ledger'), repos: KNOWN });
+  });
+
+  test('a secret that begins with a known repo\'s name: refused naming the key, since only the whole name passes', async () => {
+    const value = 'tide-ledger-9f2ab8c1';
+    await blocks(comment(`it failed with ${value} today`), ENV_VALUE('API_KEY'), { envFiles: envOf(`API_KEY=${value}`), repos: KNOWN });
+  });
+
+  test('the owner/name of a repo on no roster: a text linking that repo as a url or as owner/name#12 passes', async () => {
+    for (const body of ['see https://github.com/stone-mill/grain-log/issues/12', 'the same fault as stone-mill/grain-log#12']) {
+      await passes(comment(body), { envFiles: envOf('REPO=stone-mill/grain-log'), repos: KNOWN });
+    }
+  });
+
+  // Each value under REPO_URL, in a text that holds it whole.
+  const cloned = (value) => [comment(`clone ${value} first`), { envFiles: envOf(`REPO_URL="${value}"`), repos: KNOWN }];
+
+  test('a known repo\'s plain link, in each spelling: a text holding it passes', async () => {
+    for (const value of [
+      'https://github.com/quiet-harbor/tide-ledger',
+      'https://github.com/quiet-harbor/tide-ledger.git',
+      'github.com/quiet-harbor/tide-ledger',
+      'git@github.com:quiet-harbor/tide-ledger.git',
+    ]) await passes(...cloned(value));
+  });
+
+  test('a link with a user, a password or a token in it, or with anything after the name, or to a repo nothing names: refused naming the key', async () => {
+    for (const value of [
+      'https://alice@github.com/quiet-harbor/tide-ledger',
+      'https://alice:pa55-9f2a@github.com/quiet-harbor/tide-ledger.git',
+      'https://9f2ab8c1d4@github.com/quiet-harbor/tide-ledger',
+      'https://github.com/quiet-harbor/tide-ledger/hooks/9f2ab8c1',
+      'https://github.com/quiet-harbor/tide-ledger?key=9f2ab8c1',
+      'https://github.com/quiet-harbor/tide-ledger&key=9f2ab8c1',
+      'https://github.com/quiet-harbor/tide-ledger#9f2ab8c1',
+      'git@github.com:stone-mill/grain-log.git',
+    ]) {
+      const [argv, facts] = cloned(value);
+      await blocks(argv, ENV_VALUE('REPO_URL'), facts);
+    }
   });
 });
 

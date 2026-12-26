@@ -1,5 +1,5 @@
 /**
- * hooks/mods/optin.js: the kit's own repo, the roster's one reader and its enabled roots, whether a repo takes part in
+ * hooks/mods/optin.js: the kit's own repo, the roster's one reader, its enabled roots and their slugs, whether a repo takes part in
  * the kit, the names the owner gives repos by, a folder's origin slug and the repo gh acts on from it, a file's path from
  * its repo root (and whether it sits in the repo's own `.workkit/`), the root of the repo holding a folder, and the
  * folder a gh journal line's call acted on.
@@ -51,6 +51,18 @@ export async function rosterPath(slug, roster, read, slugOf) {
     if (ghRepoIsHere(slug, await configSlug(path, read, slugOf))) return path;
   }
   return null;
+}
+
+/**
+ * The origin slug of every enabled repo on this machine's roster (enabledRoots), '' for one with none; none
+ * at all for a roster that is absent or does not parse.
+ * @param {object} env the variables the module read
+ * @param {function} read async, a file's text or null
+ * @param {function} slugOf rosterPath's
+ * @returns {Promise<string[]>}
+ */
+export async function rosterSlugs(env, read, slugOf) {
+  return Promise.all(enabledRoots(await rosterOf(env, read)).map((dir) => configSlug(dir, read, slugOf)));
 }
 
 // One git config value as git reads it: leading blanks dropped, quotes

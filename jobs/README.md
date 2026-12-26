@@ -383,7 +383,7 @@ node jobs/install.js
   - An existing file wins, and neither present refuses the run.
 - The repos to sweep come from the one place this machine already wrote them: `data/repos.json` on the home repo's DEFAULT branch.
   - It is the same slug list the published dashboard reads.
-  - It is private, because repo names are private when the repos are, and the read was always authenticated anyway.
+  - The list is private: one repo's name never is, but the whole list of a person's repos is not for a public page. The read was always authenticated anyway.
 - WHICH branch that is gets ASKED FOR (`gh api repos/<home> -q .default_branch`, falling back to `main`).
   - The reason: the writer pushes whatever branch the clone is on.
   - A hardcoded `main` is a 404, and a silently home-only board, on any repo whose default is named otherwise.

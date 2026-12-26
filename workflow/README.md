@@ -23,7 +23,7 @@
 | `lib/tree-hash.js` | The one home of the tree ids the records hold: the working tree's, a package's own and the real index's, and the index's scratch copy and its tree `prove.js` takes; and of what the disk holds unlike HEAD, which the review marker records, CJS, requiring `lib/run.js`, `lib/scratch.js`, `lib/platform.js` and, for a package, `lib/workspaces.js` |
 | `lib/tree-copy.js` | The Node home of a tree copy: the copy less `.git`, every package's `node_modules` and the kit's own paths, the fill that links each package's `node_modules`, and the worktree a copy is made in, checked out and filled with the live repo's gitignored files, and removed with its run folder, its links unlinked first, CJS |
 | `lib/remove-copy.js` | The one recursive removal of a folder that may hold links, every link unlinked first, CJS, a leaf requiring only `lib/read.js` |
-| `lib/proof-dir.js` | A proof run's folder under `~/.cache/workkit/proof`, its one-day sweep, and the home of its own a run hands its copy, seeded with git's user-level config, the caller's downloaded browsers (`lib/browsers.js`) and, on a Mac, an empty keychain, CJS |
+| `lib/proof-dir.js` | A proof run's folder under `~/.cache/workkit/proof`, its one-day sweep, and the home of its own a run hands its copy, seeded with git's user-level config, omega's list of brands, the caller's downloaded browsers (`lib/browsers.js`) and, on a Mac, an empty keychain, CJS |
 | `lib/browsers.js` | The browsers Puppeteer and Playwright downloaded, put in a proof run's own home (`linkBrowsers`): each folder and note the run's own, only a browser's program folder a link, CJS, requiring nothing beyond Node |
 | `lib/in-use.js` | Who uses a snapshot, its copy or a proof run folder: the `used.<pid>` file a user leaves in it (`markUse`), and whether one counts (`inUse`), CJS, requiring `lib/run.js` and `lib/proc-state.js` |
 | `lib/snapshot.js` | The red-proof snapshot: `take`, `add`, `stale` and `drop`, as exports and as the command `workflow:snapshot` runs, a reader's use of it and the daily sweep of every one on the machine, CJS |
@@ -597,11 +597,14 @@
     - One holding `live` is left, and named in the cleanup's log: a `--live` run that could not restore keeps the live files there. A run that put every live file back removes its `live/`, so a folder it kept for a stuck link is retried too.
     - One it cannot remove is left, and never fails the run; a removed copy's worktree entry is left for that prune.
   - `proofHome(dir)` makes `<dir>/home`, the home `workkit prove` hands its suite and `workkit proof red` its copy's command, so a tool that finds its machine state through the home reads and changes the run's; null when it cannot be made or seeded.
-    - It holds only a copy of git's user-level config, the caller's downloaded browsers (the `lib/browsers.js` entry) and, on a Mac, an empty keychain (below).
+    - It holds only a copy of git's user-level config, a copy of omega's list of brands, the caller's downloaded browsers (the `lib/browsers.js` entry) and, on a Mac, an empty keychain (below).
     - Git's, each part when present: `<home>/.gitconfig`, and, with `XDG_CONFIG_HOME` unset or empty, `config`, `ignore` and `attributes` of `<home>/.config/git`, the home being the caller's (`homeOf`).
     - Each is copied with every link followed, so a `git config --global` write in the run lands in the copy, never through a link into the caller's file. A file an `[include]` names is not copied; git skips an include it cannot find.
     - A caller with no `.gitconfig` gets an empty one there, since git sends a global write to `.gitconfig` whenever it exists and else to `$XDG_CONFIG_HOME/git/config`, the caller's own file.
-    - Why git's: the copy was filled by git's ignore rules as read under the real home (`fillIgnored`), so git in the copy sees the tree the copy was made from. No gh login, npm config, Claude or other tool state is seeded.
+    - Why git's: the copy was filled by git's ignore rules as read under the real home (`fillIgnored`), so git in the copy sees the tree the copy was made from. No gh login, npm config, Claude or other tool state is seeded, but for omega's list.
+    - omega's: `<home>/.omega/brands.json`, when present, whatever `XDG_CONFIG_HOME` says. omega finds a brand's company by it, so a brand under a company would fail there without it. Nothing else of `~/.omega` is copied: it can hold keys.
+      - It holds one absolute path per brand, so each line still points at the real folder. A company in the brand's own repo is read there too, never in the copy.
+      - The brand under test has its line too: omega sees it in a second folder, says so on stderr and changes no line.
     - On a Mac it makes `Library/Keychains/login.keychain-db` there, empty, with an empty password, and set never to lock itself. macOS takes it as the default keychain of that home, so an app under test that stores a key opens no "Keychain Not Found" window.
       - `/usr/bin/security` makes it with `HOME` that home, so the caller's keychain, its list and its settings file are neither read nor changed. A keychain that cannot be made is a home that cannot be seeded.
   - `proofEnv(env, home)` is that command's environment, pure: `HOME` and `USERPROFILE` both `home` on every platform, `WORKKIT_USER_DIR` and `WORKKIT_CLAUDE_HOME` removed so each falls to its place under it, every other variable as `env` holds it.
@@ -1633,7 +1636,7 @@
     - gh's placeholders are filled first, in both its spellings (`{owner}/{repo}`, `:owner/:repo`), from the repo the shim resolved (`endpointOf`).
   - A close with `--reason` `not planned` or `duplicate` (`-r` the same flag, any letter case), or with `--duplicate-of`, builds nothing (`nothingBuilt`).
   - `judge(args, env)` runs the leak scan on every call; `main` is its program form, `node gate.js <cwd> <gh argv...>`.
-    - The scan is `leakVerdict` in `hooks/mods/issue-guard.js`, over the argv joined by newlines and every body file's text, `SCAN_BYTES` (1 MiB) of it at most, with `leakFacts` for the cwd and the session's own project root.
+    - The scan is `leakVerdict` in `hooks/mods/issue-guard.js`, over the argv joined by newlines and every body file's text, `SCAN_BYTES` (1 MiB) of it at most, with `leakFacts` for the cwd, the session's own project root, the call's repo and the roster's repos.
     - A gist's quoted pattern is expanded as `gh` expands it (`matched`), a leading dot no exception, which Node's own glob leaves out.
     - The one call it skips is one whose whole job is sending a value to GitHub's encrypted store (`sendsToStore`).
     - That is the `secret` and `variable` verbs, and an `api` write to an Actions secret or variable endpoint.
@@ -3404,7 +3407,7 @@ workkit note fix the tower poller
     - It holds the `owner/name` slugs to sweep as `repos`.
       - That is the union of the per-machine lists under `machines`, each keyed by the first label of the machine's hostname, lowercased.
     - Plus `home`, the repo whose Discussions carry the published summaries.
-    - It lives there because repo names are private when the repos are.
+    - It lives there because the whole list of a person's repos is not for a public page, though one repo's name is never private.
     - The page reads it at the branch the pointer names, and the cloud brief at the one GitHub reports as the repo's default.
     - Each reads it with a token it already holds.
   - It has no timestamp, so an unchanged roster is a byte-identical file and no commit at all.

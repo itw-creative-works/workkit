@@ -264,12 +264,14 @@ const openIn = (passes) => mods('ask-hook').openAsks(async (file) => passes[PASS
  * The passes after one owner `message`, the agent having just said `agent`.
  * @param {object} passes
  * @param {string} message
- * @param {{reader?: object|function|null, agent?: string, names?: Array<{name: string, dir: string}>}} [how] `reader` what the fake model answers: readerReply's
+ * @param {{reader?: object|function|null, agent?: string, names?: Array<{name: string, dir: string}>, own?: string[]}} [how] `reader` what the fake model answers: readerReply's
  *   answer by pattern, a function of the request resolving its result, or null for a model that never answers; `names`
- *   the roster's repo names, as repoNames gives them
+ *   the roster's repo names, as repoNames gives them; `own` the names of the chat's own repos
  * @returns {Promise<{passes: object, calls: number}>} the passes, and how often the model was asked
  */
-const answered = async (passes, message, { reader = null, agent = '', names = [] } = {}) => {
+const answered = async (passes, message, {
+  reader = null, agent = '', names = [], own = [],
+} = {}) => {
   let calls = 0;
   const complete = async (request) => {
     calls += 1;
@@ -277,7 +279,9 @@ const answered = async (passes, message, { reader = null, agent = '', names = []
     return reader === null ? { isAnswered: false, reason: 'api-error' } : { isAnswered: true, text: readerReply(request, reader) };
   };
   const read = mods('owner-reader').ownerReader(complete, () => {}, agent, movingClock());
-  const got = await heard(message, read, { names, open: await openIn(passes) });
+  const got = await heard(message, read, {
+    names, own, open: await openIn(passes), agent,
+  });
   return { passes: edited(passes, mods('owner-pass').promptEdits(SESSION, PASS_HOME, got)), calls };
 };
 

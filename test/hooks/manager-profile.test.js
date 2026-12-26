@@ -47,11 +47,13 @@ describe('manager-profile: injection by session tier', () => {
 });
 
 describe('manager-profile: the injection is the delegation core only', () => {
-  test('the injection says each level of decisions.ask in under 1800 characters on both rungs', () => {
+  test('the injection says each level of decisions.ask, and that a finding of another repo names it, in under 1800 characters on both rungs', () => {
+    const finding = 'Off-issue findings go in chat under \u{1F9ED} Findings, another repo\'s naming it, filed on the owner\'s word';
     for (const rung of ['fable', 'opus']) {
       for (const level of ['all', 'some', 'few']) {
         const ctx = ctxFor(MODELS[rung], asking(level));
         assert.ok(ctx.includes(askSentence(level)), `${rung} injection lacks the ${level} sentence`);
+        assert.ok(ctx.includes(finding), `${rung} injection at ${level} lacks the clause on another repo's finding`);
         assert.ok(ctx.length < 1800, `${rung} injection at ${level} is ${ctx.length} chars`);
       }
     }
@@ -69,7 +71,7 @@ describe('manager-profile: the injection is the delegation core only', () => {
   test('both rungs carry the item line and the question shape', () => {
     const SHAPE = [
       'Every item a numbered bullet', '**N. [repo#N](url) [status]: five words:**', 'lettered choices', '(Recommended)',
-      'both saying what the issue is for', 'what was done to it one trailing clause at most',
+      'both saying what the issue is for', 'what was done one trailing clause at most',
     ];
     for (const rung of ['fable', 'opus']) {
       const missing = SHAPE.filter((part) => !ctxFor(MODELS[rung]).includes(part));
@@ -84,7 +86,7 @@ describe('manager-profile: the injection is the delegation core only', () => {
     }
   });
   test('the flow clause joins issues to an open batch first and specs them there on both rungs', () => {
-    const clause = 'join them to an open batch first, spec them there';
+    const clause = 'join an open batch first, spec them there';
     assert.ok(ctxFor(MODELS.fable).includes(clause), 'frontier session lacks the flow clause');
     assert.ok(ctxFor(MODELS.opus).includes(clause), 'workhorse session lacks the flow clause');
   });

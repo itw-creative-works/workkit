@@ -1,8 +1,8 @@
-// Tests for hooks/mods/triggers.js, how each owner word is heard, and wordsIn(prompt, read, skip, names, open, isListed): a word's
-// alone line counts it with no read, any other mention or an open line asks the reader once, the fake `read` here
-// recording each call and answering as the case says; a repo name grants the same way, its bare line with no read, the
-// repo it means found at the prompt (test/mods/user-prompt-submit.test.ts). The
-// wrapped blocks a message loses come out through frame.js's unwrapped (its own cases: test/hooks/checkpoint.test.js). The
+// Tests for hooks/mods/triggers.js, how each owner word is heard, and wordsIn(prompt, read, skip, names, open, isListed,
+// agentSaid): a word's alone line counts it with no read, any other mention or an open line asks the reader once, the fake
+// `read` here recording each call and answering as the case says; a repo name grants the same way, its bare line with no
+// read, the repo it means found at the prompt (test/mods/user-prompt-submit.test.ts); and a finding of the reply he answers
+// is a line the reader judges beside the open ones. The wrapped blocks a message loses come out through frame.js's unwrapped (its own cases: test/hooks/checkpoint.test.js). The
 // reader itself: test/hooks/owner-reader.test.js; a prompt that is not the owner's: test/mods/user-prompt-submit.test.ts.
 
 const assert = require('node:assert/strict');
@@ -11,9 +11,9 @@ const {
   mods, counts, said: answered, heard, movingClock, WORDS, ORDER_WORDS,
 } = require('../lib/mods-inputs');
 const {
-  SHIP_CHATS, chatName, chatted, shipOpens, question, passesOf, stopped, answered: answeredOver,
+  SHIP_CHATS, chatName, chatted, shipOpens, question, passesOf, stopped, openIn, answered: answeredOver,
 } = require('../lib/asks-world');
-const { readerReply } = require('../lib/mod-fixtures.mjs');
+const { issueLink, readerReply } = require('../lib/mod-fixtures.mjs');
 
 // The seam's no answer, its reason as the reader gives it.
 const NO_ANSWER = { why: 'the time limit' };
@@ -651,6 +651,134 @@ describe('triggers: the repo names', () => {
       for (const name of ['omega', whole]) assert.deepStrictEqual(await ordered(prompt, name), [whole], `${prompt}, the reader answering ${name}`);
     }
   });
+});
+
+describe('triggers: a fix that needs an issue, and a repo named by ear', () => {
+  // The machine's list, kit the chat's own repo.
+  const NAMES = ['kit', 'acme-web', 'omega', 'parser', 'notifly-app'].map((name) => ({ name, dir: `/repos/${name}` }));
+  const UPLOAD = '- **81. The upload:** in acme-web, it keeps the old name.';
+  const MENU = '- **82. The menu:** in parser, it closes on scroll.';
+
+  /**
+   * What wordsIn resolves for the message he answers `agent` with, the chat's issue reminder out already, and the lines its
+   * reader was handed, null when it was not asked. `says` is that reader: its answer, given the lines.
+   */
+  const readOver = async (agent, message, says, open = []) => {
+    let lines = null;
+    const read = async (prompt, words, repoNames, handed) => {
+      lines = handed.map(({ line }) => line);
+      return says(lines);
+    };
+    const got = await heard(message, read, {
+      skip: ['issue'], names: NAMES, own: ['kit'], open, agent,
+    });
+    return { got, lines };
+  };
+  const yesToAll = (lines) => answered({}, [], [], lines);
+
+  test('case 2: a yes to the finding\'s line orders one new issue in the repo it names, and one filing; a no or no verdict orders nothing; neither is an answer to an ask', async () => {
+    for (const [what, says, repos, filed] of [
+      ['a yes', yesToAll, ['acme-web'], { file: 1 }],
+      ['a no', (lines) => answered({}, [], [], [], lines), [], {}],
+      ['no verdict', () => answered(), [], {}],
+    ]) {
+      const { got, lines } = await readOver(UPLOAD, '81 fix', says);
+      assert.deepStrictEqual(lines, ['told 81 acme-web'], `${what}: the line the reader judged`);
+      assert.deepStrictEqual([got.repos, got.counts, got.approved, got.refused], [repos, counts(filed), [], []], what);
+    }
+  });
+
+  test('case 3: "81 fix, 82 fix" and a yes to both order two new issues, two in one repo where both findings name it', async () => {
+    for (const [reply, repos] of [
+      [`${UPLOAD}\n${MENU}`, ['acme-web', 'parser']],
+      [`${UPLOAD}\n${MENU.replace('parser', 'acme-web')}`, ['acme-web', 'acme-web']],
+    ]) {
+      const { got } = await readOver(reply, '81 fix, 82 fix', yesToAll);
+      assert.deepStrictEqual([got.repos.toSorted(), got.counts], [repos, counts({ file: 2 })], reply);
+    }
+  });
+
+  test('case 4: an item that names two repos is a line for each, and a yes to both orders one issue, in the first it names', async () => {
+    const { got, lines } = await readOver('- **81. The sync:** parser drops the date, so acme-web shows none.', '81 fix', yesToAll);
+    assert.deepStrictEqual(lines.toSorted(), ['told 81 acme-web', 'told 81 parser']);
+    assert.deepStrictEqual([got.repos, got.counts], [['parser'], counts({ file: 1 })]);
+  });
+
+  test('case 5: no line for an item that names only the chat\'s own repo, a repo off the list or none, or that opens with an issue\'s link; with no other line and no word of his, no model is asked', async () => {
+    const unlined = [
+      '- **81. The gate:** in kit, it reads the old branch.',
+      '- **82. The gate:** in someone/else, it reads the old branch.',
+      '- **83. The gate:** it reads the old branch.',
+      `- **84. ${issueLink('me/acme-web', 5)} [inbox]: the logo in acme-web is blurry:** it is drawn twice.`,
+    ];
+    assert.deepStrictEqual((await readOver([...unlined, UPLOAD.replace('81', '85')].join('\n'), '81-85 fix', yesToAll)).lines, ['told 85 acme-web'], 'beside a finding of another repo');
+    for (const [i, item] of unlined.entries()) {
+      const { got, lines } = await readOver(item, `${81 + i} fix`, yesToAll);
+      assert.deepStrictEqual([lines, got.outcome, got.repos], [null, 'none', []], item);
+    }
+  });
+
+  test('case 6: an open question that files under the item\'s number in a named repo stands for it, so the item gets no line; beside one that names no repo, a yes to both is one issue and one filing', async () => {
+    const asking = async (asked, message) => {
+      const reply = `${UPLOAD}\n  - **81.1 ${asked}**\n${MENU}`;
+      return readOver(reply, message, (lines) => yesToAll(lines.filter((line) => line.includes('81'))), await openIn(stopped(passesOf(), reply)));
+    };
+    const { lines } = await asking('File it on me/acme-web?', '81 fix');
+    assert.deepStrictEqual(lines.filter((line) => line.startsWith('told')), ['told 82 parser'], 'the question names the repo');
+    const { got } = await asking('File it?', '81 yes fix it');
+    assert.deepStrictEqual([got.repos, got.counts, got.approved], [['acme-web'], counts({ file: 1 }), ['ask new 81.1 file - 1 File it?']], 'the question names none');
+  });
+
+  test('case 7: a read of a finding with no answer orders nothing, its outcome unanswered', async () => {
+    const { got } = await readOver(UPLOAD, '81 fix', () => NO_ANSWER);
+    assert.deepStrictEqual([got.repos, got.counts, got.outcome], [[], counts(), 'unanswered']);
+  });
+
+  test('case 8: a repo the reader answers counts where the reply names it, is dropped where neither he nor the reply does, and a name of his the list lacks is handed on as he wrote it', async () => {
+    const says = () => answered({ file: 1 }, [], ['acme-web', 'omega', 'Akme']);
+    const { got } = await readOver('The upload in acme-web keeps the old name.', 'file an issue in Akme', says);
+    assert.deepStrictEqual(got.repos.toSorted(), ['Akme', 'acme-web']);
+  });
+
+  test('case 24: an item that links an issue of the repo it names, anywhere in its text, gets no line for that repo; one that links another repo\'s issue keeps its line', async () => {
+    for (const [link, wanted] of [
+      [` (${issueLink('me/acme-web', 5)})`, null], [' It is acme-web#5.', null], [' It is me/acme-web#5.', null],
+      [' It is https://github.com/me/acme-web/issues/5.', null], ['\n  - It is acme-web#5.', null],
+      [` ${issueLink('me/parser', 5)} caused it.`, ['told 81 acme-web']], [' It is like parser#5.', ['told 81 acme-web']],
+    ]) assert.deepStrictEqual((await readOver(`${UPLOAD}${link}`, '81 fix', yesToAll)).lines, wanted, link);
+  });
+
+  test('case 28: a yes to more findings than one message can order opens nine, the most of any order, repos and filings alike', async () => {
+    const twelve = Array.from({ length: 12 }, (_, i) => UPLOAD.replace('81', String(81 + i))).join('\n');
+    const { got, lines } = await readOver(twelve, '81-92 fix', yesToAll);
+    assert.strictEqual(lines.length, 12, 'a line for each');
+    assert.deepStrictEqual([got.repos, got.counts], [Array(9).fill('acme-web'), counts({ file: 9 })]);
+  });
+
+  // The repo the reply names stands in his message only inside a longer name, but in the last row, where he got it wrong.
+  for (const [message, repo, heardAs, wanted] of [
+    ['file an issue in omega-docs', 'omega', 'omega', []], ['file an issue in omega-docs', 'omega', 'omega-docs', ['omega-docs']],
+    ['file it in acme-website', 'acme-web', 'acme-web', []], ['file it in acme-website', 'acme-web', 'acme-website', ['acme-website']],
+    ['file an issue in note fly app', 'notifly-app', 'notifly-app', ['notifly-app']],
+  ]) {
+    test(`case 33: "${message}" over a reply that names ${repo}, the reader answering ${heardAs}, orders ${wanted.length ? `one in ${wanted}` : 'none'}`, async () => {
+      const { got } = await readOver(`The fix is in ${repo}.`, message, () => answered({ file: 1 }, [], [heardAs]));
+      assert.deepStrictEqual(got.repos, wanted);
+    });
+  }
+
+  const FINAL = 'Findings:\n\n- **1. The upload:** in acme-web, it keeps the old name.';
+  for (const [what, reply, repos] of [
+    ['an earlier list\'s item 1 names another repo: the last one\'s opens', `The plan:\n\n1. Read how parser does it.\n2. Fix it here.\n\n${FINAL}`, ['acme-web']],
+    ['an earlier list\'s item 1 links an issue of the repo: the last one, which links none, opens', `The plan:\n\n1. Close acme-web#5 first.\n\n${FINAL}`, ['acme-web']],
+    ['an earlier list\'s item 1 names a repo and the last one none: nothing opens', `The plan:\n\n1. Read how parser does it.\n\n${FINAL.replace('in acme-web, ', '')}`, []],
+    ['a step 1 under item 2 names another repo: item 1\'s own opens', `${FINAL}\n- **2. The date:** it is wrong. To see it:\n  1. Open the parser page.\n  2. Pick a day.`, ['acme-web']],
+  ]) {
+    test(`case 34: "1 fix" where ${what}`, async () => {
+      const { got } = await readOver(reply, '1 fix', (lines) => yesToAll(lines.filter((line) => line.startsWith('told 1 '))));
+      assert.deepStrictEqual([got.repos, got.counts], [repos, counts({ file: repos.length })]);
+    });
+  }
 });
 
 describe('triggers: the owner\'s answer to what is open', () => {

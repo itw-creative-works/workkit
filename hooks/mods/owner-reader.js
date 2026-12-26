@@ -8,8 +8,9 @@
 
 import { ACTS, ONCE, ORDER_WORDS } from './acts.js';
 import { answersKept, isAsked, shortAnswer } from './answers.js';
-import { MAX_ORDERS, numberOf } from './asks.js';
+import { MAX_ORDERS, numberOf, questionsIn } from './asks.js';
 import { ghRepoIsHere } from './optin.js';
+import { isRenumbered } from './owner-pass.js';
 import { andList } from './text.js';
 import { TRIGGERS, asksRepos, zeroCounts } from './triggers.js';
 
@@ -76,6 +77,7 @@ An ask says what it asks for, then, in brackets, the number the person saw it un
 - Before you approve an ask, read the agent's own words in it: they must ask to do that very thing. Where they only talk about it (the commit hook, a docs page on deploys) or rule it out ("with no push"), it is null, whatever the message says.
 - For an ask whether an item passed its check, "pass", "looks good" or "works" is a yes, a plain "yes" beside its number is one too ("24 yes"), and asking for a fix is a no.
 - An ask with no number may ask for the very work of a numbered question the agent put just before it, in what it said. A yes to that number is then a yes to it too. Where it asks for something else, that number does not answer it.
+- An order to fix or do an item by its number is a "yes" to an ask to file that very item, or to make its new issue ("9 fix" to "9.1 File it on me/omega?"), and to no other ask of it.
 - A no to the number or the work of a permission already given takes it back. Where the agent said nothing just before this message, a no that names nothing ("wait no") takes back each permission already given too. Where the agent said something, such a no answers that alone and takes back none.
 - A no that answers an ask is its "no" in "asks", and stands in the list "no" only when the message names the word itself with no number beside it.
 What the agent said just before this message comes after that list. It tells what a short answer is about, and is never an answer itself.
@@ -156,6 +158,7 @@ With k1. permission to make a new issue or pull request in me/omega [question 9.
 and the login one should be an omega issue too" -> {"asks":{"k1":"yes"},"file":2,"repos":["omega"],"no":[]}
 "9 no
 make one in omega for the logo" -> {"asks":{"k1":"no"},"repos":["omega"],"no":[]}
+"9 fix" -> {"asks":{"k1":"yes"},"repos":[],"no":[]}
 "9 yes, and does omega build" -> {"asks":{"k1":"yes"},"repos":[],"no":[]}
 With k1. permission to make a git commit [question 5.1, choice a], k2. permission to make a git commit [question 5.1, choice b], k3. permission to git push [question 5.1, choice b] and k4. permission to file an issue [question 6.1, choice a]:
 "yes go with recs" -> {"asks":{"k1":"yes","k2":"no","k3":"no","k4":"yes"},"no":[]}
@@ -216,17 +219,51 @@ With k1. permission already given to make a new issue or pull request in me/work
 
 Reply with one JSON object and nothing else: a whole number for every word asked about, 0 included, but for "deploy" asked about its answer, "go", "stay" or null, never left out, "no", a list of words, "repos" where the repos are asked about, a list of names as the message writes them, each once for each new issue or pull request the rule above counts there, empty for none, and, when the list of what is open holds anything, "asks", an object with each of its keys and that line's verdict, "yes", "no" or null.`;
 
+/** The rules on the items of the agent's words that name a repo (`isTold`, wordsIn), sent beside one alone, so no other message is read by them. */
+export const ITEM_RULES = `An item's line is no ask: it is an item of the agent's last words that names a repo. It is "yes" only where both hold: the item's own words tell of a fault, or of work not done yet, whose fix goes in that very repo; and the message tells the agent to fix it, do it or file it ("81 fix", "81 do it", "81 yes", "file 81", "80-85 fix", "fix them all"). Everything else is null: an order for another act, as a commit, a push, a ship or a go on work the item says is built or done ("3 commit", "3 ship it"), a remark, a question, a "later", a yes or a letter that names nothing and answers no question of the item, and an item that only mentions the repo. Turning the work down is "no".
+Examples of these lines:
+With k1. an item that names omega [item 12] "The menu: in omega, it shuts too soon.", k2. an item that names acme-web [item 13] "The upload: in acme-web, it keeps the old name.", k3. an item that names omega [item 14] "The search: the page here is slow, omega is not." and k4. an item that names acme-web [item 15] "The header: built in acme-web, not committed yet.":
+"13 fix" -> {"asks":{"k1":null,"k2":"yes","k3":null,"k4":null},"no":[]}
+"12-14 fix" -> {"asks":{"k1":"yes","k2":"yes","k3":null,"k4":null},"no":[]}
+"12 why? 13 drop, 15 commit" -> {"asks":{"k1":null,"k2":"no","k3":null,"k4":null},"commit":1,"no":[]}
+"yes" -> {"asks":{"k1":null,"k2":null,"k3":null,"k4":null},"no":[]}
+A yes to such an item files a new issue, so an order that keeps the issue out ("fix it without an issue") is null. A no to filing another item is about that other one alone.
+A line whose brackets say "asks a question of its own" is an item with a question under it, in the agent's words below. A yes ("81 yes", "81.1 yes", "yes", with more words after it or not) or a letter answers that question, so it says of the item what the question asks. Where the question, or the choice the letter picks, is itself to fix, do or file the item ("Fix it there?", "Want me to?", "File it?", "a. Yes, fix it"), the answer is that order: the line is "yes". Where it asks about anything else ("Should it keep the old name?"), or the choice waits or drops, the line is null. An order to fix, do or file the item itself ("81 fix") is a yes to it whatever the question asks.
+With k1. an item that names acme-web [item 16, asks a question of its own] "The list: in acme-web, it opens empty.", k2. an item that names omega [item 17] "The clock: in omega, it runs an hour late." and k3. an item that names omega [item 18, asks a question of its own] "The menu: in omega, it shuts too soon.", the agent having said "16.1 Should the empty list show a hint? a. Yes, a short one" and "18.1 Mend it in omega? a. Yes, mend it b. Leave it for now":
+"16 yes" -> {"asks":{"k1":null,"k2":null,"k3":null},"no":[]}
+"16.1 yes, but keep it short" -> {"asks":{"k1":null,"k2":null,"k3":null},"no":[]}
+"16.1 a, 18.1 a" -> {"asks":{"k1":null,"k2":null,"k3":"yes"},"no":[]}
+"16 fix" -> {"asks":{"k1":"yes","k2":null,"k3":null},"no":[]}
+"16 yes, 17 yes, 18 yes" -> {"asks":{"k1":null,"k2":"yes","k3":"yes"},"no":[]}
+"18.1 b" -> {"asks":{"k1":null,"k2":null,"k3":null},"no":[]}
+"17 fix it but no new issue please" -> {"asks":{"k1":null,"k2":null,"k3":null},"no":[]}
+"17 fix, dont file 16" -> {"asks":{"k1":"no","k2":"yes","k3":null},"no":[]}
+With k1. permission to file an issue [question 19.1] "File it?" and k2. an item that names omega [item 19, asks a question of its own] "The logo: in omega, it is cut off.":
+"19 yes" -> {"asks":{"k1":"yes","k2":"yes"},"no":[]}`;
+
+/** The rule on a repo name he says wrong, sent beside the agent's words alone, since they hold the right one. */
+export const HEARD_RULE = `Where the agent's words before the message are given below, they tell how a repo the message says is spelled, and never which repo it means. So look for the repo in the message alone, a word after "in", "on" or "to" most often.
+- The message says a repo by its own name ("file it in notely-app"): give it.
+- It says one and gets the name wrong, misheard, misspelled or cut short ("note flea" or "notly" for notely-app): read both aloud. It is the one repo the agent's words name that it sounds like, given as the agent wrote it, never as the message does. Only where it sounds like two repos they name, or like none, give the name as the message writes it.
+- It says none, only what the issue is about ("file one for the key", "yes, make an issue of the login thing"): "repos" is [], even where the agent's words name one repo and the work would go there. The person is asked for the repo next, so an empty list is the right answer and a repo filled in is a mistake.
+With the agent having said "The key is made by acme-web, the site reads it." just before it, the repos asked about:
+"file it in acme-web" -> {"file":1,"repos":["acme-web"],"no":[]}
+"file an issue in acne for the key" -> {"file":1,"repos":["acme-web"],"no":[]}
+"file one in ack me" -> {"file":1,"repos":["acme-web"],"no":[]}
+"open an issue for the key" -> {"repos":[],"no":[]}`;
+
 // The rule on repos said again after the message, where it weighs most: a second order beside a yes is the one it misses.
 const REPOS_LAST = '"repos" holds only the new issues and pull requests the message orders beyond the open asks. Take each sentence that tells the agent to file, open or make one, or says one can be made, by itself. It names a repo no open ask names: it is an order of its own, and that repo goes in once. It names an ask\'s repo: compare its work with that ask\'s own words; the same work is the ask\'s and adds none, and other work, a follow-up of it too, puts the repo in once. A question about a repo, a comment there and a wish for some later day add none.';
 
-// Where the owner saw an ask: its question or item, the choice's letter, that it was asked earlier, and that he said yes to it.
+// Where the owner saw an ask: its question or item, the choice's letter, that it was asked earlier, and that he said yes to it;
+// of an item told of, whether a question stands under it, which a yes to its number answers.
 function whereOf({
-  at, act, when, isGrant,
+  at, act, when, isGrant, isTold, isAsking,
 }) {
   const number = numberOf({ at });
   const letter = /[a-z]$/.exec(at)?.[0];
-  const seen = number === null ? !isGrant && 'no number' : `${act === 'pass' ? 'item' : 'question'} ${number}`;
-  return [seen, letter && `choice ${letter}`, when === 'old' && 'asked earlier', isGrant && 'already given'].filter(Boolean).join(', ');
+  const seen = number === null ? !isGrant && 'no number' : `${act === 'pass' || isTold ? 'item' : 'question'} ${number}`;
+  return [seen, letter && `choice ${letter}`, when === 'old' && 'asked earlier', isGrant && 'already given', isAsking && 'asks a question of its own'].filter(Boolean).join(', ');
 }
 
 /**
@@ -236,12 +273,18 @@ function whereOf({
  */
 export const askWords = (ask) => `${ACTS[ask.act].means(ask.target)} [${whereOf(ask)}]: ${ask.words}`;
 
-// What is open as the rules' list, a key on each line, then the agent's words before the message; no line with nothing open.
-function openText(open, said) {
-  if (open.length === 0) return [];
-  const list = open.map((entry, i) => `k${i + 1}. ${entry.isGrant
-    ? `The person already gave permission to ${ACTS[entry.act].means(entry.target)}${numberOf(entry) === null ? '' : ` [${whereOf(entry)}]`}, not used yet`
-    : `The agent asked for permission to ${askWords(entry)}`}`);
+// One line of the rules' list: an item that names a repo, a permission given or one asked for.
+function listedAs(entry) {
+  if (entry.isTold) return `An item that names ${entry.target} [${whereOf(entry)}]: ${entry.words}`;
+  if (!entry.isGrant) return `The agent asked for permission to ${askWords(entry)}`;
+  return `The person already gave permission to ${ACTS[entry.act].means(entry.target)}${numberOf(entry) === null ? '' : ` [${whereOf(entry)}]`}, not used yet`;
+}
+
+// What is open as the rules' list, a key on each line, then the agent's words before the message; no line with nothing
+// open, unless a repo name he says wrong may stand right in them (`isHeard`).
+function openText(open, said, isHeard) {
+  if (open.length === 0 && !isHeard) return [];
+  const list = open.map((entry, i) => `k${i + 1}. ${listedAs(entry)}`);
   return [...list, said === '' ? 'The agent said nothing just before this message.' : `What the agent said just before this message:\n${said}`];
 }
 
@@ -253,22 +296,33 @@ function openText(open, said) {
  * @param {string} prompt the owner's message, unchanged
  * @param {string[]} words the owner words it mentions
  * @param {string[]} [repoNames] the repo names it mentions outside a bare line (wordsIn)
- * @param {Array<object>} [held] what is open (openLines in owner-pass.js), keyed `k1` on; `said` the agent's words (agentWords in turn.js)
+ * @param {Array<object>} [held] what is open (openLines in owner-pass.js), then the items told of (`isTold`, wordsIn), keyed
+ *   `k1` on; `said` the agent's words (agentWords in turn.js); `isNaming` whether a repo they name counts (HEARD_RULE)
  * @returns {{model: string, system: string, prompt: string, effort: string, maxTokens: number, timeoutMs: number}}
  */
-export function readerRequest(prompt, words, repoNames = [], held = [], said = '') {
-  // Where the agent's last words ask something else, each question was asked earlier, the newest too.
-  const open = isAsked(held, said) ? held : held.map((entry) => (entry.isGrant || entry.act === 'pass' ? entry : { ...entry, when: 'old' }));
+export function readerRequest(prompt, words, repoNames = [], held = [], said = '', isNaming = true) {
+  const questions = questionsIn(said).filter(({ issue }) => issue === null);
+  const isFresh = isAsked(held, said);
+  const open = held.map((entry) => {
+    if (entry.isTold) return { ...entry, isAsking: questions.some((question) => isRenumbered(question, [entry.at])) };
+    // Where the agent's last words ask something else, each question was asked earlier, the newest too.
+    return !isFresh && entry.when === 'new' && entry.act !== 'pass' ? { ...entry, when: 'old' } : entry;
+  });
   const isRepos = asksRepos(prompt, words, repoNames);
+  const isHeard = isRepos && isNaming && said !== '';
+  const hasTold = open.some(({ isTold }) => isTold);
   const asked = [`The words asked about: ${words.length ? words.join(', ') : 'none'}.`];
   if (isRepos) asked.push(`The repo names asked about: ${[...repoNames, 'any other the message writes'].join(', ')}.`);
-  asked.push(...openText(open, said));
+  if (isHeard) asked.push(HEARD_RULE);
+  if (hasTold) asked.push(ITEM_RULES);
+  asked.push(...openText(open, said, isHeard));
   const keys = [...words, 'no', ...(isRepos ? ['repos'] : []), ...(open.length ? ['asks'] : [])];
   const last = [`Reply with the JSON object alone, its keys ${andList(keys.map((key) => `"${key}"`))}.`];
   if (isRepos) last.push(REPOS_LAST);
   if (open.length) {
-    last.push(`"asks" has one verdict for each open line, each judged for itself: ${open.map((entry, i) => `k${i + 1} (${entry.act}, ${whereOf(entry)})`).join(', ')}.`);
+    last.push(`"asks" has one verdict for each open line, each judged for itself: ${open.map((entry, i) => `k${i + 1} (${entry.isTold ? 'told' : entry.act}, ${whereOf(entry)})`).join(', ')}.`);
     last.push('Read the message to its end first: a yes to an ask that a later line takes back, says no to or puts off is no yes, so its verdict is "no" or null. An ask it says nothing of is null.');
+    if (hasTold) last.push('Judge the line of an item that names a repo in two steps. First its own words: where must the change be made? Where they say here, or a repo the line does not name, the named repo is only the cause, and the line is null whatever the message says, a yes to "File it?" too. Else the message: the line is "yes" only where it orders the item\'s fix or its undone work. An order to commit, push, ship or go on with what is built there is null, and so is an order that keeps a new issue for it out. A yes or a letter to an item that asks a question of its own answers that question: it orders the item where the question, or the choice picked, is itself to fix, do or file it, and nothing where it is about anything else. "81 fix" orders the item whatever its question asks.');
     if (open.some((entry) => !entry.isGrant && numberOf(entry) === null)) last.push('A yes to a number no line has answers a line with no number only where that numbered question of the agent and the line are about the same work.');
     const stays = open.some(({ act, isGrant }) => act === 'ship' && !isGrant) ? ', but for a yes to an ask to ship that keeps the deploy out: that is "stay"' : '';
     last.push(`What the message says beside a number is about that number alone, so it goes in none of "no"${words.includes('deploy') ? ` and "deploy"${stays}` : ''}.`);
@@ -382,20 +436,26 @@ export async function askUntilRead(complete, request, answerOf, { now, sleep, si
 
 /**
  * The reader as wordsIn's seam, over the engine calls register.js hands in:
- * a message made only of short answers settled with no call (shortAnswer); any other by the model (askUntilRead), whose
- * answer is the answer (answersKept). No answer is `{ why }` with its reason, said in one log line; after his interrupt
- * askPromptGather (ask-hook.js) says it.
+ * a message made only of short answers settled with no call (shortAnswer), but for a yes to a question to file an item told
+ * of; any other by the model (askUntilRead), whose answer is the answer (answersKept). No answer leaves the short one, else
+ * `{ why }` with its reason, said in one log line; after his interrupt askPromptGather (ask-hook.js) says it.
  * @param {(request: object) => Promise<object>} complete `$.model.complete`
  * @param {(text: string) => void} log the owner's log line (`$.ui.log`)
  * @param {string} said the agent's words before the message (agentWords in turn.js), '' for none
  * @param {object} clock askUntilRead's
+ * @param {boolean} [isNaming] readerRequest's
  * @returns {(prompt: string, words: string[], repoNames?: string[], open?: object[]) => Promise<object>} readerAnswer's answer, or `{ why }`
  */
-export function ownerReader(complete, log, said, clock) {
+export function ownerReader(complete, log, said, clock, isNaming) {
   return async (prompt, words, repoNames = [], open = []) => {
-    const settled = shortAnswer(prompt, open, said);
-    if (settled !== null) return { counts: zeroCounts(), noes: [], repos: [], ...settled };
-    const answer = await askUntilRead(complete, readerRequest(prompt, words, repoNames, open, said), (text) => readerAnswer(text, words, repoNames, open), clock);
+    const asks = open.filter(({ isTold }) => !isTold);
+    const short = shortAnswer(prompt, asks, said);
+    const settled = short && { counts: zeroCounts(), noes: [], repos: [], ...short };
+    // A yes to "81.1 File it?" may order the work of item 81 itself, in the repo it names, which the model alone can tell.
+    const isOrder = asks.some((ask) => ask.act === 'file' && short?.approved.includes(ask.line) && open.some(({ isTold, at }) => isTold && isRenumbered(ask, [at])));
+    if (settled !== null && !isOrder) return settled;
+    const answer = await askUntilRead(complete, readerRequest(prompt, words, repoNames, open, said, isNaming), (text) => readerAnswer(text, words, repoNames, open), clock);
+    if ('why' in answer && settled !== null) return settled;
     if ('why' in answer && !clock.signal?.aborted) log(`your message was not read (${answer.why}), so nothing in it counted but a word or a repo name alone on its line, and a deploy it may speak of stays shut. Send it again.`);
     return 'why' in answer ? answer : answersKept(answer, open);
   };

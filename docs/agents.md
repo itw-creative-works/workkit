@@ -145,7 +145,7 @@ flowchart TB
   - The exception is a workspace link (one resolving inside the repo root and outside every `node_modules`).
     - It points at the same path inside the copy.
   - A scope folder and `.bin` are filled one level down, so a bin that runs a workspace package runs the copy's.
-- The copy's command runs with a home of its own in the run folder, holding only a copy of git's user config, the browsers Puppeteer and Playwright downloaded and, on a Mac, an empty keychain; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry. `--live` keeps the real home.
+- The copy's command runs with a home of its own in the run folder, holding only a copy of git's user config, a copy of omega's list of brands, the browsers Puppeteer and Playwright downloaded and, on a Mac, an empty keychain; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry. `--live` keeps the real home.
 - A repo with no snapshot exits 2 with `red-proof: not runnable: no snapshot for this repo (the claim to status:building takes it)`; the `--head` form reads none (below).
 - A snapshot whose `head` or `paths` cannot be read exits 2 with `red-proof: the snapshot at <snap> records no head or no paths`, with `--live` too.
 - A run marks the snapshot it reads as used until its copy is filled or, with `--live`, its versions are swapped in, so no claim or cleanup takes the snapshot away meanwhile (`hooks.md` § `workflow:snapshot`, the use marks).
@@ -438,7 +438,7 @@ flowchart TB
   - A repo's own add-on for an agent wins whole over the machine's; the two never combine.
 - **Where it lives**: two layers, each one file per agent, named by the agent's bare name.
   - The repo's `.workkit/agents/<name>.md`, at the repo root, COMMITTED beside `.workkit/settings.json`, so a clone, a worktree and a cloud session get it from git.
-    - Like any committed file it is public: no secret, token or private detail in it.
+    - Like any committed file it is public: no secret, token or private detail in it. A repo's name is none of these (`project-state.md` § Issue anatomy).
   - The machine's `~/.workkit/agents/<name>.md` (the workkit GLOBAL layer; `WORKKIT_USER_DIR` moves it).
   - `scout.md` stacks onto `workkit:scout`, `reviewer.md` onto `workkit:reviewer`.
 - **The order**: the hook tries the repo's file, then the machine's, and stacks the first that holds text.

@@ -1,7 +1,7 @@
 // Tests for hooks/mods/asks.js: asksIn(reply), the permissions a final reply asks the owner for, each ask its number,
 // its act and its target as written, and none for words that are no plain request; unreadQuestions(reply), the questions
-// naming an act that match leaves to the model (./ask-reader.test.js); and askLine and askOf, the line a pass holds one
-// as. What a reply's asks do to the passes (asksText in hooks/mods/owner-pass.js, through askEdits) is here too, over the
+// naming an act that match leaves to the model (./ask-reader.test.js); itemsIn(reply), its numbered items; and askLine and
+// askOf, the line a pass holds one as. What a reply's asks do to the passes (asksText in hooks/mods/owner-pass.js, through askEdits) is here too, over the
 // passes of test/lib/asks-world.js. The owner's answer: ./answers.test.js; the stop itself: test/mods/owner-asks.test.ts;
 // the docs' own examples: test/docs/permission-examples.test.js.
 
@@ -344,6 +344,42 @@ describe('asks: unreadQuestions, what the plain match leaves to the model', () =
     ['a held order under its token', '- [Held order 1: held] should i push it once CI is green?'],
   ]) {
     test(`${name} is not left to the model`, () => assert.deepStrictEqual(unread(reply), []));
+  }
+});
+
+describe('asks: itemsIn, the items of a reply his order can name', () => {
+  test('an item by its whole number gives its words and those nested under it, never a question it asks; one that opens with an issue\'s link and a bullet with no number give none', () => {
+    const [upload, menu, ...more] = mods('asks').itemsIn(text(
+      '- **81. The upload:** in acme-web, it keeps the old name.',
+      '  - The log there names each file twice.',
+      '- **82. The menu:** in parser, it closes on scroll.',
+      '  - **82.1 File it on me/parser?**',
+      `- **83. ${issueLink('me/acme-web', 5)} [inbox]: the logo is blurry:** it is drawn twice.`,
+      '- The footer: in acme-web, it overlaps.',
+    ));
+    assert.deepStrictEqual([upload.number, menu, more], ['81', { number: '82', words: 'The menu: in parser, it closes on scroll.' }, []]);
+    for (const words of ['The upload: in acme-web, it keeps the old name.', 'The log there names each file twice.']) {
+      assert.ok(upload.words.includes(words), `item 81's ${JSON.stringify(words)}, got: ${upload.words}`);
+    }
+  });
+});
+
+describe('asks: itemsIn, one item for each number', () => {
+  const UPLOAD = '- **1. The upload:** in acme-web, it keeps the old name.';
+  const UPLOADED = 'The upload: in acme-web, it keeps the old name.';
+  const DATE = '- **2. The date:** it is wrong. To see it:';
+
+  for (const [what, reply, wanted, numbers] of [
+    ['two lists: the last item 1 counts, and the first list\'s item 2, which no later one replaces', text('The plan:', '', '1. Read how parser does it.', '2. Fix it here.', '', 'Findings:', '', UPLOAD), UPLOADED, ['1', '2']],
+    ['the last item 1 names no repo: the earlier one, which does, is gone', text('1. Read how parser does it.', '', 'Findings:', '', '- **1. The upload:** it keeps the old name.'), 'The upload: it keeps the old name.', ['1']],
+    ['steps numbered under item 2 are no items', text(UPLOAD, DATE, '  1. Open the page.', '  2. Pick a day.'), UPLOADED, ['1', '2']],
+    ['an item under a bullet with no number is one', text('- Findings:', `  ${UPLOAD}`), UPLOADED, ['1']],
+  ]) {
+    test(`case 34: ${what}`, () => {
+      const items = mods('asks').itemsIn(reply);
+      assert.deepStrictEqual(items.map(({ number }) => number).toSorted(), numbers);
+      assert.strictEqual(items.find(({ number }) => number === '1').words, wanted);
+    });
   }
 });
 

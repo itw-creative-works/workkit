@@ -78,21 +78,20 @@ export async function ownedBy(facts, slugOf) {
 }
 
 /**
- * An owner prompt's read with no grant on the session's own repos (ownedBy), where a creation uses none: a
- * name there adds no line, and an approved ask to make an item there is removed as a refused one is.
- * @param {object} said wordsIn's read (triggers.js), `repos` the granted slugs
+ * An owner prompt's read with no approved ask to make an item on one of the session's own repos (ownedBy), where a
+ * creation uses no grant: such an ask is removed as a refused one is. The names he gives are repoPlacer's (ask-hook.js).
+ * @param {object} said wordsIn's read (triggers.js)
  * @param {object} facts ownRepos' facts
  * @param {(root: string) => Promise<string>} [slugOf] ownRepos'
- * @returns {Promise<object>} `said`, its `repos`, `approved` and `refused` so
+ * @returns {Promise<object>} `said`, its `approved` and `refused` so
  */
 export async function withoutOwn(said, facts, slugOf) {
   const asks = openLines(said.approved.join('\n')).filter(({ act }) => act === 'create');
-  if (said.repos.length === 0 && asks.length === 0) return said;
+  if (asks.length === 0) return said;
   const isOwned = await ownedBy(facts, slugOf);
   const owned = asks.filter(({ target }) => isOwned(target)).map(({ line }) => line);
   return {
     ...said,
-    repos: said.repos.filter((slug) => !isOwned(slug)),
     approved: said.approved.filter((line) => !owned.includes(line)),
     refused: [...said.refused, ...owned],
   };

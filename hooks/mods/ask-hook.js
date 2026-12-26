@@ -19,7 +19,9 @@ import { batchListPath, passPath } from './markers.js';
 import {
   configSlug, ghRepoIsHere, homeRepoOf, repoNames, repoSlug, reposNamed,
 } from './optin.js';
-import { ownRepos, ownedBy, withoutOwn } from './own-repos.js';
+import {
+  ownRepos, ownedBy, ownsRepo, withoutOwn,
+} from './own-repos.js';
 import {
   SHIPPED, isRenumbered, linesOf, openLines,
 } from './owner-pass.js';
@@ -309,18 +311,35 @@ export function openedLine(said) {
   return opened.length === 0 ? null : `${HOOK}: your yes opened ${andList([...new Set(opened)])}`;
 }
 
-// The prompt's read as the pass program takes it: the repo names he gave as their slugs, one for each creation, the
-// session's own repos left out, known by their names on the roster or not, and the home repo, which only his yes to an ask
-// opens. A name that fits no repo, or more than one, grants nothing and stands in `unplaced`, with the repos it fits.
-async function saidFor(io, env, e, { said, names }) {
+/**
+ * Where a repo name can open a new issue or pull request: `{ name, fits, slug }`, the repos it fits, the session's own known
+ * by their names on the roster or not, and the one it opens. `slug` is null for a name that fits none or more than one, for
+ * the session's own repos, which need no grant, and for the home repo, which only his yes to an ask opens.
+ * @param {object} io the engine calls register.js hands over (`ioOf`), `env` the variables it read, `e` the event's input
+ * @param {Array<{name: string, dir: string}>} names repoNames' entries (optin.js)
+ * @returns {(name: string) => Promise<{name: string, fits: string[], slug: string|null}>}
+ */
+export function repoPlacer(io, env, e, names) {
   const facts = factsOf(io, env, e);
-  const slugOf = (root) => originSlug(io, root);
-  const home = await homeRepoOf(facts.env, io.read);
-  const { own, pair } = said.repos.length > 0 ? await ownRepos(facts, slugOf) : {};
-  const known = [...names, ...[own, pair].filter(Boolean).map((slug) => ({ name: lowered(slug.split('/').pop()), slug }))];
-  const found = await Promise.all(said.repos.map(async (name) => ({ name, fits: await slugsOf(io, known, name) })));
-  const repos = found.filter(({ fits }) => fits.length === 1 && !ghRepoIsHere(fits[0], home)).flatMap(({ fits }) => fits);
-  return withoutOwn({ ...said, repos, unplaced: found.filter(({ fits }) => fits.length !== 1) }, facts, slugOf);
+  const read = lazy(async () => {
+    const [{ own, pair }, home] = await Promise.all([ownRepos(facts, (root) => originSlug(io, root)), homeRepoOf(facts.env, io.read)]);
+    const owned = [own, pair].filter(Boolean);
+    return { owned, home, known: [...names, ...owned.map((slug) => ({ name: lowered(slug.split('/').pop()), slug }))] };
+  });
+  return async (name) => {
+    const { owned, home, known } = await read();
+    const fits = await slugsOf(io, known, name);
+    const isOpen = fits.length === 1 && !ghRepoIsHere(fits[0], home) && !ownsRepo(fits[0], owned, home);
+    return { name, fits, slug: isOpen ? fits[0] : null };
+  };
+}
+
+// The prompt's read as the pass program takes it: the repo names he gave as their slugs, one for each creation
+// (repoPlacer). A name that fits no repo, or more than one, grants nothing and stands in `unplaced`, with the repos it fits.
+async function saidFor(io, env, e, { said, names }) {
+  const found = await Promise.all(said.repos.map(repoPlacer(io, env, e, names)));
+  const repos = found.map(({ slug }) => slug).filter((slug) => slug !== null);
+  return withoutOwn({ ...said, repos, unplaced: found.filter(({ fits }) => fits.length !== 1) }, factsOf(io, env, e), (root) => originSlug(io, root));
 }
 
 // What the agent is told of a repo name that opened nothing.

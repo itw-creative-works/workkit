@@ -388,10 +388,11 @@ function withBodies(classified, bodies) {
 }
 
 // The leak scan over the argv and SCAN_BYTES of the text its files send, against the `.env` files of the call's folder and of
-// the session's own project root; one it lets through with more text than that says so.
-async function leakOf(argv, bodies, facts) {
+// the session's own project root, a value that is the name of `repo` (the call's) or of a roster repo no secret; one it lets
+// through with more text than that says so.
+async function leakOf(argv, bodies, facts, repo) {
   const { leakVerdict, leakFacts } = mod('issue-guard');
-  const known = await leakFacts({ ...facts, sessionRoot: await mod('own-repos').sessionRoot(facts) });
+  const known = await leakFacts({ ...facts, repo, sessionRoot: await mod('own-repos').sessionRoot(facts) });
   let left = SCAN_BYTES;
   const scanned = bodies.map(({ text }) => {
     const part = text.slice(0, left);
@@ -646,7 +647,7 @@ async function judge([given = '', ...argv], env, { platform = process.platform, 
   const facts = factsIn(cwd, env);
   const bodies = sendsToStore(classified) ? [] : await bodiesOf(classified, facts, platform);
   const call = { ...withBodies(classified, bodies), reads: issueReads(facts) };
-  const verdicts = [sendsToStore(call) ? null : await leakOf(argv, bodies, facts)];
+  const verdicts = [sendsToStore(call) ? null : await leakOf(argv, bodies, facts, call.repo)];
   const words = await wordsOf(facts);
   if (!verdicts[0]?.deny) verdicts.push(...(await gatesOf(call, facts, env, words)));
   const denied = verdicts.find((verdict) => verdict?.deny);
