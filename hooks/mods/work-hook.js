@@ -113,24 +113,24 @@ export async function workFoldersAt(io, env, session, root) {
 }
 
 /**
- * The session start's take, before every other session-start read: the feed program's `start`, handed
- * the session this module last started when the start is a `/clear`'s, whose marker names the folder it carries.
- * Every start is remembered. One whose project has not opted in takes with no root, so only the carried folder and
- * the chat's own marker's, each judged in its own repo, and runs only when one of those two markers is there.
+ * The session start's take, before every other session-start read: the feed program's `start`, handed the session this
+ * module last started at a `/clear`'s start, whose marker names the folder it carries, and the chat's transcript, which
+ * names the chat a fork came from. Every start is remembered. One whose project has not opted in takes with no root, so
+ * only the carried folder and the chat's own marker's, each judged in its own repo, and runs only when one of those two
+ * markers is there or its source is one a fork's first start has.
  * @param {object} io the engine calls register.js hands over (`ioOf`)
  * @param {object} env the variables the module read
- * @param {object} e the SessionStart input, its `session_id` and `source`
+ * @param {object} e the SessionStart input, its `session_id`, `source` and `transcript_path`
  * @param {string|null} root the opted-in repo root (batchRoot), null where the project has not opted in
- * @returns {Promise<boolean>} whether the take ran, a failed run's owner line said; the session's marker is what
- *   every later read reads
+ * @returns {Promise<boolean>} whether the take ran, a failed run's owner line said; every later read reads the marker
  */
 export async function workStartGather(io, env, e, root) {
   const previous = e.source === 'clear' ? lastStarted : null;
   lastStarted = e.session_id ?? null;
   if (!e.session_id) return false;
-  if (!root && !(await anyMarker(io, env, [e.session_id, previous]))) return false;
+  if (!root && !['resume', 'fork'].includes(e.source) && !(await anyMarker(io, env, [e.session_id, previous]))) return false;
   await feed(io, env, {
-    op: 'start', root, session: e.session_id, previous,
+    op: 'start', root, session: e.session_id, previous, transcript: e.transcript_path ?? null,
   }, 'no work folder was taken');
   return true;
 }

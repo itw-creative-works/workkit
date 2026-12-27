@@ -1899,7 +1899,7 @@
 - Holding none, no file is injected. One context block (`noFolderBlock` in `hooks/mods/session.js`) says so:
   - the folder this chat held that another chat holds now, naming that chat, when its marker names one;
   - each of the repo's work folders, `- <work> [released|held by another chat]: <its first ## Active line>`, `workkit work show`'s line (`folderLine` in `hooks/mods/work.js`);
-  - and the order for its first edit or new issue (§ `safety:work-guard`): the manager runs `workkit work show`, takes a released folder whose Active line fits the work (`workkit work take <work>`), else starts one (`workkit work new <work>`), then tells the owner in one line which folder this chat holds.
+  - and the order for its first edit or new issue (§ `safety:work-guard`): the manager runs `workkit work show`, takes a released folder whose Active line fits the work (`workkit work take <work>`), else starts one (`workkit work new <work>`), asking the owner nothing, then tells the owner in one line which folder this chat holds.
   - The owner line: `workkit: this chat holds no work folder yet; its first edit or new issue takes a released one that fits or starts one, and says which` (`NONE_OWNER_LINE` in `hooks/mods/work.js`).
 - The gate: § `workflow:work`, the gate. Its settings faults are the repo's its lines come from: the held folder's, else the no-folder root's.
   - Every read goes through `$.fs`.
@@ -2785,7 +2785,7 @@
   - A folder of `.workkit/state/` is a work folder when it holds a `session.md` (`workFoldersFrom`, which lists the repo's for the hook and the engine alike).
   - The manager names a new folder (`workkit work new <work>`); code never makes up a name.
 - **The work marker** points a chat at its folder: `markers/claude-work/<session>` in the machine folder (`workMarkerPath`, over `sessionMarkerPath`, § Platforms).
-  - It holds one JSON line, `{ "folder": "<the folder's absolute path>", "held": true|false }` (`workMarkerText`), read by `workMarkerOf(text)`; the folder it holds is `workFolderOf(text)`, null for `held: false`.
+  - It holds one JSON line, `{ "folder": "<the folder's absolute path>"|null, "held": true|false }` (`workMarkerText`; null for a fork whose first start took none, below), read by `workMarkerOf(text)`; the folder it holds is `workFolderOf(text)`, null for `held: false`.
   - A folder is held when one marker names it with `held: true` and was last written within the last 24 hours (`holdersOf`, handed each marker's mtime and the clock); at most one does.
     - An older one's chat is gone: its folder reads released to every reader (`workkit work show`, a start, `workkit work take`, `safety:workkit-guard`), and a take of the folder turns that marker `held: false`.
   - A live chat keeps its marker fresh: each prompt writes it again once it is an hour old (`keep`, below), and so does a start that takes a folder (the take, below).
@@ -2794,16 +2794,21 @@
   - Every prompt, the batch line and every batch verb read the folder the marker holds, wherever it lives.
   - A line naming the folder says its work name, and `in <repo folder name>` after it when the folder is not the cwd's repo's (`workLabel`): `workkit: this chat holds the work folder tools in lib. Say "continue" to resume its queue`.
 - **The take**, at session start, before every other session-start hook reads state (`takeOrder({ carried, own, folders, root })`):
-  1. After a `/clear`: the folder the previous session's marker names, held or released, judged against its own repo's folders. The previous session is the one the hooks module last served a start for, in any folder, one whose project has not opted in too; a mod reload in between forgets it, and the start goes on to step 3.
+  1. After a `/clear`, or at a forked chat's first start: the folder the previous session's marker names, held or released, judged against its own repo's folders. One a third chat holds stays there, and the start goes on to step 2.
+     - After a `/clear` the previous session is the one the hooks module last served a start for, in any folder, one whose project has not opted in too; a mod reload in between forgets it, and the start goes on to step 3.
+     - At a fork's first start it is the chat this one was forked from, whose folder the fork takes even while that chat is open and holds it.
+       - The start is the fork's first while the chat has no work marker and its transcript was made at most an hour ago (`FORK_MS`).
+       - A first start that takes no folder writes a marker naming none, so a later one never counts as the first and a fork never pulls the folder back.
+     - No field of the start event names that chat, but the transcript does: `forkedFrom` in `workflow/work/fork.js` reads it from the top to its first row with a `uuid`, never further, and answers that row's `forkedFrom.sessionId`. A fork made in the terminal with `--fork-session` names its old chat nowhere, so it starts as any new chat does.
   2. The chat's own marker names a folder, held or released (a compaction, a `--resume`, a restart of the same chat), judged against its own opted-in repo's folders: it holds that folder again when no other chat holds it, and holds none when another took it meanwhile, which the start says. A folder of another opted-in repo it takes back or keeps, taking nothing in the no-folder root's repo.
   3. Else the no-folder root's released folders, when that repo opted in (the gate, below): exactly one is taken by itself; none or several, the chat holds none.
-  - A folder taken leaves no other marker naming it held: a stale holder's, and the previous session's when its end never ran, are each turned `held: false`.
+  - A folder taken leaves no other marker naming it held: a stale holder's, and the previous session's when its end never ran (a fork's old chat still open), are each turned `held: false`.
   - The chat's own marker is written when the take changes it, or when it was last written over an hour ago (`KEEP_MS`), so a stale hold retaken is live at once.
-  - The start's take never moves a folder a live chat holds.
+  - The start's take moves a folder a live chat holds at a fork's first start alone (step 1); the old chat's next prompt says it holds none.
 - **The verbs**: `workkit work show` lists the repo's work folders, `<work> [held by this chat|held by another chat|released]: <its first ## Active line>` (`folderLine`, the line a start holding none lists too).
   - `workkit work new <work>` seeds the folder's `session.md` from `workflow/templates/session.md`, held by this chat, making the folder or keeping the other files of one already there; it refuses a name off the rule, or a folder whose `session.md` is there, nothing made.
   - `workkit work take <work>` holds an existing folder: a released one on the manager's own match of its Active line to the work in hand, or on the owner's naming ("continue harness"); one another chat holds, on the owner's naming alone, moves here, that chat's marker turned `held: false`, and its next prompt says it holds none.
-  - A chat holding none runs them at its first edit or new issue, which `safety:work-guard` holds until it does: show, take a released folder that fits or start one, then tell the owner in one line which folder it holds, which he corrects with one word.
+  - A chat holding none runs them at its first edit or new issue, which `safety:work-guard` holds until it does: show, take a released folder that fits or start one, asking the owner nothing, then tell him in one line which folder it holds, which he corrects with one word.
   - Either verb in a chat already holding a folder releases that one first. Both run inside a chat only.
 - **The release**: a chat's `session.end` sets its marker to `held: false`, run from the held folder's repo (the gate, below); a `/clear` releases the same way, and the next start takes the folder back (step 1).
   - A released folder that is empty is deleted, but never at a `/clear`, since the folder is coming back (`folderEmpty`): no subfolder, a `session.md` with no content line (the seed counts zero), a `batch.json` holding no batch, and every other file at zero bytes.
@@ -2812,8 +2817,8 @@
 - **Each prompt**: while the chat holds none, in an opted-in project, one context line, `workkit work: ` and then `NO_FOLDER` (`hooks/mods/work.js`), the line every batch verb refuses with too.
   - It reads `this chat holds no work folder; ` and then the order `FOLDER_FIX` holds (§ `safety:work-guard`, the fix line).
   - A marker last written more than an hour ago is written again while it still holds (`keep`), from the held folder's repo (the gate, below), so a chat working a day in a repo that has not opted in keeps its hold live; one another chat's take turned `held: false` writes nothing and carries the line.
-- **The program** is `workflow/work/feed.js`, run as `node <engine>/work/feed.js '<request>'` from the request's `root`, else the session's project root, within `LINE_RUN_MS` (8 seconds, `hooks/mods/work-hook.js`), `{ op: start|keep|end, root, session, previous?, clear? }`.
-  - `root` is the project's repo root for a `start` (`batchRoot`), null where it has not opted in, and the held folder's for a `keep` or an `end` (`rootOfFolder`); `previous` the session a `/clear`'s start follows; `clear` true for a `/clear`'s `end`.
+- **The program** is `workflow/work/feed.js`, run as `node <engine>/work/feed.js '<request>'` from the request's `root`, else the session's project root, within `LINE_RUN_MS` (8 seconds, `hooks/mods/work-hook.js`), `{ op: start|keep|end, root, session, previous?, transcript?, clear? }`.
+  - `root` is the project's repo root for a `start` (`batchRoot`), null where it has not opted in, and the held folder's for a `keep` or an `end` (`rootOfFolder`); `previous` the session a `/clear`'s start follows; `transcript` a start's `transcript_path`, null for an event without one, read before the lock is taken (step 1 of the take); `clear` true for a `/clear`'s `end`.
   - Its answer is one JSON line; a run that fails is one owner line, `workflow:work: <what was not done> (<its last stderr line>)`, and the event goes on.
 - **The gate**: everything about the folder a chat holds is judged in that folder's repo (`rootOfFolder`), whatever the cwd: the take at a start or a `/clear`, the folder's `session.md` a start injects (§ `docs:session`), the keep, the release, the batch line, the batch stop check, the journal feed (§ `workflow:batch`) and the Next line (§ `workflow:next`).
   - A held folder whose repo has not opted in counts as none.
@@ -2821,7 +2826,7 @@
     - So a session started in a subdirectory finds it, and a chat holding none gets nothing where that root has not opted in or git places it in no repo.
   - `workFolderAt` in `hooks/mods/work-hook.js` answers both: the folder the chat holds and the repo its lines come from, the held folder's repo, else the no-folder root it is handed.
   - The journal feed keeps a gh journal line whose `cwd`'s repo has not opted in when the session that ran it holds a folder (§ The hooks module, `grownLines`).
-  - A start whose project has not opted in takes with a null `root`: the carried folder (step 1) and the chat's own marker's (step 2), each judged in its own repo, never step 3. It runs only when one of those two markers is there, so a `/clear` in such a repo keeps the folder.
+  - A start whose project has not opted in takes with a null `root`: the carried folder (step 1) and the chat's own marker's (step 2), each judged in its own repo, never step 3. It runs only when one of those two markers is there, so a `/clear` in such a repo keeps the folder, or when the start's `source` is `resume` or `fork`, the two a fork's first start has.
   - Each fire is `run` when its part ran for a repo, else `stood-down`.
 - The rules are plain functions in `hooks/mods/work.js`. Every take, keep, steal, release and delete is one decision, `workStep(request, read)`: handed what `workReads` names read (every marker, the state folders of the repos it judges by, the held folder's entries) and the clock, it answers and names the writes (the markers, a folder to delete, a folder to seed).
   - `workflow/work/lib.js` reads and writes around it on disk (`workRequest`, also the repo's folders and holders, `workFoldersOf`); `test/lib/mod-work.ts` does the same on the wiring world's files.
@@ -3417,7 +3422,7 @@
     - `workkit public intake` (`workflow/public/intake.js`): once, when a private issue is to be filed, exit 1, nothing written on either repo; a run that only finishes public sides is never held;
     - the ship, in its preflight (`workflow/ship/preflight.js`), when its merge stage will open a pull request (a ship off the default branch whose branch has none open): exit 1 before any commit or push, so no branch is left pushed with no pull request.
   - The session is `CLAUDE_CODE_SESSION_ID`; none passes.
-- The fix line, every refusal's second: `Manager: run workkit work show, take a released folder whose Active line fits the work (workkit work take <work>), else start one (workkit work new <work>), then tell the owner in one line which folder this chat holds.` (`FOLDER_FIX` in `hooks/mods/work.js`, the order the session block and `NO_FOLDER` carry too).
+- The fix line, every refusal's second: `Manager: run workkit work show, take a released folder whose Active line fits the work (workkit work take <work>), else start one (workkit work new <work>), asking the owner nothing, then tell the owner in one line which folder this chat holds.` (`FOLDER_FIX` in `hooks/mods/work.js`, the order the session block and `NO_FOLDER` carry too).
   - The manager takes a released folder on its own match; a folder another chat holds waits for the owner's naming ([`agents.md`](agents.md) § Crew sizing, the work folder bullet).
 - A subagent shares its manager's session id, so its own take or new would race the other workers'. An Edit or Write a subagent makes (the event's `agentId`, the file facts' `agent`) gets another second line:
   - `Stop and report to the manager that this chat holds no work folder; never run workkit work take or workkit work new yourself, since the manager takes or makes the one folder its agents work in.`

@@ -25,7 +25,7 @@ export const KEEP_MS = 3600000;
 const BROWSER_FILES = new Set(['.DS_Store', 'Thumbs.db']);
 
 /** The order a chat holding no work folder is given, in every line that names it: show, take one that fits or start one, say which. */
-export const FOLDER_FIX = 'run workkit work show, take a released folder whose Active line fits the work (workkit work take <work>), else start one (workkit work new <work>), then tell the owner in one line which folder this chat holds';
+export const FOLDER_FIX = 'run workkit work show, take a released folder whose Active line fits the work (workkit work take <work>), else start one (workkit work new <work>), asking the owner nothing, then tell the owner in one line which folder this chat holds';
 
 /** The line every batch verb refuses with, and each prompt carries, while the chat holds no work folder. */
 export const NO_FOLDER = `this chat holds no work folder; ${FOLDER_FIX}`;
@@ -103,17 +103,18 @@ export function workFileOf(path) {
 }
 
 /**
- * The work marker's text: one JSON line naming the folder and whether the chat holds it.
- * @param {{folder: string, held: boolean}} marker
+ * The work marker's text: one JSON line naming the folder and whether the chat holds it. A fork whose first start took
+ * none has one naming no folder, so a later start is never taken for the first.
+ * @param {{folder: string|null, held: boolean}} marker `folder` null only while not held
  * @returns {string}
  */
 export const workMarkerText = ({ folder, held }) => `${JSON.stringify({ folder, held })}\n`;
 
 /**
  * A work marker's text read, or null for no text, text that does not parse, or one whose `folder` is
- * no non-empty string or whose `held` is no boolean.
+ * no non-empty string (null while not held) or whose `held` is no boolean.
  * @param {string|null|undefined} text
- * @returns {{folder: string, held: boolean}|null}
+ * @returns {{folder: string|null, held: boolean}|null}
  */
 export function workMarkerOf(text) {
   let marker;
@@ -122,7 +123,8 @@ export function workMarkerOf(text) {
   } catch {
     return null;
   }
-  if (typeof marker?.folder !== 'string' || marker.folder === '' || typeof marker.held !== 'boolean') return null;
+  if (typeof marker?.held !== 'boolean') return null;
+  if (marker.folder === null ? marker.held : typeof marker.folder !== 'string' || marker.folder === '') return null;
   return { folder: marker.folder, held: marker.held };
 }
 
@@ -211,11 +213,11 @@ const fileEmpty = ({ name, text }) => {
 export const folderEmpty = (files) => files.every((file) => !file.dir && fileEmpty(file));
 
 /**
- * The folder a session start takes, in order: the one the previous session's marker names after a `/clear`
- * (carried), when no other chat holds it; else the one the chat's own marker names, when no other chat holds it,
- * or none when another took it; else the only folder of <root>'s repo no chat holds, none for a null root. A folder
- * not in <folders> is passed over.
- * @param {{carried: string|null, own: {folder: string, held: boolean}|null, folders: Array<{folder: string, holder: string|null}>, root: string|null}} facts
+ * The folder a session start takes, in order: the one the previous session's marker names after a `/clear` or in a
+ * fork's first start (carried, previousOf), when no other chat holds it; else the one the chat's own marker names,
+ * when no other chat holds it, or none when another took it; else the only folder of <root>'s repo no chat holds,
+ * none for a null root. A folder not in <folders> is passed over.
+ * @param {{carried: string|null, own: {folder: string|null, held: boolean}|null, folders: Array<{folder: string, holder: string|null}>, root: string|null}} facts
  *   `folders` those of every repo the take reads (workReads), `holder` another chat's key, null for a folder no
  *   other chat holds; `root` the opted-in repo the chat works in, null where it has not opted in
  * @returns {{folder: string|null}}
@@ -234,20 +236,24 @@ export function takeOrder({
 // A session's marker among every marker read, by its id or its key (sessionKey), or null.
 const markerAt = (markers, session) => workMarkerOf(markers.find(({ key }) => key === sessionKey(session))?.text);
 
+// The session whose folder a start carries: the one a `/clear` cleared, else, while the chat has no marker of its
+// own, the one it was forked from, so a fork's later start never pulls the folder back; null for none.
+const previousOf = ({ previous = null, forkedFrom = null }, own) => previous ?? (own ? null : forkedFrom);
+
 /**
  * What a work request reads besides every work marker and the clock: the repos whose state folders it judges by,
  * and the folder whose entries a release judges empty. A start reads the cwd's repo (none for a null root), the repo
  * of the folder the chat's own marker names, held or released, and that of the folder the previous session's marker
- * names; `take` and `new` the cwd's alone; `keep` and `end` none. `end`, `take` and `new` release the folder the chat
- * holds; a start deletes nothing.
- * @param {{op: string, root: string|null, session: string, previous?: string|null}} request workStep's
+ * names (previousOf); `take` and `new` the cwd's alone; `keep` and `end` none. `end`, `take` and `new` release the
+ * folder the chat holds; a start deletes nothing.
+ * @param {{op: string, root: string|null, session: string, previous?: string|null, forkedFrom?: string|null}} request workStep's
  * @param {Array<{key: string, text: string|null}>} markers every work marker
  * @returns {{roots: string[], folder: string|null}}
  */
-export function workReads({
-  op, root, session, previous = null,
-}, markers) {
+export function workReads(request, markers) {
+  const { op, root, session } = request;
   const own = markerAt(markers, session);
+  const previous = previousOf(request, own);
   const carried = previous ? markerAt(markers, previous)?.folder : null;
   const elsewhere = op === 'start' ? [own?.folder, carried].filter(Boolean).map(rootOfFolder) : [];
   const roots = op === 'keep' || op === 'end' ? [] : [...new Set([root, ...elsewhere].filter(Boolean))];
@@ -255,7 +261,7 @@ export function workReads({
 }
 
 // The marker writes that leave <key> holding <folder>: every other marker naming it held turned `held: false`
-// (a dead chat's, the cleared session's, or the chat it is taken from), then <key>'s own held.
+// (a dead chat's, the previous session's, or the chat it is taken from), then <key>'s own held.
 const holding = (markers, key, folder) => [
   ...markers.filter((each) => each.key !== key && workMarkerOf(each.text)?.held && workMarkerOf(each.text).folder === folder)
     .map((each) => ({ key: each.key, marker: { folder, held: false } })),
@@ -273,10 +279,10 @@ const changed = (markers, writes, now = null) => writes.filter(({ key, marker })
 /**
  * One work request decided, the caller reading first (workReads) and writing after, under the plan lock. `start` takes
  * a folder (takeOrder), its marker written when changed or over KEEP_MS old, or turns the one it held `held: false`;
- * `keep` writes the held marker again; `end` releases it, deleting it when empty (folderEmpty), never at a `/clear`;
- * `take` and `new` hold <work>, `new` seeding it, after releasing the held one. A take leaves no other holder.
- * @param {{op: string, root: string|null, session: string, previous?: string|null, clear?: boolean, work?: string}} request `op`
- *   start, keep, end, take or new; `root` the repo the chat works in (a start's null: not opted in); `previous` the session a `/clear` cleared
+ * a fork's that takes none is marked as started (workMarkerText). `keep` writes the held marker again; `end` releases it,
+ * deleting it when empty (folderEmpty), never at a `/clear`; `take` and `new` hold <work>, `new` seeding it, after the held one's release. A take leaves no other holder.
+ * @param {{op: string, root: string|null, session: string, previous?: string|null, forkedFrom?: string|null, clear?: boolean, work?: string}} request `op`
+ *   start, keep, end, take or new; `root` the chat's repo (a start's null: not opted in); `previous` the session a `/clear` cleared; `forkedFrom` the one it was forked from
  * @param {{now: number, markers: object[], states: object, entries: object[]|null}} read `markers` every work marker
  *   (holdersOf's); `states` each workReads root that opted in to its state folder's entries (each name with its
  *   session.md text, null for none); `entries` those of workReads' folder (folderEmpty's), null for no folder
@@ -286,10 +292,11 @@ export function workStep(request, {
   now, markers, states, entries,
 }) {
   const {
-    op, root, session, previous = null, clear = false, work = null,
+    op, root, session, forkedFrom = null, clear = false, work = null,
   } = request;
   const key = sessionKey(session);
   const own = markerAt(markers, session);
+  const previous = previousOf(request, own);
   const none = { writes: [], drop: null, seed: null };
   if (op === 'keep') return { ...none, answer: { kept: Boolean(own?.held) }, writes: own?.held ? [{ key, marker: own }] : [] };
   const unheld = own?.held ? [{ key, marker: { folder: own.folder, held: false } }] : [];
@@ -304,7 +311,8 @@ export function workStep(request, {
     const order = takeOrder({
       carried: previous ? markerAt(markers, previous)?.folder ?? null : null, own, folders: free, root,
     });
-    return { ...none, answer: order, writes: order.folder ? changed(markers, holding(markers, key, order.folder), now) : changed(markers, unheld) };
+    const left = forkedFrom && !own ? [{ key, marker: { folder: null, held: false } }] : unheld;
+    return { ...none, answer: order, writes: order.folder ? changed(markers, holding(markers, key, order.folder), now) : changed(markers, left) };
   }
   if (op === 'take') {
     const entry = folders.find((each) => each.work === work && rootOfFolder(each.folder) === root);

@@ -69,7 +69,7 @@ const otherPlans = (folder) => plansOf(rootOfFolder(folder)).filter((each) => ea
 /**
  * A session's work marker read (workMarkerOf), or null.
  * @param {string} session the session id, or a marker's key
- * @returns {{folder: string, held: boolean}|null}
+ * @returns {{folder: string|null, held: boolean}|null} as workMarkerOf's
  */
 const readMarker = (session) => workMarkerOf(readOrNull(workMarkerPath(session, home())));
 
@@ -84,7 +84,7 @@ const entriesOf = (folder) => (isDir(folder) ? namesIn(folder).map((name) => {
  * One work request done under the plan lock: what workStep reads (workReads) read from disk, the state folders
  * of the repos that opted in alone, then its writes made: each marker written whole, the folder to delete deleted,
  * the folder to seed made with <seed> as its session.md.
- * @param {{op: string, root: string|null, session: string, previous?: string|null, clear?: boolean, work?: string}} request workStep's
+ * @param {{op: string, root: string|null, session: string, previous?: string|null, forkedFrom?: string|null, clear?: boolean, work?: string}} request workStep's
  * @param {string|null} [seed] the session.md template's text, for `new`
  * @returns {Promise<object|null>} workStep's answer: `start` takeOrder's, `keep` `{ kept }`, `end` `{ answer: release }`,
  *   `take` `{ folder, already?, from?, released? }` or `{ absent }`, `new` `{ folder, released }` or `{ exists }` (the folder);

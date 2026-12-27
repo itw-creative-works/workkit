@@ -80,7 +80,7 @@ claude
 
 - Ask for more at any time, even mid-build: each ask travels this road on its own, its issues joining a running batch or a later one, each Spec shown to you before it builds.
 - Each piece of work keeps its notes and its batches in its own folder, named in plain words (`harness`), which one chat holds at a time.
-  - Two chats on unrelated work never share them, and a new chat picks up where the last one left off: it takes the one free folder by itself, and otherwise, at its first edit or new issue, takes a free folder that fits the work or starts one, and tells you which in one line.
+  - Two chats on unrelated work never share them, and a new chat picks up where the last one left off: it takes the one free folder by itself, and otherwise, at its first edit or new issue, takes a free folder that fits the work or starts one, and tells you which in one line. A chat you fork takes the folder of the chat it came from.
 - Hooks guard each step on their own.
   - For example, no code commits until the full test suite has passed on exactly what is being committed.
 - A repo that has not turned workkit on gets none of its hooks.

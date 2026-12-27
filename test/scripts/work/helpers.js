@@ -22,6 +22,19 @@ const planOf = (name, status, ...numbers) => ({
   }],
 });
 
+/** One message row of a chat's transcript, its `uuid` `id`: the chat's own, or one copied from the chat `from`. */
+const chatRow = (id, text, from = null) => ({
+  type: 'user', uuid: id, message: { role: 'user', content: text }, ...(from ? { forkedFrom: { sessionId: from, messageUuid: id } } : {}),
+});
+
+/** Chat `session`'s transcript made now in `dir`, one line per row: an object as JSON, a string as given. @returns {string} its path */
+const writeTranscript = (dir, session, rows) => {
+  const file = path.join(dir, `${session}.jsonl`);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, rows.map((row) => `${typeof row === 'string' ? row : JSON.stringify(row)}\n`).join(''));
+  return file;
+};
+
 /**
  * A copied world: GitHub holding `issues` (acme/app's), each issues read waiting `viewWaitMs`, and each of `folders` (`{ [work]: { session, plan, files } }`)
  * made under app's .workkit/state/, each of `libFolders` under lib's: `session` its session.md text (the template when absent, none when null), `plan` its
@@ -32,7 +45,7 @@ const planOf = (name, status, ...numbers) => ({
  *   absent), `markerPath(session)`, `markText(session)`, `mark(session, work, held, at)` writes one, `age(session, ms)` dates its last write `ms` ago, `holders(work)` the
  *   sessions whose marker holds that folder; `work(args, { session, cwd })` and `batch(args, { session, cwd })` run the verbs (cwd app's root by default),
  *   `startBatch` a batch verb without waiting, `feed(request)` the work program, `startFeed` without waiting, `batchFeed(request)` the batch program;
- *   `planText(work)` a folder's batch.json text ('' when absent)
+ *   `planText(work)` a folder's batch.json text ('' when absent); `transcript(session, rows)` writes that chat's transcript in the home (writeTranscript), answering its path
  */
 const mkWorkWorld = ({
   issues = [], folders = {}, libFolders = {}, viewWaitMs = 0,
@@ -95,6 +108,7 @@ const mkWorkWorld = ({
     },
     holders,
     planText,
+    transcript: (session, rows) => writeTranscript(path.join(path.dirname(repos.workflowHome), '.claude', 'projects', 'app'), session, rows),
     work: (args, { session = null, cwd = root } = {}) => repos.run([CLI, 'work', ...args], { cwd, session }),
     batch: (args, { session = null, cwd = root } = {}) => repos.run([CLI, 'batch', ...args], { cwd, session }),
     startBatch: (args, { session = null } = {}) => repos.start([CLI, 'batch', ...args], { cwd: root, session }),
@@ -105,5 +119,5 @@ const mkWorkWorld = ({
 };
 
 module.exports = {
-  mkWorkWorld, sessionDoc, planOf, ghIssue, said, endedRun, TEMPLATE, APP,
+  mkWorkWorld, sessionDoc, planOf, chatRow, writeTranscript, ghIssue, said, endedRun, TEMPLATE, APP,
 };

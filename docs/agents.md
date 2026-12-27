@@ -97,7 +97,8 @@ flowchart TB
 - The manager keeps the `session.md` of the work folder its chat holds current as it goes (`.workkit/state/<work>/session.md`, `hooks.md` § `workflow:work`).
   - It holds this piece of work's task queue and quick notes; a rule for the repo goes in its AGENTS.md or `docs/`.
   - Durable facts are promoted to their issue the moment they exist.
-  - A chat holding no work folder reads and answers freely; at its first edit or new issue (`hooks.md` § `safety:work-guard`) the manager runs `workkit work show`, takes a released folder whose Active line fits the work (`workkit work take <work>`), else starts one (`workkit work new <work>`), and tells the owner in one line which folder the chat holds, which he corrects with one word.
+  - A chat holding no work folder reads and answers freely; at its first edit or new issue (`hooks.md` § `safety:work-guard`) the manager runs `workkit work show`, takes a released folder whose Active line fits the work (`workkit work take <work>`), else starts one (`workkit work new <work>`), asking the owner nothing.
+    - It then tells the owner in one line which folder the chat holds, which he corrects with one word.
     - `take` runs on the manager's own match of a released folder; a folder another chat holds is taken on the owner's naming alone.
     - The crew shares the manager's chat and its folder, so the manager holds one before it starts an agent that edits; a crew agent refused for holding none stops and reports it, never running `take` or `new` itself.
 - Of the choices that are not the owner's (`project-state.md` § Who decides), design calls, contract changes, final verdicts, and anything security-adjacent stay the manager's, never the crew's.

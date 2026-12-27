@@ -2,12 +2,12 @@
 // any hook reads .workkit/state/, then docs:session injects the held folder's session.md and names it to the owner,
 // or, holding none, lists the repo's work folders and the two verbs; each prompt says the chat holds none, and
 // runs the marker keep when the marker is more than an hour old; session.end runs the release, and a /clear's start
-// hands the take the session this module last started. A folder held in another repo is held wherever the chat
-// works. The program is the world's stand-in here: each case says what it leaves on disk (the marker), as the
+// hands the take the session this module last started. Every start hands it the chat's transcript, which tells a
+// fork's old chat. A folder held in another repo is held wherever the chat works. The program is the world's stand-in here: each case says what it leaves on disk (the marker), as the
 // real one does, else the world plays it (workFeedRun); its own take, release and keep: test/scripts/work/feed.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, contextOf, hooksLog, managerStop, HOME, OPTED_IN, REPO, SID } from '../lib/mod-world.ts'
+import { mkWorld, contextOf, denyOf, hooksLog, managerStop, HOME, OPTED_IN, REPO, SID, TOOL_SPY } from '../lib/mod-world.ts'
 
 const FEED = '/workflow/work/feed.js'
 const MARKERS = `${HOME}/.workkit/markers/claude-work`
@@ -35,7 +35,7 @@ const TOOLS = { [`${LIB_TOOLS}/session.md`]: sessionDoc('#50: the lib tools') }
 /** A marker's text: the chat at `work`'s folder, holding it or not. */
 const markerText = (work: string, held = true) => `${JSON.stringify({ folder: folderOf(work), held })}\n`
 
-const start = ($: any, source = 'startup', session = SID) => $.classic.SessionStart({ source, session_id: session, cwd: REPO } as any)
+const start = ($: any, source = 'startup', session = SID, extra = {}) => $.classic.SessionStart({ source, session_id: session, cwd: REPO, ...extra } as any)
 const prompt = ($: any) => $.classic.UserPromptSubmit({ prompt: 'go on', session_id: SID, cwd: REPO } as any)
 const end = ($: any, reason = 'other') => $.session.end({ reason, sessionId: SID, resume: {} } as any)
 
@@ -168,6 +168,27 @@ describe('workflow:work at a session start', () => {
     expect(w.files.get(NEXT)).toBe(markerText('harness'))
     expect(w.logs).toContain(HOLDS('harness'))
   })
+
+  test('a start whose event carries transcript_path: the take is handed it as transcript; one without: null', async ($, on) => {
+    const { requests } = mkWorkWorld(on, { files: HARNESS })
+    const transcript = `${HOME}/.claude/projects/repo/sess-1.jsonl`
+    await start($, 'resume', SID, { transcript_path: transcript })
+    // Stated, since the testing kit fills a transcript_path left out with an empty one.
+    await start($, 'startup', SID, { transcript_path: undefined })
+    expect(requests().map((r: any) => r.transcript)).toEqual([transcript, null])
+  })
+})
+
+describe('workflow:work: the order a chat holding none gets', () => {
+  test('the start\'s block, the prompt\'s line and a refused edit each say to take a folder or start one, asking the owner nothing', { plugins: [TOOL_SPY] }, async ($, on) => {
+    const w = mkWorld(on, { files: { ...HARNESS, ...DOCS } })
+    const block = contextOf(await start($))
+    const line = contextOf(await prompt($))
+    await $.tool.call({ tool: 'Edit', file_path: `${REPO}/src/a.js`, old_string: 'a', new_string: 'b' } as any)
+    for (const [where, text] of [['the start', block], ['the prompt', line], ['the edit', denyOf(w, 0)]]) {
+      expect(text, where).toContain('else start one (workkit work new <work>), asking the owner nothing, then tell the owner')
+    }
+  })
 })
 
 describe('workflow:work at a prompt', () => {
@@ -236,6 +257,15 @@ describe('workflow:work at a start whose project has not opted in', () => {
     w.files.set(`${REPO}/.workkit/settings.json`, OPTED_IN)
     await start($, 'clear', 'sess-2')
     expect(requests()).toMatchObject([{ op: 'start', previous: SID }])
+  })
+
+  test('a chat with no marker: a startup runs nothing, and a resume and a fork each run the take with no root, since the chat they were forked from may hold a folder of lib', async ($, on) => {
+    const { requests } = mkWorkWorld(on, { repos: { [REPO]: null, [LIB]: OPTED_IN }, files: { ...TOOLS, [OTHER]: toolsMarker() } })
+    await start($, 'startup')
+    expect(requests()).toEqual([])
+    await start($, 'resume', 'sess-2')
+    await start($, 'fork', 'sess-3')
+    expect(requests()).toMatchObject([{ op: 'start', root: null, session: 'sess-2' }, { op: 'start', root: null, session: 'sess-3' }])
   })
 
   test('a /clear of the chat holding tools of lib: the new session holds tools, the cleared marker reads held: false, and tools\'s notes are injected with the owner line naming tools in lib', async ($, on) => {

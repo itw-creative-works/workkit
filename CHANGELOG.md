@@ -47,6 +47,7 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - (no issue) - Claude Code's notice that another session is idle is never read as your message, even when it quotes a question, so it holds back no work and answers nothing. Nor is a teammate's message, or the line Claude Code sends when it takes up a chat again.
 - (no issue) - In a clone of a fork, a new chat counts the inbox issues of your own repo, no longer those of the repo it was forked from.
 - (no issue) - On Windows the daily heal no longer rewrites the CI workflow in a fresh clone, where only the line ends differ from the kit's.
+- (no issue) - A chat you fork takes the work folder of the chat it came from, even while that one is still open, and asks you nothing. The old chat holds none until it takes or starts another. A fork made with `--fork-session` starts as any new chat does.
 
 ## [0.127.0] - 2026-12-24
 
