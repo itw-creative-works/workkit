@@ -1,17 +1,17 @@
 // A scratch repo the kit's runner (packages/core/test/run.js) runs in, as a case
-// starts it: suites on the door, suites that meet across processes,
-// a plugin's files, a recording `claude`, and the run with its exit and output. Consumers:
+// starts it: suites on the door, suites that meet across processes, a plugin's files, a recording `claude`, and the run with its exit and output. Consumers:
 // test/runner-folders.test.js, runner-filter.test.js, runner-color.test.js, runner-pool.test.js,
 // workspace-packages.test.js, app-cases.test.js, test/scripts/script-shell.test.js and script-shell-detached.test.js
 // (SUITE, RUNNER), runner-folders.test.js (stamped), test/runner.test.js (MEET, stamped, MOD_FILES, claudeStub),
 // runner-pool.test.js and runner-share.test.js (meets, stamped, runWith), runner-filter.test.js (runWith), workspace-packages.test.js (MEET, meetCase, stamped, runWith), test/mod-case.test.js (MOD_FILES, claudeStub),
-// runner-narrow.test.js and runner-pattern.test.js (SUITE), wait-for.test.js (HARNESS, SUITE, MEET), stdout-guard.test.js (RUNNER, HARNESS) and tool-case.test.js (HARNESS, SUITE).
+// runner-memory.test.js and runner-order.test.js (SUITE, MEET, WORKERS, computer, mkWorld, runWith), runner-done.test.js (SUITE, MEET, WORKERS, mkWorld), runner-share.test.js (computer),
+// runner-narrow.test.js and runner-pattern.test.js (SUITE), wait-for.test.js (HARNESS, SUITE, MEET), stdout-guard.test.js (RUNNER, HARNESS), tool-case.test.js (HARNESS, SUITE) and runner-shared.test.js (RUNNER, HARNESS, SUITE, runEnv).
 
 const fs = require('fs');
 const path = require('path');
 const { mkTmp, start, SPAWN_TIMEOUT } = require('./harness');
 const {
-  spawnSync, homeEnv, stubToolJs, joinPath,
+  spawnSync, homeEnv, stubToolJs, joinPath, jsPath,
 } = require('./platform');
 const { aloneEnv } = require('./alone-env');
 const { recordArgvJs, readArgv } = require('./argv-log');
@@ -34,6 +34,17 @@ const root = path.join(__dirname, '..');
 const { setTimeout: sleep } = require('node:timers/promises');
 const mark = (name, text = '') => fs.appendFileSync(path.join(root, name), text);
 const seen = (name) => fs.existsSync(path.join(root, name));
+`;
+
+// Beside MEET, for a suite that outlasts another: a suite writes its worker's pid down by a
+// name (its own process's parent, the one the runner times), and one waits until that worker has ended.
+const WORKERS = `
+const { alive, pidIn } = require(${JSON.stringify(HARNESS)});
+const markWorker = (name) => mark(name + '.pid', String(process.ppid));
+const workerEnds = (t, name) => t.waitFor(() => {
+  const pid = pidIn(path.join(root, name + '.pid'));
+  assert.ok(pid > 0 && !alive(pid), 'the worker of ' + name + ' never ended');
+}, { timeout: SPAWN_TIMEOUT });
 `;
 
 /**
@@ -97,6 +108,29 @@ const runEnv = (home, extra) => {
   for (const key of Object.keys(env)) if (/^npm_/i.test(key)) delete env[key];
   if (!('CI' in extra)) delete env.CI;
   return env;
+};
+
+/**
+ * The env of a run on a computer of the case's own, by a preload. Every run that shares its workers
+ * (WORKKIT_TEST_SHARE names a folder) takes one, since it keeps its suites' times in the account's home.
+ * @param {object} [opts]
+ * @param {number} [opts.processors] how many processors it has, so its runs share one less; this one's unless given
+ * @param {number} [opts.memory] its memory in bytes; this one's unless given
+ * @param {string} [opts.account] the account's home, whatever HOME says; a fresh one unless given
+ * @returns {{NODE_OPTIONS: string}}
+ */
+const computer = ({ processors, memory, account = mkTmp('runner-account-') } = {}) => {
+  const preload = path.join(mkTmp('runner-computer-'), 'computer.js');
+  fs.writeFileSync(preload, [
+    "const os = require('os');",
+    'const { userInfo } = os;',
+    `os.userInfo = (...args) => ({ ...userInfo(...args), homedir: ${JSON.stringify(account)} });`,
+    ...(processors ? [`os.availableParallelism = () => ${processors};`] : []),
+    ...(memory ? [`os.totalmem = () => ${memory};`] : []),
+    "require('module').syncBuiltinESMExports();",
+    '',
+  ].join('\n'));
+  return { NODE_OPTIONS: `--require ${jsPath(preload)}` };
 };
 
 /**
@@ -172,5 +206,5 @@ const claudeStub = ({ lines = [], code = 0, hang = false } = {}) => {
 };
 
 module.exports = {
-  RUNNER, HARNESS, SUITE, MEET, meetCase, meets, stamped, MOD_FILES, mkWorld, runWith, claudeStub,
+  RUNNER, HARNESS, SUITE, MEET, WORKERS, meetCase, meets, stamped, MOD_FILES, runEnv, computer, mkWorld, runWith, claudeStub,
 };

@@ -540,7 +540,7 @@ describe('identity/gh: the refusals', () => {
   });
 
   test('node shim failure: a failure inside the shim, a kit whose package.json names no readable floor, is one gh: line and 1, never a stack, and gh never runs', async () => {
-    const world = mkWorld();
+    const world = mkWorld({ ownKit: true });
     const kit = path.dirname(path.dirname(path.dirname(world.shim)));
     fs.writeFileSync(path.join(kit, 'package.json'), '{ "name": "workkit", "engines": {} }\n');
     const res = runShim(world, ['issue', 'list']);

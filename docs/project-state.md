@@ -408,6 +408,37 @@ flowchart TB
       - Work that stops to wait on the owner moves to `status:blocked`, its true label, and the hold ends (§ Labels, the claim).
       - A label that is not true is the one way around the hold that is ruled out.
     - Each run is judged by the root it runs in. So a run in another repo is that repo's to hold, and a repo that never opted in is never held.
+  - Where that hold judges, a test run does not do again what already ran green on exactly the same code (`workflow/lib/again.js`). Every test still has to pass, and a commit still needs a full green run.
+    - The code is the same when two marks are, its id and its seal, and nothing of it was written on disk since the earlier run began, no file and no folder.
+      - The seal is what the id leaves out: the Node version, the environment less the names that change by themselves or that the kit sets, the installed packages, the tracked files under `.workkit`, and the built files packages hand to each other. What each part reads: `workflow/README.md`, the `lib/seal.js` entry.
+      - It is taken before a run and after it. Where it changed in between, a build that ended while the suites ran say, a green run answers no later one and names what changed in one line, and a red root run leaves nothing for the next to go on from.
+      - A file written and put back leaves the id as it was, and a suite may have run on the text between. So does a file that came and went, or a folder swapped for another and back.
+        - So a write counts by the times of each file and of each folder a file of the code sits in, up to the root, whatever they hold now; a folder that is empty or holds ignored files alone counts too. One line names the first.
+        - So a repo whose tests write in a folder of its code, its root among them, is never answered, and the line says which folder. `.workkit` does not count.
+      - It cannot be known with a package linked from outside the repo, a repo inside the repo, a built folder that is a link, or over 20,000 built files. Every run there is whole.
+    - What is in none of these, so `WORKKIT_TEST_AGAIN=1 npm test ...` is there to run everything when one of them changed:
+      - time, the network, the home folder, the system's settings, and programs and services elsewhere on the computer;
+      - a file git ignores that lies neither directly in a package's folder nor under a path its `package.json` names, such as a test's own ignored data; a `.DS_Store` and a `*.log` anywhere;
+      - an edit made by hand inside `node_modules`, what a tracked link leads to outside the repo, and a built file changed and put back while a run goes;
+      - the variables the seal leaves out, npm's own among them (a flag typed without `--`, as in `npm test --live`), and for a package's run the workspace packages its id leaves out;
+      - what a test script goes by when it picks what it tests by something outside the repo, one runner call per run;
+      - a code file that came and went in a folder inside one that holds no code, which git's list does not name.
+    - A narrowed run, or a package's own whole run, is answered from the record when each path it names was itself named in a green run on that code, and the whole package by a whole run.
+      - It ends with 0 on one line, and no suite starts: `script-shell: already green on exactly this code since <time>: <the paths, or "the whole package">. Nothing ran. To run it anyway: WORKKIT_TEST_AGAIN=1 npm test ...`.
+      - A folder that ran green answers for that folder alone, never for a file in it, which the runner may not take as a suite.
+      - A run with a skipped case answers no later one, and neither does another runner's: only the kit's tells how many it skipped.
+        - A test script that starts another engine beside the kit's runner is judged by the kit's count alone, so a case that engine skipped goes unseen.
+      - The same code with another seal runs, after one line that names what differs.
+      - Never answered: a package a root run starts, a run under `--filter`, one with `CI` or `WORKKIT_TEST_SUMMARY` set, a package in a folder git ignores, and one given a path git ignores or a word the kit cannot read.
+    - A bare root run after a red one, or one that was stopped or killed, goes on with the suites and packages that are not green yet on that code. Once they are green it counts as a full green run.
+      - A script that runs the same suites twice alike never goes on, since the kit cannot tell its passes apart: everything runs, both times (`tests.md` § The kit's runner, `WORKKIT_TEST_DONE`).
+        - Where a run learns of the second pass only after the first left suites out, a green end counts as failed: exit 1, no record and one line saying so. The next run runs everything.
+      - Any change to the code or the seal, any file or folder of the code written since, and `WORKKIT_TEST_AGAIN=1`, runs everything. So does a root run with `CI` or `WORKKIT_TEST_SUMMARY` set, and one where the seal cannot be known.
+      - A suite that was red before and is green now with no change is named after the totals.
+      - A root run that can leave nothing itself, one outside a session among them, also ends what an earlier one had left to go on from.
+    - A run that ends red or is stopped takes the green lines of its paths on that code out of the package record, so neither the next run nor `safety:proof-guard` reads them green.
+      - A narrowed one takes its own paths, each folder above and each path below them, and the whole package's line. A whole one takes all of its package's, a bare root run the root's, and so does a run given a word the kit cannot read.
+      - After a red narrowed run, or a red run of one package, the next bare root run goes on from nothing: what was red then may be a suite an earlier root run had ended green.
   - The kit's own CI runs the root suite on a push to `main` as well, with two exceptions:
     - a release push, whose every change is the CHANGELOG or a version stamp by the commit gate's version-only rule (its code the work commit's run proved; `.github/scripts/release-push.js` decides it);
     - a tag push.
@@ -434,7 +465,7 @@ flowchart TB
     - A verifier runs the narrowest command that checks the claim.
   - `safety:proof-guard` owns the per-feature check at the park, and it runs nothing.
     - At the flip to `status:qa`, each touched test file must have run in a green `npm test` recorded on its package's own id (below): a whole run, or one narrowed to that file or to a folder above it.
-      - Several narrowed runs on one tree add up, so each file may come from a run of its own.
+      - Several narrowed runs on one tree add up, so each file may come from a run of its own. A file red since on that code counts as not run (above).
       - The package that owns a file is the nearest folder at or above the file with a test script of its own, else the root.
     - A green whole root run on this exact tree covers every package.
     - A touched test file with no green run blocks the park, which lists those files alone, under their package, as a hint.
@@ -449,7 +480,7 @@ flowchart TB
     - npm's script shell is the one writer of the package record. The suite record keeps its two writers, the script shell and `workkit prove`.
       - A green bare root run writes the suite record, which stands for the root's suites and every workspace package it started.
       - Every other green `test` run (narrowed anywhere, or a nested package's bare run, each workspace package a root run starts included) writes the package record, unless it is one of those that record nothing (below).
-      - That is one line per package folder, on that package's own id, the code it can see, with the paths of a narrowed run after it.
+      - Its lines name the package folder and that package's own id, the code it can see, with the paths of a narrowed run after them.
       - The rule: [`hooks.md`](hooks.md) § `safety:proof-guard`, the package id bullet.
     - A run that changed its id, one with `CI` set, one under the runner's `--filter`, or one given another flag or a word that names nothing there, records nothing.
       - So the packages a batch touched are run on the tree it parks, and an edit reruns only the packages that can see it.
@@ -1166,6 +1197,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - There is no assumed folder layout anywhere, and no path outside them but one.
   - The one is the kit's cache folder, `~/.cache/workkit`: scratch, the run folders of `workkit prove`, `workkit proof red` and the ship's publish (when the folder differs from HEAD) under `proof/`, and the red-proof snapshots under `snapshot/` (`workflow/README.md`, `cacheDirOf` in `hooks/mods/log.js`).
     - And under `test-runs/` one small file per test run going on, by which they share the computer's workers ([`tests.md`](tests.md) § The kit's runner).
+    - And under `test-times/` one file per package with how long each of its suites last took, by which its next run starts the longest first (the same section).
 - **The kit clears its own leftovers**, with no command to type.
   - A snapshot goes at the flip to `status:complete` or the close that ends the last issue it was taken for ([`hooks.md`](hooks.md) § `workflow:snapshot`).
   - Once a day, the first session start in any opted-in repo starts a cleanup of the whole machine in the background ([`hooks.md`](hooks.md) § `workflow:standards`).

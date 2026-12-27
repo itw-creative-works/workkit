@@ -30,7 +30,7 @@ const COLOR_VARS = ['FORCE_COLOR', 'NO_COLOR', 'NODE_DISABLE_COLORS'];
 const sink = () => new Writable({ write(chunk, encoding, done) { done(); } });
 const terminal = () => Object.assign(sink(), { isTTY: true, getColorDepth: () => 8, hasColors: () => true });
 
-const BOLD_LINES = ['▶ test/x.test.js', '[outer › inner]', '3 passed, 0 failed (1.2s, 1 suite)', 'Failures:'];
+const BOLD_LINES = ['▶ test/x.test.js (1.2s)', '[outer › inner]', '3 passed, 0 failed (1.2s, 1 suite)', 'Failures:'];
 const PLAIN_LINES = ['    at x.js:3', 'supervise: exit 0'];
 
 describe('paint: a line on a stream that takes color', () => {

@@ -1,13 +1,14 @@
 // The timeout a suite file runs under: its own `suiteTimeout(<ms>)`, else the
 // run's WORKKIT_SUITE_TIMEOUT, else SUITE_TIMEOUT. The runner (test/run.js)
 // reads the call from a suite's text, the hosted cases (lib/tool-case.js) the
-// value the call recorded. The door re-exports `suiteTimeout` alone.
+// value the call recorded. The memory limit (lib/suite-memory.js) reads its own
+// variable by the same rule. The door re-exports `suiteTimeout` alone.
 
 import { inspect } from 'node:util';
 import { SUITE_TIMEOUT } from './process.js';
 import { literalCalls } from './door-calls.js';
 
-// The most ms a timeout may hold: node's timers hold 2^31 - 1 at most.
+// The most a value may be: node's timers hold 2^31 - 1 ms at most.
 const MAX_TIMEOUT = 2147483647;
 
 // A whole-number literal as written, decimal digits with a `_` between two of them;
@@ -27,18 +28,33 @@ const runnerRead = process.env[FILE_TIMEOUT_VAR];
 delete process.env[FILE_TIMEOUT_VAR];
 
 // The line a value outside the rule stops a run or a file with.
-const refused = (name, value) => `${name} must be a positive whole number of milliseconds, got ${value}`;
+const refused = (name, value, unit = 'milliseconds') => `${name} must be a positive whole number of ${unit}, got ${value}`;
 
 // A hosted case's line for a call the runner read from the text that has not run before it.
 const neverRan = (ms) => `suiteTimeout(${ms}) was read by the runner but never ran before the first toolCase or modCase`;
 
-const inRange = (ms) => ms > 0 && ms <= MAX_TIMEOUT;
+const inRange = (value) => value > 0 && value <= MAX_TIMEOUT;
 
-// The ms <text> names by the value rule, else null.
-const msOf = (text) => {
+// The number <text> names by the value rule, else null.
+const wholeOf = (text) => {
   if (!WHOLE_TEXT.test(text)) return null;
-  const ms = Number(text.replaceAll('_', ''));
-  return inRange(ms) ? ms : null;
+  const value = Number(text.replaceAll('_', ''));
+  return inRange(value) ? value : null;
+};
+
+/**
+ * The number the variable <name> sets for the run, by the value rule every one is
+ * read by: null when it is unset, and for a value outside the rule the line it stops a run with.
+ * @param {string} name
+ * @param {string} unit what it counts, `milliseconds`
+ * @returns {{value: number|null, error: string|null}}
+ */
+export const runValueOf = (name, unit) => {
+  const raw = process.env[name];
+  const value = raw === undefined ? null : wholeOf(raw);
+  if (raw === undefined || value !== null) return { value, error: null };
+  // An empty value is quoted, so the line shows what was set.
+  return { value: null, error: refused(name, raw === '' ? inspect(raw) : raw, unit) };
 };
 
 // The ms this file's suiteTimeout() recorded, and whether a hosted case has read the timeout.
@@ -72,12 +88,17 @@ export const suiteTimeout = (ms) => {
 export const suiteTimeoutOf = (own = recorded) => {
   // A read value is a taken one: a later suiteTimeout() would not reach its case.
   taken = true;
-  const raw = process.env.WORKKIT_SUITE_TIMEOUT;
-  const run = raw === undefined ? SUITE_TIMEOUT : msOf(raw);
-  // An empty value is quoted, so the line shows what was set.
-  if (run === null) return { timeout: null, error: refused('WORKKIT_SUITE_TIMEOUT', raw === '' ? inspect(raw) : raw) };
-  return { timeout: own ?? run, error: null };
+  const { value, error } = runValueOf('WORKKIT_SUITE_TIMEOUT', 'milliseconds');
+  if (error !== null) return { timeout: null, error };
+  return { timeout: own ?? value ?? SUITE_TIMEOUT, error: null };
 };
+
+/**
+ * The ms this suite's process has in all, for a wait that has to end before the runner ends
+ * the suite: what suiteTimeoutOf answers, but a read of it takes nothing from a later suiteTimeout().
+ * @returns {number}
+ */
+export const suiteLimit = () => recorded || Number(runnerRead) || runValueOf('WORKKIT_SUITE_TIMEOUT', 'milliseconds').value || SUITE_TIMEOUT;
 
 /**
  * The line for a suiteTimeout() call the runner read from the file's text that has
@@ -99,7 +120,7 @@ export const fileTimeout = (text) => {
   const fail = (line, message) => ({ timeout: null, error: `${line}: ${message}` });
   if (first === undefined) return { timeout: null, error: null };
   if (first.args === null || first.args.length !== 1) return fail(first.line, ONE_LITERAL);
-  const ms = msOf(first.args[0]);
+  const ms = wholeOf(first.args[0]);
   if (ms === null) return fail(first.line, refused('suiteTimeout', first.args[0]));
   if (second !== undefined) return fail(second.line, ONCE);
   return { timeout: ms, error: null };

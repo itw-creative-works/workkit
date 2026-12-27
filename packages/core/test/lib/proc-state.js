@@ -20,6 +20,30 @@ const kit = kitModule('proc-state');
  */
 export const alive = (pid) => kit.pidAlive(pid, spawnSync);
 
+// This process's own id, read once.
+let own;
+
+/** This process's id, which no later process that gets its pid has (the kit's `runId`); the pid alone on Windows, where the package reads no start. */
+export const processId = () => {
+  own ??= kit.runId(process.pid, kit.procStart(process.pid, spawnSync));
+  return own;
+};
+
+/**
+ * Whether the process a processId names still runs. A start that cannot be read
+ * now leaves the pid's answer standing, where the kit's `runAlive` reads gone:
+ * a lock's holder taken for gone would be two at once.
+ * @param {string} id
+ * @returns {boolean}
+ */
+export const idLives = (id) => {
+  const pid = id.split('-', 1)[0];
+  if (!alive(Number(pid))) return false;
+  if (id === pid) return true;
+  const start = kit.procStart(pid, spawnSync);
+  return start === null || kit.runId(pid, start) === id;
+};
+
 /**
  * The /proc scan of the group <pgid> leads: each member seen with its state
  * letter, and whether an entry could not be read. Null without /proc, or when

@@ -12,8 +12,13 @@ const { depNamesOf } = require('./dep-names');
 const { readJson } = require('../ship/plan');
 const { relSlashed } = require('./platform');
 
-/** Whether folder `outer` is folder `inner` or holds it, both relative to the root. */
-const holds = (outer, inner) => outer === inner || inner.startsWith(`${outer}/`);
+/**
+ * Whether folder `outer` is `inner` or holds it.
+ * @param {string} outer a folder relative to the root, `.` the root
+ * @param {string} inner a file or folder relative to the root
+ * @returns {boolean}
+ */
+const holds = (outer, inner) => outer === '.' || outer === inner || inner.startsWith(`${outer}/`);
 
 /**
  * The workspace packages the root package.json declares, expanded by
@@ -74,4 +79,4 @@ const excludedFor = (root, pkg) => {
     .sort();
 };
 
-module.exports = { packageGraphOf, excludedFor };
+module.exports = { packageGraphOf, excludedFor, holds };

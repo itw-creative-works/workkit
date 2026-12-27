@@ -50,7 +50,7 @@ describe('the door\'s types', () => {
 
   // Proves the kit helpers' declarations and the toolCase(1) error; not index.d.ts's own errors or Node's types (lib checks off, no @types/node).
   test(
-    'a TypeScript suite using test, start, toolCase, noDisplay and modCase type-checks clean; toolCase(1) is an error',
+    'a TypeScript suite using test, start, toolCase, noDisplay, modCase, a shared seed of both kinds and a shared program type-checks clean; toolCase(1) is an error',
     { skip: !which('tsc') && 'no tsc on PATH, so the shipped types cannot be type-checked' },
     () => {
       const repo = mkTmp('door-types-');
@@ -64,13 +64,17 @@ describe('the door\'s types', () => {
         files: ['good.ts', 'bad.ts'],
       })}\n`);
       fs.writeFileSync(path.join(repo, 'good.ts'), [
-        "import { test, start, toolCase, modCase, noDisplay } from 'workkit-core/test';",
+        "import { test, start, toolCase, modCase, noDisplay, seeded, sharedProgram } from 'workkit-core/test';",
         "test('a case', () => {});",
         "const tool = start('node', ['-e', '']);",
         'void tool.done;',
         "toolCase('t', 'node', ['tool.js'], { cwd: '.', env: { FOO: 'b' }, skip: false });",
         "toolCase('u', 'node', [], { skip: noDisplay({ platform: 'linux', env: { DISPLAY: undefined } }) });",
         "modCase('.');",
+        "seeded((dir: string, size: number) => { void [dir, size]; }, { share: 'plain' })('.', 1);",
+        "void seeded(async (dir: string) => { void dir; }, { share: 'async' })('.').then(() => {});",
+        "const site = sharedProgram('site', { command: 'node', args: ['site.js'], cwd: '.', env: { FOO: 'b' }, timeout: 1, ready: ({ pid, log }) => (log === '' ? undefined : { pid }) });",
+        'void site.then(() => {});',
         '',
       ].join('\n'));
       fs.writeFileSync(path.join(repo, 'bad.ts'), "import { toolCase } from 'workkit-core/test';\ntoolCase(1);\n");

@@ -169,12 +169,13 @@ const { ROOT_PACKAGE } = require('./lib/expand-workspaces');
 const { treeId } = require('./lib/tree-hash');
 const { relIn } = require('./lib/tree-copy');
 const { writeSuiteRecord, writePkgRecord } = require('./lib/records');
-const { narrowedTo, startOf } = require('./lib/narrowed');
+const { narrowedTo, startOf, filtered } = require('./lib/narrowed');
+const {
+  dropHanded, answered, watched, takeBack, goOn,
+} = require('./lib/again');
 const { suiteHold } = require('./lib/hold');
 const { sayAs } = require('./lib/say');
-const {
-  sh, plain, addedTo, shUnstarted,
-} = require('./lib/npm-script');
+const { sh, plain, shUnstarted } = require('./lib/npm-script');
 const { isChangelog, linterPath } = require('../hooks/mods/changelog-guard.js');
 const { lintText } = require('../hooks/mods/commit-gate.js');
 
@@ -247,14 +248,11 @@ const hashOf = (root, pkg) => {
   }
 };
 
-/** Whether the run was narrowed by the runner's `--filter=`. */
-const filtered = (script) => /\s['"]?--filter=/.test(addedTo(script));
-
 /**
- * A test run recorded: hash, run, hash, record, the whole root suite when <pkg>
- * is ''. Hashed before and after on <pkg>'s own id, so an edit made while it
- * runs is never proved; a failed first hash is its own answer, never asked
- * twice. A `stop` aborted by a signal ends it at its next step.
+ * A test run recorded: hash, run, hash, record, the whole root suite when <pkg> is '', which goes on from the runs
+ * before it on the same code (goOn), its recorded time theirs too. Hashed before and after on <pkg>'s own id, so an
+ * edit made while it runs is never proved; a failed first hash is its own answer, never asked twice. A `stop`
+ * aborted by a signal ends it at its next step.
  * @param {string} root
  * @param {string} pkg '' for the root suite, else the package folder (`.` the root)
  * @param {string[]} args npm's `-c <script>`
@@ -266,21 +264,45 @@ const recordedRun = async (root, pkg, args, stop, script = sh) => {
   const halted = () => stop.aborted;
   const words = pkg === '' ? WORDS.suite : WORDS.run;
   const passed = (text) => say(`the ${words.what} passed, but ${text}`);
+  const text = args[1] ?? '';
+  const from = Date.now();
   const before = hashOf(root, pkg);
   if (halted()) return 1;
+  // The root suite's own needs; any other run's is `watch`.
+  const rest = pkg === '' ? await goOn(root, before, from) : null;
+  const watch = pkg === '' ? null : watched(root, pkg, text, from);
   const started = Date.now();
   const rc = await script(args);
   const ms = Date.now() - started;
+  watch?.close();
   // One turn of the loop, so a signal that came before the script's end is seen
   // before its code is read, as bash runs a trap once its command ends.
   await new Promise(setImmediate);
-  if (halted()) return 1;
-  if (rc !== 0) return rc;
-  if (filtered(args[1] ?? '')) {
+  const isStopped = halted();
+  if (isStopped || rc !== 0) {
+    try {
+      await takeBack(root, pkg, before, text);
+    } catch (err) {
+      say(`the ${words.what} did not pass, but a record of ${root} may still call it green: ${err.message}`);
+    }
+    // What ended green in it stands for the next root run only under the same seal; whether its code did stay the same, that run asks.
+    if (rest?.isSealed()) rest.keep(ms);
+    else rest?.drop();
+    return isStopped ? 1 : rc;
+  }
+  // Asked before the file it reads goes.
+  const doubt = rest?.doubt() ?? null;
+  rest?.drop();
+  // A suite it left out may be red, so it never ends as a green one.
+  if (doubt !== null) {
+    passed(`${doubt}, so it counts as failed and no record was written; run npm test again, which runs everything`);
+    return 1;
+  }
+  if (filtered(text)) {
     say('the run passed, but --filter left cases out, so no record was written');
     return 0;
   }
-  const ran = [path.join(root, pkg), args[1] ?? ''];
+  const ran = [path.join(root, pkg), text];
   const { paths, unread } = narrowedTo(...ran);
   if (unread !== undefined) {
     passed(startOf(...ran) === null
@@ -304,7 +326,9 @@ const recordedRun = async (root, pkg, args, stop, script = sh) => {
   }
   let written = false;
   try {
-    written = pkg === '' ? await writeSuiteRecord(root, before, ms) : await writePkgRecord(root, before, pkg, paths);
+    written = pkg === ''
+      ? await writeSuiteRecord(root, before, rest.ms + ms)
+      : await writePkgRecord(root, before, pkg, paths, watch.mark());
   } catch (err) {
     console.error(`records: ${err.message}`);
   }
@@ -436,9 +460,10 @@ const supervisedRun = async (root, rel, args, stop, inRoot) => {
 /**
  * The call. npm appends a narrowed run's arguments to the script text, so only
  * the root's bare script is the whole suite; every other test run is a package
- * run, with no hold and no CHANGELOG check. Under a supervisor already a package
- * run runs here in the foreground, never detached again. A deploy event is
- * workflow/deploy-event.js's, loaded for it alone.
+ * run, with no hold and no CHANGELOG check, and one already green on this code is
+ * answered before anything starts (answered), but for one a root run started. Under a
+ * supervisor already a package run runs here in the foreground, never detached again.
+ * A deploy event is workflow/deploy-event.js's, loaded for it alone.
  * @param {string[]} argv `-c <script>`, `--deploy -c <script>`, or a body's
  * @returns {Promise<number>} the exit code
  */
@@ -449,11 +474,14 @@ const main = async (argv) => {
   // Read once and dropped, so no run this one starts reads it as its own.
   const inRoot = process.env[ROOT_PACKAGE] === '1';
   delete process.env[ROOT_PACKAGE];
+  dropHanded();
   // A git hook hands on its commit's repo and index; the tests' own git calls are for the folder they run in.
   dropRepoVars();
   const at = packageOf(process.env, process.cwd());
   if (at === null) return plain(argv);
-  if (at.rel !== '.' || (argv[1] ?? '') !== (process.env.npm_lifecycle_script || '')) {
+  const script = argv[1] ?? '';
+  if (at.rel !== '.' || script !== (process.env.npm_lifecycle_script || '')) {
+    if (!inRoot && await answered(at.root, at.rel, script)) return 0;
     if (isSupervised(process.env)) return trapped((stop) => supervisedRun(at.root, at.rel, argv, stop, inRoot));
     return packageRun(at.root, at.rel, argv);
   }

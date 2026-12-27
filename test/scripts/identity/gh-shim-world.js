@@ -1,14 +1,16 @@
-// The worlds gh-shim.test.js runs the shim in: a scratch kit with its repos, roster and token cache, the same with the
-// repo opted in, and the session's records and passes in it. Beside them, the real `gh` that reads the text it was
-// handed, and the read of what a temp folder still holds.
+// The worlds gh-shim.test.js runs the shim in: a scratch kit they share, with repos, a roster and a token cache of each
+// one's own, the same with the repo opted in, and the session's records and passes in it. Beside them, the real `gh` that
+// reads the text it was handed, and the read of what a temp folder still holds.
 
 const fs = require('fs');
 const path = require('path');
-const { mkTmp } = require('../../lib/harness');
+const { mkTmp, seeded } = require('../../lib/harness');
 const {
-  gitPath, jsPath, homeEnv, stubToolJs, spawnSync,
+  gitPath, jsPath, homeEnv, stubToolJs,
 } = require('../../lib/platform');
-const { mkOriginRepo, OPT_IN_SHAPES } = require('../../lib/git-repo');
+const {
+  mkOriginRepo, initRepo, gitIn, writeAt, TESTER, OPT_IN_SHAPES,
+} = require('../../lib/git-repo');
 const { mkRosterHome } = require('../../lib/roster');
 const { writeLogin, useTokenService, scratchKit } = require('../../lib/identity');
 const { grantLines } = require('../../lib/ship-pass');
@@ -23,23 +25,40 @@ const CACHED = {
 // A token URL nothing listens on, for the worlds whose cases never reach the service.
 const NO_SERVICE = 'http://127.0.0.1:9/token';
 
+// A planted .env value.
+const SECRET = 'sup3rSecretValue_9f2a';
+
+// The rostered repo of a gate world: opted in, a test script, a .env holding SECRET, all in one commit.
+const seedGate = seeded((seed) => {
+  initRepo(seed, { config: TESTER, origin: 'https://github.com/acme/rostered.git' });
+  writeAt(seed, '.workkit/settings.json', OPT_IN_SHAPES.current);
+  writeAt(seed, 'package.json', '{ "private": true, "scripts": { "test": "workkit test" } }\n');
+  writeAt(seed, '.env', `API_SECRET=${SECRET}\n`);
+  const env = homeEnv(mkTmp('wk-gh-shim-home-'), { PATH: process.env.PATH });
+  gitIn(seed, env, 'add', '-A');
+  gitIn(seed, env, 'commit', '-q', '-m', 'init');
+});
+
+// The one kit every world's shim is of: running it writes nothing there.
+let kit = null;
+
 /**
  * A scratch kit, three repos and a home whose roster enables two of them:
  * `rostered` (acme/rostered) and `other` (other/rostered); `unrostered`
  * (acme/unrostered) is on no roster. `signedIn: false` leaves no login file,
  * `cache: false` leaves the client nothing cached, and `tokenUrl` is the
- * service the settings name.
+ * service the settings name. The kit is the one all worlds share, but with
+ * `ownKit`, for a case that changes it; `gate` makes `rostered` mkGateWorld's.
  */
-const mkWorld = ({ signedIn = true, cache = true, tokenUrl = NO_SERVICE } = {}) => {
+const mkWorld = ({
+  signedIn = true, cache = true, tokenUrl = NO_SERVICE, ownKit = false, gate = false,
+} = {}) => {
   const root = mkTmp('wk-gh-shim-');
-  const kit = scratchKit();
+  const shimKit = ownKit ? scratchKit() : (kit ??= scratchKit());
 
-  const repo = (name, slug) => {
-    const dir = path.join(root, name);
-    fs.mkdirSync(dir);
-    return mkOriginRepo(dir, `https://github.com/${slug}.git`);
-  };
-  const rostered = repo('rostered', 'acme/rostered');
+  const repo = (name, slug) => mkOriginRepo(path.join(root, name), `https://github.com/${slug}.git`);
+  const rostered = gate ? path.join(root, 'rostered') : repo('rostered', 'acme/rostered');
+  if (gate) seedGate(rostered);
   const other = repo('other', 'other/rostered');
   const unrostered = repo('unrostered', 'acme/unrostered');
 
@@ -59,12 +78,9 @@ const mkWorld = ({ signedIn = true, cache = true, tokenUrl = NO_SERVICE } = {}) 
     }
   }
   return {
-    root, shim: path.join(kit, 'workflow', 'identity', 'gh'), home, rostered, other, unrostered,
+    root, shim: path.join(shimKit, 'workflow', 'identity', 'gh'), home, rostered, other, unrostered,
   };
 };
-
-// A planted .env value.
-const SECRET = 'sup3rSecretValue_9f2a';
 
 /**
  * mkWorld with the rostered repo opted in and committed: its settings, a root
@@ -72,28 +88,8 @@ const SECRET = 'sup3rSecretValue_9f2a';
  * `touched: true` leaves an untracked test file, test/a.test.js, no record covers.
  */
 const mkGateWorld = ({ touched = false } = {}) => {
-  const world = mkWorld();
-  const git = (...args) => {
-    const res = spawnSync('git', args, { cwd: world.rostered, encoding: 'utf8', env: homeEnv(world.home, { PATH: process.env.PATH }) });
-    if (res.status !== 0) throw new Error(`git ${args.join(' ')}: ${res.stderr}`);
-  };
-  const files = {
-    '.workkit/settings.json': OPT_IN_SHAPES.current,
-    'package.json': '{ "private": true, "scripts": { "test": "workkit test" } }\n',
-    '.env': `API_SECRET=${SECRET}\n`,
-  };
-  for (const [rel, body] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(world.rostered, rel)), { recursive: true });
-    fs.writeFileSync(path.join(world.rostered, rel), body);
-  }
-  git('config', 'user.email', 'test@example.com');
-  git('config', 'user.name', 'Test');
-  git('add', '-A');
-  git('commit', '-q', '-m', 'init');
-  if (touched) {
-    fs.mkdirSync(path.join(world.rostered, 'test'));
-    fs.writeFileSync(path.join(world.rostered, 'test', 'a.test.js'), 'module.exports = async () => ({ passed: 1, failed: 0 });\n');
-  }
+  const world = mkWorld({ gate: true });
+  if (touched) writeAt(world.rostered, 'test/a.test.js', 'module.exports = async () => ({ passed: 1, failed: 0 });\n');
   return world;
 };
 

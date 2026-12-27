@@ -1,7 +1,7 @@
 # workkit-core
 
 - The test runner and test library of [workkit](https://github.com/itw-creative-works/workkit), as an npm package.
-- It runs every suite in parallel worker processes, prints each suite's output whole and in order, and ends on one totals line.
+- It runs every suite in parallel worker processes, the slowest first, prints each suite's output whole as it ends, and ends on one totals line.
 
 ## Use it
 
@@ -15,7 +15,8 @@ npm i -D workkit-core
 { "scripts": { "test": "workkit test" } }
 ```
 
-- A package whose suites share one service (an emulator, a seeded store) runs them one at a time with `--pool=1` in that script, and renames no file:
+- Suites that need one service (an emulator, a seeded store) start it once for the run through `sharedProgram` (below), each in a part of its own on it, and still run side by side.
+- A package whose service has no such parts runs its suites one at a time with `--pool=1` in that script, and renames no file:
 
 ```json
 { "scripts": { "test": "workkit test --pool=1" } }
@@ -43,6 +44,9 @@ npm i -D workkit-core
   - Outside a git work tree, or with no `git` on the PATH, nothing is skipped as ignored. Any other git failure stops the run with git's message, but a path after `--` git cannot answer for (one through a link, say) reads as not ignored.
   - No folder name is special: `test/`, `tests/` and `lib/` are read like any other.
   - A suite's printed name is its path from the start folder, with `/` on every platform (`test/hooks/x.test.js`).
+- The suites that run side by side, the parallel wave, start by how long each last took, the longest first, a suite with no time before them all. At `--pool=1` the order is by name.
+  - A suite's block prints whole as soon as it ends, under its name and its time, `▶ test/x.test.js (1.2s)`. The failures and the skipped cases below the totals are listed by suite name.
+  - Each run keeps its suites' times in `~/.cache/workkit/test-times/<package name>.json` (the folder's name where there is none), one write at its end. A run under `--filter` writes none, and one with `WORKKIT_TEST_SHARE=off` neither reads nor writes them.
 - A suite named `*.serial.test.js` (`.mjs` and `.cjs` too) runs alone, after the parallel wave: the serial suites run one at a time, in sorted order, whatever the width `--pool` sets.
 - The runner runs Node suites and nothing else, and reads no list file. A case that must not run on a machine skips itself in its own suite.
 - A path after `--` is read from the start folder too, a `\` in it read as `/`: a suite file, or a folder naming every suite under it by the bare run's rule.
@@ -112,15 +116,28 @@ toolCase('the end-to-end run', process.execPath, ['e2e/run.js']);
     - A child the suite starts detached leads its own group, so it is the suite's own to end.
   - Once the suite's own process exits, the worker waits one grace for its output to close, then reports; a child the suite left running is left alive.
   - A suite whose own process stays alive (an open server) waits for the timeout. So a case closes what it opens in `t.after` or an `after` hook.
+- Each suite file has a memory limit, with all that runs in its process group: `WORKKIT_SUITE_MEMORY=<MB>` in the run's environment, else 8192 MB, or half of the computer's memory where that is less.
+  - The value follows the timeout's rule; one off it fails the run before any suite starts: `WORKKIT_SUITE_MEMORY must be a positive whole number of megabytes, got <value>`.
+  - The runner looks every 2 seconds (every 10 on Windows) at the memory of each worker's process group and the output it holds for it. One past the limit is ended as a timeout ends it, and the run goes on; where no look could be made, a line after the totals says so.
+    - Its file is one failure, `run <suite>`: `took more than <n> MB of memory (<m> MB seen); last output: ...`, and its block holds the last 1 MB of its output.
+  - A child the suite starts detached leads its own group, so it is not counted. How the looking works and what it costs: [docs/tests.md](https://github.com/itw-creative-works/workkit/blob/main/docs/tests.md), § The kit's runner.
+- `WORKKIT_TEST_DONE=<file>`, which the workkit plugin's script shell sets for a bare `npm test` in a Claude Code session, names the file of what ended green on exactly this code since its last full green run.
+  - The run leaves those suites and workspace packages out, says so first, and adds each one it runs as it ends; one that skipped a case is not green there, so it runs again. One that was red before and is green now is named after the totals: `red before, green now with no change: <suite or package>`.
+  - A script may call the runner several times: a call under another variable, filter, folder or Node version goes on from its own ends. Two calls alike in all of these cannot be told apart, so each of them runs everything.
+  - The runner takes the variable out of its environment at its start, so no suite and no package's run reads it. Unset, the run is whole.
 - `WORKKIT_TEST_SUMMARY=<file>`, which `workkit proof red` sets for its command and a root run sets for each workspace package it starts, has the run add one line to that file on every exit it makes itself: `{"passed":<n>,"failed":<n>}`, the totals line's counts, the packages' included.
   - A forced end (`SIGKILL`, any signal on Windows) writes none.
   - A run that stops before any suite ran writes both as 0. Unset, no file is written.
   - The runner takes the variable out of its environment at its start, so a run a suite starts writes no line.
 - `WORKKIT_TEST_NO_MATCH=<file>`, which a root run sets for each workspace package it starts under a filter, has a run that ends with no matching case add one line to that file: the filter text, as a JSON string.
   - The runner takes it out of its environment at its start, as it does the summary file's, so a run a suite starts writes none.
+- `WORKKIT_TEST_SKIPS=<file>`, which the workkit plugin's script shell sets for a run in a Claude Code session that is not the bare root's, has a run that reaches its totals add one line to that file: how many cases it skipped, a workspace package that skipped any counting one.
+  - The runner takes it out of its environment at its start, as it does the summary file's.
 - `WORKKIT_ROOT_PACKAGE=1`, which a root run sets for each workspace package it starts, tells the kit's script shell to save no log of that package's run: the root run's saved log already holds the package's block.
 - `WORKKIT_TEST_COVERED=1`, which a root run sets for each workspace package it starts, tells that package's run that its first worker is counted in the root's part of the shared cores.
   - The runner takes it out of its environment at its start, so a run a suite starts never reads it.
+- `WORKKIT_TEST_FOLDER=<folder>`, which the runner sets for its suites and for each workspace package it starts, names the folder the run's suites share what they need in (`seeded` with a `share`, `sharedProgram`, below).
+  - The runner and the library take it out of their environment as they load, so a run or a program a suite starts never reads it. The folder goes when the run ends.
 - Every suite runs on Node's own runner, through its `run()`; no file's text is read to pick a shape, and the runner reads a file's text for its `suiteTimeout` call alone.
   - Its block heads a case with its `describe` path, `[outer › inner]`, and prints one line per case: `✓ name`, `✗ name`, or `⊘ name: reason` for a skip or a todo.
   - Under a failed case: each distinct message down its error's `cause` chain, one per line, then the first stack frame in the suite file found along that chain, so a timed-out `t.waitFor` prints `waitFor() timed out`, its last look's assertion and that assertion's line. A failed hook prints its thrown message.
@@ -196,6 +213,35 @@ describe('render', { skip: needs('ffmpeg') }, () => {
 - Scratch and worlds: `mkTmp(prefix)`, a temp folder removed at exit; `seeded(build)`, a folder built once per process and copied per case.
   - `mkTmp`'s folder is named `<prefix>workkit-<pid>-<tag>.<six characters>`, the tag a check computed from the pid, so one a killed run left says which process it was. The workkit plugin's daily cleanup removes it a day on.
   - A seed holds no Windows junction (npm's link to a workspace package is one): the copy turns it into a real folder, so make such a link in each copy.
+  - `seeded(build, { share: '<name>' })` builds the folder once for the whole run, by the first suite that asks for that name and shape, while every other waits for it and copies it. One name is one build.
+    - An `async` build needs a `share`, else the copy throws, and makes the copier `async` too. A build that throws fails its caller, and the next caller builds.
+  - A link inside a seed is relative and stays inside it: an absolute one would lead every copy to the one seed.
+- A program the suites of a run share, an emulator or a server: `sharedProgram(name, { command, args, cwd, env, ready, timeout })`, started once per run by the first suite that asks:
+
+```js
+const fs = require('node:fs');
+const { before, sharedProgram } = require('workkit-core/test');
+
+let app;
+before(async () => {
+  app = await sharedProgram('server', {
+    command: process.execPath,
+    args: ['server.js'],
+    ready: ({ log }) => {
+      const port = /port (\d+)/.exec(fs.readFileSync(log, 'utf8'))?.[1];
+      return port && { url: `http://127.0.0.1:${port}` };
+    },
+  });
+});
+```
+
+  - `ready({ pid, log })`, plain or `async`, gets the program's pid and the path of the log file its output goes to. Its answer is awaited, and it is asked again and again until that is anything but `undefined`.
+    - A throw or a rejection fails that caller at once, with the reason and the end of the log. So a `fetch` that may fail while the program starts catches that: `const res = await fetch(url).catch(() => undefined);`.
+  - It resolves that answer, plain JSON, to every caller of every suite. Each suite uses a part of its own on the program (a project id, a database, an account), since what a case changes is never shared.
+  - A program that ends first, or is not ready after `timeout` ms (`SPAWN_TIMEOUT`), fails that caller with the end of its log, and the next caller starts it again.
+  - The command stays in the foreground: once its first process ends, what that left in its process group is ended too. One that dies in the middle of the run fails the next caller alike, and the caller after that one starts it again.
+  - It ends with its whole process group when the run does, within a few seconds even when the runner was killed.
+- A name is shared across a workspace root's run and its packages. A run a suite starts shares nothing with it, and a suite run by `node <file>` shares with nobody and ends its programs at its exit.
 - The runner's per-file timeout: `SUITE_TIMEOUT`, and a file's own `suiteTimeout(<ms>)` (above); the grace it waits for a suite's output after its exit, and for a workspace package's after its `npm` exits: `PIPE_GRACE_MS`.
 - Processes on one timeout (`SPAWN_TIMEOUT`, 60000 ms, the default `timeout` of `run` and `start`): `run`, `start` (with `end()` climbing SIGINT, SIGTERM, SIGKILL), `endTree`, `endGroup` (the same ladder over a detached leader's group), `groupLives` (whether that group still has a member), `alive`, `readPid`, `pidIn` (the pid a file holds, or 0 while it is absent, empty or not yet a whole number).
   - `run(cmd, args, { cwd, env, input, timeout })` and `start(cmd, args, { cwd, env, input, stdin, timeout, detached })` take those options alone: any other key throws at the call, before any child starts, `run() takes cwd, env, input and timeout, not <name>` or `start() takes cwd, env, input, stdin, timeout and detached, not <name>`.

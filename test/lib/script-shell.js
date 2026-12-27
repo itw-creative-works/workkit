@@ -5,16 +5,16 @@
  * package record every other green test run leaves, and npm's script shell as
  * setup wires it (the wrapper, or on Windows the built executable), and the
  * env a `workkit` verb runs npm under (wiredNpmEnv). The wrapper is also started
- * with no npm, over the call npm would make (npmCall, asNpm).
+ * with no npm, over the call npm would make (npmCall, asNpm, testCall).
  * Consumers: test/scripts/script-shell.test.js, script-shell-deploy.test.js, script-shell-detached.test.js,
- * suite-hold.test.js, prove.test.js, git-vars.test.js and workkit-cli/test-verb.test.js.
+ * again.test.js, test-again.test.js, test-resume.test.js, suite-hold.test.js, prove.test.js, git-vars.test.js and workkit-cli/test-verb.test.js.
  */
 
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
-const { mkTmp, SPAWN_TIMEOUT } = require('./harness');
+const { mkTmp, seeded, SPAWN_TIMEOUT } = require('./harness');
 const {
   IS_WINDOWS, NODE_DIR, NO_RC, SYSTEM_PATH, WINDOWS_CSC, shellPath, jsPath, gitPath, which, joinPath, homeEnv,
   spawnBash,
@@ -78,7 +78,8 @@ const scratchNpmrc = (shell) => {
 
 const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
 
-const git = (dir, ...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
+// git's own maintenance is off: a commit in a scratch repo starts no second git to tidy it.
+const git = (dir, ...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', ...args],
   { cwd: dir, encoding: 'utf8' }).stdout.trim();
 
 const writeJson = (file, value) => {
@@ -114,6 +115,27 @@ const mkRepo = (pkg, extra = {}) => {
   git(dir, 'commit', '-q', '-m', 'seed');
   git(dir, 'remote', 'add', 'origin', FIXTURE_ORIGIN);
   return dir;
+};
+
+/**
+ * mkRepo's repo built once per process: the function it returns copies it into
+ * a scratch folder of its own and answers that folder. A file of <extra> that
+ * the repo's .gitignore names is there in each copy, uncommitted. It has no origin,
+ * so a run in it asks GitHub for nothing.
+ */
+const repoSeed = (pkg, extra) => {
+  const copy = seeded((seed) => {
+    const repo = mkRepo(pkg, extra);
+    git(repo, 'remote', 'remove', 'origin');
+    // git's own sample hooks, more files than the repo's.
+    fs.rmSync(path.join(repo, '.git', 'hooks'), { recursive: true, force: true });
+    fs.cpSync(repo, seed, { recursive: true });
+  });
+  return () => {
+    const dir = mkTmp('script-shell-');
+    copy(dir);
+    return dir;
+  };
 };
 
 /**
@@ -197,6 +219,18 @@ const asNpm = (repo, call, over = {}, args = '') => {
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
 };
 
+/**
+ * `npm test` in the package folder <dir>, `npm test -- <words>` when given any,
+ * with no npm run: the wrapper over the env npm would hand it, spelled here,
+ * with <extra> laid over the world's env.
+ */
+const testCall = (world, dir, words = '', extra = {}) => asNpm(dir, {
+  ...world.env,
+  npm_lifecycle_event: 'test',
+  npm_lifecycle_script: JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).scripts.test,
+  npm_package_json: path.join(dir, 'package.json'),
+}, extra, words && ` ${words}`);
+
 /** Every line a run printed: a detached run relays its body on stdout, so a line is read from both streams. */
 const linesOfBoth = (res) => linesOf(`${res.out}\n${res.err}`);
 
@@ -216,6 +250,13 @@ const assertRecord = (text, tree, msg) => {
 /** The package record's lines for <repo> in <world>, or undefined. */
 const packaged = (world, repo) => pkgRecord(world.workflowHome, repo);
 
+/** The files under <world>'s machine folder that hold <text>, each by its path from there: what the kit wrote down of it. */
+const writtenDown = (world, text) => fs.readdirSync(world.workflowHome, { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile())
+  .map((entry) => path.join(entry.parentPath, entry.name))
+  .filter((file) => fs.readFileSync(file, 'utf8').includes(text))
+  .map((file) => path.relative(world.workflowHome, file));
+
 /**
  * The env a `workkit` verb runs npm under in <world> (a script-shell world or a
  * git-repo one): the world's own, npm beside this node, and a scratch user
@@ -231,6 +272,6 @@ const wiredNpmEnv = (world) => ({
 
 module.exports = {
   WRAPPER, EXE_CLAUDE_HOME, KIT_HOOKS, wireShell, scratchNpmrc, wiredNpmEnv,
-  cleanup, git, wrapperMissing, skipWithoutWrapper, mkRepo, mkWorld, npm, npx, recorded, assertRecord, packaged,
-  nodeAt, DUMP_JS, DUMPING, npmCall, asNpm, linesOfBoth,
+  cleanup, git, wrapperMissing, skipWithoutWrapper, mkRepo, repoSeed, mkWorld, npm, npx, recorded, assertRecord, packaged, writtenDown,
+  nodeAt, DUMP_JS, DUMPING, npmCall, asNpm, testCall, linesOfBoth,
 };

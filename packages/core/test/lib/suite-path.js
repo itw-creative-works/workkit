@@ -12,8 +12,8 @@ const POOL_FLAG = '--pool';
 const needsLine = (flag, what) => `${flag} needs a ${what}`;
 const poolNotWhole = (value) => `${POOL_FLAG} must be a whole number, 1 or more, got ${value}`;
 
-// A character that makes a part of a path a pattern.
-const PATTERN_CHAR = /[*?[{]/;
+// A character that makes a part of a path a pattern, in a suite path and in a package.json's (the kit's workflow/lib/seal.js).
+export const PATTERN_CHAR = /[*?[{]/;
 
 /**
  * The absolute path a written suite path names from the start folder, a `\`

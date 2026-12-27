@@ -57,7 +57,7 @@ const packedRepo = () => {
 // words, the helpers Node has no equal for, the timeouts, the app seam, and the rest.
 const DOOR_EXPORTS = [
   'describe', 'test', 'it', 'before', 'after', 'beforeEach', 'afterEach', 'mock',
-  'mkTmp', 'seeded', 'alive', 'readPid', 'run', 'start', 'endTree', 'endGroup', 'groupLives',
+  'mkTmp', 'seeded', 'sharedProgram', 'alive', 'readPid', 'run', 'start', 'endTree', 'endGroup', 'groupLives',
   'needs', 'noDisplay', 'SPAWN_TIMEOUT', 'SUITE_TIMEOUT', 'CASE_TIMEOUT', 'suiteTimeout',
   'CASE_INDENT', 'PIPE_GRACE_MS', 'POOL', 'WORKKIT_DIR', 'findSuites', 'modCase', 'toolCase', 'pidIn', 'waitTimedOut', 'suiteName',
   'indentRest', 'indentWriter', 'EVENT_PREFIX', 'eventLine', 'parseEventLine', 'appCases',

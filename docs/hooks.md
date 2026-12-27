@@ -70,7 +70,7 @@
   - every other handler asks `folderOpted` in `hooks/mods/guards.js`, the repo holding one folder.
 - The guards outside the module ask the session rule, `sessionJudges` in `hooks/mods/gate.js`, of the repo the call acts in: `CLAUDECODE=1`, `WORKKIT_HOOKS_OFF` not `1`, and that repo opted in.
   - They are the `gh` shim's, the `git` shim's and git's hooks'.
-  - `judgedAt(rule, env, root, read)` beside it asks a rule at a repo root, its settings file read: the session rule for the git judge (`judged` in `workflow/githooks/judge.js`), the `gh` shim's session half (`workflow/identity/call.js`) and the full-suite hold (`workflow/lib/hold.js`).
+  - `judgedAt(rule, env, root, read)` beside it asks a rule at a repo root, its settings file read: the session rule for the git judge (`judged` in `workflow/githooks/judge.js`), the `gh` shim's session half (`workflow/identity/call.js`), the full-suite hold (`workflow/lib/hold.js`) and the runs that go on from an earlier one (`workflow/lib/again.js`).
   - **The deploy check** (§ `safety:ship-guard`) asks the same rule with `WORKKIT_HOOKS_OFF` unread, `deployJudges` beside it: in a Claude session of an opted-in repo a deploy needs the owner's word, the switch on or off.
     - npm's script shell at a deploy run's events, below the Node floor too, and the ship's preflight for its deploy stage ask it (`judged(root, deployJudges)` in `workflow/githooks/judge.js`).
     - An `npx` or `npm exec` call of the repo's deploy command is such an event, told before its first step. Where the check does not rule, in no Claude session or a repo that has not opted in, no `npx` call is compared and no Node starts.
@@ -2498,6 +2498,7 @@
   - the package record covers every touched test file, each by a line of its own package on that package's own id (`pkgProved`):
     - `<id> <pkg>`, a whole run's, covers every file of the package;
     - the same with a tab and a path after it for each path of a narrowed run covers those files, and every file below a folder among them.
+    - A line's mark, its last field, which starts with `/`, is npm's script shell's own: it tells whether a later run may be answered from the line, by a stricter rule than this one, and the guard passes over it.
 - Each package must hold its own line: the root's `.` never covers a nested package's file, nor a nested package's line the root's.
 - A touched test file with no green run blocks the flip. The block counts and lists those files alone, under their package, as a hint, never a ready command.
   - The block asks for that package's own tests: `npm test -- <files>` run from its folder, with the paths in the form its runner takes.
@@ -2511,6 +2512,8 @@
   - The full-suite hold on that run (`suiteHold` in `workflow/lib/hold.js`) is unchanged.
 - The guard writes no record: npm's script shell (`workflow/script-shell.js`) writes the package record for every green `test` event but the bare root run, on the package's own id.
   - It writes none with `CI` set, under the runner's `--filter`, or for a run given a word that names no file or folder of the package (spec § The proof).
+  - A `test` event that ends red or is stopped takes its paths' lines on that id out again, a bare root run all of the root's own. So a file that was green on this code and red since blocks the flip.
+  - A run answered from the record, since its files are green on this code already, writes nothing and leaves the lines as they are.
   - The record's lines, its lock and its writer `writePkgRecord`: `workflow/README.md`, the `lib/records.js` entry.
   - The guard reads it at `pkgMarkerPath` in `hooks/mods/markers.js`.
 - A package's id is the working tree less the workspace packages it neither is, holds, sits in, nor depends on, directly or through other workspace packages.

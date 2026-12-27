@@ -33,7 +33,10 @@
 | `lib/leftovers.js` | The daily cleanup of what the kit left on this machine, in every repo at once: `node leftovers.js start`, which `workflow:standards` runs, and the run it starts in the background, CJS |
 | `lib/owned-temp.js` | The name of a temp folder or file the kit owns, `<prefix>workkit-<pid>-<tag>.<six characters>`, made (`ownedTemp`, `ownedFolder`) and read back (`tempOwner`), CJS, requiring nothing beyond Node |
 | `lib/records.js` | The suite and package records' writes and reads, the rules in `hooks/mods/suite.js` bound to the disk, CJS |
-| `lib/narrowed.js` | What a test run was narrowed to, read off the words npm added to the package's script (`narrowedTo`), by the path rules of the kit's runner, CJS |
+| `lib/narrowed.js` | What a test run is narrowed to, read off the words npm added to the package's script (`narrowedTo`, `filtered`), by the path rules of the kit's runner, CJS |
+| `lib/again.js` | What a test run in a Claude session need not do again on exactly the same code: a run answered from the package record, and a root run that goes on after a red one, CJS |
+| `lib/seal.js` | The seal, what a run knows beside the code's id: the Node version, the environment, the installed packages, the tracked files under `.workkit` and the built files, one text per part, CJS |
+| `lib/code-files.js` | The files of the code a package's id covers (`codeOf`), and the first of them, or of their folders, written on disk since a moment (`writtenSince`), CJS |
 | `lib/workspaces.js` | The workspace packages a package's tree id leaves out |
 | `lib/dep-names.js` | The names a `package.json` depends on across its four dependency fields (`depNamesOf`), CJS, requiring nothing: the publish plan, `lib/workspaces.js` and `lib/repo.js` read it |
 | `lib/expand-workspaces.js` | The expansion of a root's `workspaces` the publish plan, `lib/workspaces.js` and workkit-core's runner share, and the mark a root run's package carries |
@@ -45,7 +48,7 @@
 | `lib/saved-runs.js` | Each test run's whole output saved in a log of its own, named by the start recorded at its launch, the newest 20 kept; the launch-and-save every test run goes through, a narrowed run's slot cleared, and a repo's narrowed runs left behind cleared, CJS |
 | `lib/body.js` | A detached Node body's end: its last line `<prefix>: exit <code>`, its signal codes, and a run's answer read against that line, CJS |
 | `lib/lock.js` | The lock folder's rules: the claim, a run lock's mark, its retire and adopt, the plain mutex and the state mutex's path, the marker write, its locked edit, the markers' sweep and the old-file sweep under it, CJS, requiring `lib/run.js`, `lib/read.js` and `lib/proc-state.js`, `lib/write.js` only for the marker write, and `hooks/mods/markers.js` only for the sweep |
-| `lib/proc-state.js` | A process's state: its `/proc` fields, whether it ended and waits uncollected, and whether it still runs (`pidAlive`, the kit's one rule for that), CJS, requiring nothing beyond Node; a program it starts goes through the starter its caller hands it |
+| `lib/proc-state.js` | A process's state: its `/proc` fields, whether it ended and waits uncollected, and whether it still runs (`pidAlive`, the kit's one rule for that), and what starts the reader of the Windows process table (`windowsTableStart`), CJS, requiring nothing beyond Node; a program it starts goes through the starter its caller hands it |
 | `lib/run-id.js` | A run's id, which no later process reusing the process id matches: the process id with its process's start (`runId`), the start as each platform reads it (`procStart`), whether the run still goes (`runAlive`), and the runs a program stands in (`WORKKIT_RUN`: `standingRuns`, `withRun`), CJS |
 | `lib/session-pass.js` | The owner passes of the session, for the engine's own programs: the facts a guard reads (`sessionFacts`), which the ship and `deploy-event.js` take a grant with, and one pass edited under its lock (`editSessionPass(name, cwd, edit)`, null or why it could not be written), which the ship's end and `batch go` use, CJS |
 | `lib/npm-script.js` | What npm's script shell does with the script npm hands it, shared by its test run and its deploy run: the script run with this process's streams (`sh`) or in the stead of `exec sh` (`plain`), and what npm appended to the package's own script (`addedTo`), CJS |
@@ -61,9 +64,10 @@
 | `lib/scratch.js` | The scratch folder's one frame, `withScratch(run, prefix, unmade)`: a folder under the temp folder made for one piece of work, named by its owner, and removed whatever the work did, CJS, requiring only `lib/owned-temp.js` |
 | `lib/node-merged.js` | A Node program run whole by the running Node, `runMerged(args, cwd)`: its stdout and stderr in the one order they came, answered as `{ rc, out }`; its users the home repo's heal (`home/install.js`) and the kit's own `scripts/after-release.js`, CJS, requiring `lib/run.js`, `lib/scratch.js` and `hooks/mods/text.js` |
 | `lib/git.js` | The git reads the kit's Node scripts share, and the drop of the variables that name one repo (`dropRepoVars`), CJS, requiring only `lib/run.js` |
-| `lib/pause.js` | The one blocking wait the kit's Node shares, a poll loop's or a retry's, CJS: `pause(ms)` blocks through `Atomics.wait`, with no child process; from async code (`whileHeld` under `attachRun`, `takeRunLock`, `saveLeft`) it holds the event loop; its users: `identity/rest-pr.js`, `ship/releases.js`, `lib/tree-copy.js`, `lib/say.js`, `lib/held.js`, `workkit/token.js` |
-| `lib/held.js` | A file step on a run's files tried again while Windows holds the file for another process (`whileHeld`), and a file removed that way (`removeHeld`), CJS, requiring only `lib/pause.js` |
-| `lib/day.js` | A day in the local calendar, `today(now)`, the one spelling of a dated line the kit's Node commands share, CJS, requiring `hooks/mods/log.js` for its `pad` |
+| `lib/whole-write.js` | The write of a file a reader must never see half-written (`writeWhole`), and what it stands on: the blocking wait (`pause`), a file step tried again while Windows holds the file (`whileHeld`) and a write's temp name (`tempOf`), CJS, requiring nothing beyond Node (the `lib/whole-write.js` entry) |
+| `lib/pause.js` | The one blocking wait the kit's Node shares, a poll loop's or a retry's, CJS: `pause(ms)` of `lib/whole-write.js` blocks through `Atomics.wait`, with no child process; from async code (`whileHeld` under `attachRun`, `takeRunLock`, `saveLeft`) it holds the event loop; its users: `identity/rest-pr.js`, `ship/releases.js`, `lib/tree-copy.js`, `lib/say.js`, `workkit/token.js` |
+| `lib/held.js` | A file step on a run's files tried again while Windows holds the file for another process (`whileHeld`), and a file removed that way (`removeHeld`), CJS, requiring only `lib/whole-write.js` |
+| `lib/day.js` | A day in the local calendar, `today(now)`, the one spelling of a dated line the kit's Node commands share, and a moment to the minute, `minuteOf(at)`, CJS, requiring `hooks/mods/log.js` for its `pad` |
 | `lib/interrupt.js` | An end signal held off for a run that must clean up first, as a shell's EXIT trap lets a script: the run stops, cleans up, then ends by that same signal (on Windows, by its code), CJS, requiring `lib/run.js` and `lib/detach.js` |
 | `lib/say.js` | The line helpers the kit's Node commands share, CJS, requiring only `lib/pause.js` at load, and `hooks/mods/text.js` at an `errLine` call |
 | `lib/read.js` | The read of a file that may not be there, CJS, requiring nothing beyond Node |
@@ -75,8 +79,8 @@
 | `lib/checks-leaves.js` | The kit's one reader of a workflow file's keys, `checksLeaves(text)`, one `<path>\t<value>` line per key, and `splitLeaf(line)`, one such line as its trimmed keys and its value, CJS, requiring nothing of the kit: `standards/checks.js`, `ship/caller.js` and `ship/triggers.js` read through it |
 | `lib/step-value.js` | The one append a CI step's value takes (`appendTo`), to the file `GITHUB_ENV` or `GITHUB_OUTPUT` names, for the scripts under `.github/scripts/`, CJS, requiring only `lib/say.js` |
 | `lib/io.js` | The real machine as the hooks module's io (`ioIn(env)`, the twin of `hooks/engine.js`'s `ioOf`), for the `gh` shim's gate, git's hooks' judge, the `status:building` reads and the ship's and `review covers`' marks reads, CJS, requiring `lib/run.js`, `lib/git.js`, `lib/read.js` and `lib/lock.js`, and `hooks/mods/facts.js` and `log.js` only for a marker's edit |
-| `lib/write.js` | The write of a file through its temp file (`tempOf`, `lib/temp.js`) and a rename (`writeWhole`), and a JSON file changed whole on it (`editJson`), CJS, requiring `lib/voice.js`, `lib/platform.js`, `lib/read.js`, `lib/link.js`, `lib/held.js` and `lib/temp.js` (the `lib/write.js` entry) |
-| `lib/temp.js` | A write's temp file `<file>.tmp.<pid>`, the one home of that form (`tempOf`), and the ones killed writes left, of one file (`leftTemps`) or in a whole folder (`leftTempsIn`), a write still in flight never among them, CJS, requiring `lib/run.js`, `lib/proc-state.js` and `lib/read.js` (the `lib/temp.js` entry) |
+| `lib/write.js` | The write of a file through its temp file and a rename (`writeWhole`, `lib/whole-write.js`'s), and a JSON file changed whole on it (`editJson`), CJS, requiring `lib/voice.js`, `lib/platform.js`, `lib/read.js`, `lib/link.js` and `lib/whole-write.js` (the `lib/write.js` entry) |
+| `lib/temp.js` | A write's temp file `<file>.tmp.<pid>` (`tempOf`, `lib/whole-write.js`'s), the judge of that form, and the ones killed writes left, of one file (`leftTemps`) or in a whole folder (`leftTempsIn`), a write still in flight never among them, CJS, requiring `lib/whole-write.js`, `lib/run.js`, `lib/proc-state.js` and `lib/read.js` (the `lib/temp.js` entry) |
 | `lib/voice.js` | The kit's one voice: the color gate, the five levels, the title, the section and the closing line, a relayed line made plain, a tool's lines warned, the wait line, the process's own quiet and indent, CJS, requiring only `lib/say.js` |
 | `lib/spin.js` | The moving wait line: a worker thread draws the frames while the caller's call runs, on the terminal device a logged command names or on stderr, CJS, requiring only `lib/voice.js` |
 | `lib/flows.js` | The questions asked at a terminal: whether stdin is one, the yes or no question, a line read, the Enter gate, the opener and the poll, CJS, requiring `lib/run.js`, `lib/say.js`, `lib/spin.js` and `lib/voice.js` |
@@ -569,17 +573,22 @@
 - `lib/records.js`:
   - The records' rules in `hooks/mods/suite.js` bound to the disk, CJS, the way `lib/settings.js` binds the settings loader.
   - The suite record's first line is the `git write-tree` id of the tree its writer proved, less `.workkit/`.
-    - Its second line is `ms=<n>`, the wall time in milliseconds of the run that wrote it (`suiteRecordText`). The gate holds it against `tests.budget`.
+    - Its second line is `ms=<n>`, the wall time in milliseconds of the run that wrote it (`suiteRecordText`), and of the runs it went on from (`goOn` in `lib/again.js`). The gate holds it against `tests.budget`.
     - Every read matches the first line alone, so a record with no second line still proves its tree.
     - It lives in `~/.workkit/markers/claude-suite-marker/<sha1 of the repo root>` (`suiteRecordPath`, through `markerPath` in `hooks/mods/markers.js`).
     - `writeSuiteRecord(root, tree, ms)` writes it afresh; an empty tree is refused, nothing written.
   - The package record is its sibling: the packages a green `npm test` other than the bare root run proved.
     - It has its own file, `~/.workkit/markers/claude-package-marker/<sha1 of the repo root>` (`pkgRecordPath`), never the suite's.
-    - It holds one line per package, `<id> <pkg>`: the package folder relative to the root (`.` for the root), after its own tree id hashed before the run.
+    - Its lines are `<id> <pkg>`: the package folder relative to the root (`.` for the root), after its own tree id hashed before the run.
     - A narrowed run's line goes on with a tab and a path for each path it was given (`narrowedTo` in `lib/narrowed.js`), from the package's folder; a line with none is a whole run's.
-    - `writePkgRecord(root, tree, pkg, paths)` works under the record's lock, `<record>.lock`, taken by `takeLock` in `lib/lock.js` (the folder, then its tagged `claim` create-only).
+    - A line's last field is its mark, a tab, `/` and one line of JSON, `{ from, at, seal }`: when the run began and ended, and what it knew beside the code (`watched` in `lib/again.js`). No path starts with `/`, so none is read as one.
+      - A line without one proves as much to the guard, and answers no later run.
+    - `writePkgRecord(root, tree, pkg, paths, mark)` works under the record's lock, `<record>.lock`, taken by `takeLock` in `lib/lock.js` (the folder, then its tagged `claim` create-only).
     - It keeps every line whose package is not `<pkg>` and appends the package's new one (`pkgRecordText`), moved onto the record from `<record>.tmp.<pid>`, so overlapping package runs each keep their line.
-      - On the tree its line already names, a second narrowed run adds its paths, and a whole run stays whole. On another tree the line starts over.
+      - A package's lines on another tree go. On the same tree a run with no mark joins the line with none: a narrowed one adds its paths, and a whole one stays whole.
+      - A run with a mark has a line of its own, and takes what it names too out of the marked ones before it. So each name keeps the mark of its last green run that had one.
+    - `dropPkgGreens(root, tree, pkg, paths)` takes the lines a red or a stopped run ends out again, under the same lock (`pkgRedText`): its own paths, each folder above and each path below them, and a whole run's line. With no paths all of the package's lines on that tree go.
+    - `pkgGreens(root, tree, pkg, paths)` is the mark of each path of a run, or of the whole run, by that very name, null where one has none (`pkgMarks`). What a folder's or a whole run covers, `pkgProved`'s rule, is not asked.
     - A record that is there and cannot be read throws (`readIfThere`) and stays as it is, so the run says that it could not be written and exits 1.
   - Each write sweeps the markers folder, removing every regular file one folder under it older than 7 days (`sweepMarkers` in `lib/lock.js`); a lock folder there is left alone.
     - The package record sweeps before its write; the suite record after it, through `writeMarker`.
@@ -591,7 +600,7 @@
     - Each writes the id it hashed BEFORE the run, and only when the tree hashed after the run is the same, so an edit made while it runs is never proved.
     - Neither writes a record for a run with `CI` set, the rule `docs/project-state.md` § The proof states.
     - Its readers are `safety:commit-gate`, through `suiteProved` in `hooks/mods/suite.js`, and the full-suite hold (`lib/hold.js`), through `suiteHolds`: the hold with the working tree's id, or the real index's for `workkit prove`.
-  - `script-shell.js` is the package record's one writer; `safety:proof-guard` is its one reader, at the flip to `status:qa`, through `pkgProved` in `hooks/mods/suite.js`.
+  - `script-shell.js` is the package record's one writer. Its readers are `safety:proof-guard`, at the flip to `status:qa`, through `pkgProved` in `hooks/mods/suite.js`, and the script shell before a run, through `answered` in `lib/again.js`.
 - `lib/proof-dir.js`:
   - `proofBase()` is `proof/` in the kit's cache folder (`cacheDirOf` in `hooks/mods/log.js`), `~/.cache/workkit/proof`, where every proof run folder lives.
     - `HOME` moves the cache folder; `WORKKIT_USER_DIR` does not, since on a machine where `~/.workkit` is a link into a repo a copy under it would sit inside that repo.
@@ -737,10 +746,11 @@
     - The rule: `docs/hooks.md` § `safety:proof-guard`, the package id bullet.
     - A `pkg` that is no workspace package (a `functions/` folder) is read by its own `package.json`'s dependency fields.
     - `.` is `[]`.
+  - `holds(outer, inner)` is whether a folder is, or holds, a file or folder, both relative to the root and `.` the root itself; `lib/seal.js` reads it too.
   - Anything the plan refuses is `[]` and one stderr line, `workspaces: <plan.js's message>; <pkg> keyed to the whole tree`.
     - The plan refuses with `PlanError`: a pattern it does not expand, a `package.json` that does not parse.
 - `lib/expand-workspaces.js`:
-  - CJS, requiring nothing beyond Node, so workkit-core can ship it: its prepack copies it in as `expand-workspaces.cjs`, as it does `lib/run.js`, `lib/proc-state.js` and `lib/owned-temp.js`.
+  - CJS, requiring nothing beyond Node, so workkit-core can ship it: its prepack copies it in as `expand-workspaces.cjs`, as it does `lib/run.js`, `lib/proc-state.js`, `lib/owned-temp.js` and `lib/whole-write.js`.
   - `expandWorkspaces(root, workspaces, notes)` is the absolute workspace package folders: a literal folder, or `dir/*`'s folders that hold a `package.json`.
     - A `dir/*` that matches nothing pushes a `publish-plan:` note onto `notes`.
     - Any other pattern, and a literal package with no `package.json`, throw `PlanError` with the plan's own line.
@@ -783,6 +793,63 @@
   - Not held:
     - a run of the root script's text that skips npm (it writes no record either);
     - a machine whose npm is not wired to the wrapper (the commit gate refuses its code commits).
+- `lib/again.js`:
+  - What a test run need not do again on exactly the same code, CJS, required in process by `script-shell.js`. The rule: `docs/project-state.md` § The proof.
+  - It rules where the full-suite hold judges (`sessionJudges`), and never with `CI` or `WORKKIT_TEST_SUMMARY` set. Every other run is whole.
+  - `answered(root, pkg, script)` says in one `script-shell:` line that a narrowed or a package's run is green already and answers true, so the call ends with 0 before anything is launched, locked or logged.
+    - The words of the run are read first (`narrowedTo`), then git is asked whether it ignores one of the paths or the package's own folder, since the id knows no such file. Then the id is taken, and the mark each path has on it is read (`pkgGreens` in `lib/records.js`).
+    - The seal is taken next, only where each path has a mark on that id, so a run on new code pays for none here. Where it differs, one line says so: `script-shell: green on exactly this code since <time>, but this differs from then or cannot be compared: <the parts>. So it runs.`
+    - Last, a file or a folder of the code written since the earliest of those runs began (`writtenSince` in `lib/code-files.js`) is one line too: `script-shell: green on exactly this code since <time>, but <the file, or "the folder <path>"> was written on disk since that run began. So it runs.`
+  - `dropHanded()` takes `WORKKIT_TEST_DONE` and `WORKKIT_TEST_SKIPS` out of the environment of every `test` event, since a runner that is not the kit's leaves its own to all its script starts. `WORKKIT_TEST_AGAIN` goes as it is read.
+  - `watched(root, pkg, script, from)` stands around the script of a narrowed or a package's run in a session: it takes the seal, hands the runner `WORKKIT_TEST_SKIPS=<file>`, and answers `{ close, mark }`.
+    - `close()` reads the count of skipped cases once the script ended, and removes the file.
+    - `mark()` takes the seal again after a green run and is what its line keeps, `{ from, at, seal }`: when it began, before its id was taken, and when it ended. A red run and one under `--filter` never ask it.
+    - It is null with a skipped case or no count told, and where the seal changed while the run went, since a suite may have run on the old built files. That last is said in one line: `script-shell: the run passed, but <the parts> changed during it, so a later run is not answered from this one`.
+    - So a suite that builds its own output, the same each time, leaves a mark from its second green run on.
+  - `takeBack(root, pkg, tree, script)` is what a run that ended red or was stopped takes back: the green lines of its paths on that id (`dropPkgGreens` in `lib/records.js`), all of the package's where a word cannot be read.
+    - One outside a root run also ends the file below, since it may hold the same suites as green. The next root run then runs everything.
+  - `goOn(root, tree, from)` hands a bare root run's script `WORKKIT_TEST_DONE=<the suite record's path>.done`, the file the runner notes each ended suite and package in (`packages/core/test/lib/done-suites.js`, which holds its format).
+    - A file whose head names this tree and this seal is gone on with, unless a file or a folder of the code was written since it began. Any other, or none, or `WORKKIT_TEST_AGAIN=1`, starts it empty.
+      - Either way it marks this run's start there (`markRun`, or `begin`, which marks the first), since the runner's calls take only what runs before that mark left.
+      - The head's `seal` holds the seal and `from`, when the run that began the file did. What was written is one line: `script-shell: <the file or folder> was written on disk since the root run before this one began, so everything runs`.
+      - The check is made here, as the next run starts, and not as a run ends. So it covers a run that was killed and an edit made after a red one.
+    - It answers `{ ms, doubt, isSealed, keep, drop }`. A green run writes the suite record with `ms`, the earlier runs' time, a killed one's among them, added, and drops the file.
+    - `doubt()` is why a green run that went on counts as failed all the same, asked before the file goes, or null. It writes no record and exits 1, since a suite it left out may be red. The next root run starts the file anew, so it runs everything.
+      - Its script made two runner calls alike after the first left suites out (`calledAlike` in `done-suites.js`, `docs/tests.md` § The kit's runner): `script-shell: the suite passed, but its script runs the same suites twice, and what the first pass left out may only have been green in the other, so it counts as failed and no record was written; run npm test again, which runs everything`.
+      - The file is gone, as a red run beside this one ends it: that run may have shown a suite red that this one left out. The line names that instead.
+    - A run that ends red or is stopped keeps the file only where its seal is still the one it started on (`isSealed`), since the next run cannot see that a built file changed and changed back. Else it drops it.
+    - A run that is whole (outside a session, under `CI`, with a seal that cannot be known) is handed no file, and drops one an earlier run left.
+    - It is called in the run's body, under the suite's lock, so a second root run never touches the file of the one still going.
+    - It sets `WORKKIT_ROOT_RUN=<root>` for all the run starts. A package's `npm test` that finds its own root there is never answered from the record, whatever starts it.
+- `lib/seal.js`:
+  - The seal, what the code's id leaves out and a test can still see, CJS. `sealOf(root, pkg)` is one text per part, or null where one cannot be known, so nothing is taken from an earlier run there.
+    - `node` is the Node version.
+    - `env` is one hash of the environment, never a value of it, less the names that change by themselves (npm's, the shell's, the editor's and the terminal's own) and those the kit sets for a run or a command.
+      - The rule and its lists live in `envMark` of `packages/core/test/lib/done-suites.js`, since the runner, which ships without the kit, tells its calls apart by the same hash.
+      - `PATH` counts less the folders npm puts in front of it (`node_modules/.bin`, `node-gyp-bin`) and the one fnm makes for each shell (`fnm_multishells`). So two equal runs typed from different folders have one seal.
+      - The kit's own two for its voice, `WORKKIT_QUIET` and `WORKKIT_COLOR`, are left out: the `workkit` command sets them, and `workkit test <file>` and `npm test -- <file>` answer for each other.
+      - Every other `WORKKIT_` name counts, since a person sets it and it may turn a test on (`WORKKIT_READER_LIVE`).
+    - `packages` is a hash of each `node_modules/.package-lock.json`, npm's own list of what it installed.
+    - `linked` is null for a link in a `node_modules`, or in a scope there, that leads out of the repo or to a folder git ignores: that package's code is in no mark. A link that leads nowhere counts for nothing.
+    - `innerRepo` is null for a repo inside the repo, a submodule or a clone, since the id holds its commit at most.
+    - `kit` is a hash of the tracked files under `.workkit`, which the id leaves out.
+    - `built` is a hash of the files git ignores, by name and content, that packages hand to each other or read beside them.
+      - Those are the ones directly in a package folder, and those under a path its `package.json` names: each `files` entry, and the first folder on the way to each `main`, `bin` and `exports` file, since a module loads others beside it.
+      - `.DS_Store`, `*.log`, `node_modules`, `.git` and `.workkit` never count. Over 20,000 files is null, and so is a folder there that is a link, since what it leads to may be in no mark.
+  - The package folders are the root, the package, and each folder of the code (`codeOf` in `lib/code-files.js`) with a `package.json`.
+  - `sealParts(root, pkg)` is the same with a null for each part that cannot be known, and `differing(held, now)` the words a run is told for each part that differs or cannot be known. `changed(held, now)` is those for the parts that differ alone.
+  - A file this account cannot read counts by its error's code, since the tests cannot read it either. A list git or the disk refuses is null.
+- `lib/code-files.js`:
+  - `codeOf(root, pkg)` is the files of the code a package's id covers, as `git ls-files` lists them now, CJS: tracked and not yet tracked, less what git ignores and the workspace packages `excludedFor` leaves out. Null when git fails.
+    - It answers `{ files, kit, innerRepo }`: every file, the tracked ones under `.workkit` among them; those alone; and the first repo inside the repo, whose files git does not list.
+  - `writtenSince(root, code, from)` is the first of those files whose last write or last change of any kind (`mtime`, `ctime`) comes after `from`, else the first such folder a file of the code sits in, each parent up to the root and the root itself; null for none.
+    - It answers in the words of a line: a file's path, `the folder <path>`, a folder ahead of its parent, or `the repo's own folder`. One that is gone is none, since the id tells of it.
+    - An edit made and undone leaves the content, and so the id, as it was; its times tell of it, and no program can set the second one back. A file that came and went, and a folder swapped for another and back, are told of by the folder's alone.
+    - Last come the folders where a file of the code could stand and none does, empty or with ignored files alone, which `git ls-files --others --directory` lists by their outermost one. One more folder down, a file that came and went is not seen.
+    - `.workkit`'s folders are left out, since the kit writes there in every run, and git's own is no folder of the code. A run of the kit's touches no other, so an equal run is still answered.
+      - A repo whose tests write in a folder of its code (a scratch file beside a suite, a log at the root) is never answered, and the line says which folder.
+    - 20 ms are allowed for a disk that stamps by the system's tick. A `from` still to come was read off another clock, and its run is never gone on from.
+  - `listed(root, args)` is any `git ls-files` listing as a list, which `lib/seal.js` reads what git ignores through.
 - `lib/body.js`:
   - `bodyEnd(prefix, cleanup)` sets a detached Node body's end, CJS.
     - After the call the process always prints `<prefix>: exit <code>` as its last line, `cleanup` run before it.
@@ -848,9 +915,13 @@
     - Two savers of one run (its own call and `workkit watch` or a sweep) may save at once: a log already gone at the copy while the saved file stands counts as saved, with no line.
     - Then it removes the repo's saved runs past the newest 20 (`KEPT_RUNS`), matched by `isSavedRun` with the name less its id, so under the markers folder another repo's runs stay.
     - A filesystem error is one `say` line, `<command>: the run's log could not be saved to <path> (<error>)`, and the run's own code stands; any other error throws.
+- `lib/whole-write.js`:
+  - The four parts of a whole write in one file, `pause`, `whileHeld`, `tempOf` (with `TEMP_INFIX`) and `writeWhole`, CJS, requiring nothing beyond Node, so workkit-core can ship it: its prepack copies it in as `whole-write.cjs`.
+  - The kit's own code asks `lib/pause.js`, `lib/held.js`, `lib/temp.js` and `lib/write.js`, each of which hands its part on; their entries say what each part does.
 - `lib/held.js`:
-  - `whileHeld(act)` answers `act()`, a sync file step; on Windows a file another process holds answers one of `HELD_CODES` for an instant, so such an answer there is tried again.
-    - The codes: EPERM, from a Node process copying, renaming or removing the file; EBUSY, from a program outside Node (an antivirus scan).
+  - `whileHeld(act, { isHold })` answers `act()`, a sync file step; on Windows a file another process holds answers one of `HELD_CODES` for an instant, so such an answer there is tried again.
+    - The codes: EPERM or EACCES, from a Node process copying, renaming or removing the file; EBUSY, from a program outside Node (an antivirus scan).
+    - `isHold`, asked after such an answer, throws it at once on false: a rename onto a folder that is there answers EPERM too, and no wait changes that.
     - The budget is about two seconds: `HELD_TRIES` 100, `HELD_WAIT_MS` 20 apart, so a loaded runner's hold is ridden out.
     - Any other error throws at once, so does every error off Windows, and the last try's error throws.
     - It blocks while it waits (`pause`), so inside async code the event loop waits with it; off Windows no step is tried twice, so it costs nothing there.
@@ -1007,7 +1078,10 @@
     - An entry gone since the signal reads as ended; one that cannot be read, or a `ps` that prints no line, leaves the signal's answer.
     - Its callers, each requiring it and handing it `lib/run.js`'s `spawnSync`: the lock folder's judge (`lib/lock.js`), the run lock (`lib/run-lock.js`), the attached call (`lib/attach.js`), `watch.js`, `leftTempsIn` (`lib/temp.js`), `inUse` (`lib/in-use.js`), `clearLeftSlots` (`lib/saved-runs.js`) and `lib/leftovers.js`.
     - The Windows tree end's poll (`lib/tree.js`) hands it the `run` seam `endTreeOf` was given. workkit-core's `alive` is this function, read through the packed copy.
-  - `IS_WINDOWS` and `HAS_PROC` are how this machine reads a process: Windows, else `/proc` (Linux), else `ps` (macOS). `lib/run-id.js` reads them too.
+  - `procStart(pid, spawnSync, windowsReader)` and `runId(pid, start)` are a process's start and the id made of it, for `lib/run-id.js` (below), which names the Windows reader. workkit-core's lock on what a run's suites share names its holder by them, through the packed copy, with no reader on Windows.
+  - `IS_WINDOWS` and `HAS_PROC` are how this machine reads a process: Windows, else `/proc` (Linux), else `ps` (macOS). `lib/run-id.js` reads the first too.
+  - `windowsTableStart(systemRoot)` is what starts the one reader of the Windows process table, `{ file, args }`: PowerShell from `System32`, never through PATH, printing a JSON array of `{ pid, ppid, created, bytes }`.
+    - `lib/tree.js` starts it for a tree's end, and workkit-core's memory limit, through the packed copy, for what a suite holds.
 - `lib/run-id.js`:
   - A run's id, which no later process reusing the process id ever matches, and the runs a program stands in, CJS; a program it starts goes through the caller's starter from `lib/run.js`. What a run is: `docs/hooks.md` § `safety:owner-pass`, the rule of a run.
   - `runId(pid, start)` is `<pid>-<start>`, one word, each run of spaces in the start an `_` (macOS's `ps` spells a start in words), or `<pid>` alone where the start could not be read.
@@ -1023,12 +1097,13 @@
   - `plain(args, onStart)` runs it in the stead of the shell's `exec sh`: a HUP, INT or TERM to this process is passed on to it.
   - `addedTo(script)` is what npm appended to the package's own script (`npm_lifecycle_script`), the call's own arguments, so a script's own flag for another tool is no flag of the run.
 - `lib/narrowed.js`:
-  - `narrowedTo(dir, script)` reads those arguments of a run that ended green, `dir` the package's folder: `{ paths }`, from `dir` with `/` between their parts, `[]` for a whole run and `.` for the folder itself, or `{ unread }`, the first word it cannot read.
+  - `narrowedTo(dir, script)` reads those arguments of a run, before it for `answered` in `lib/again.js` and after it for its record, `dir` the package's folder: `{ paths }`, from `dir` with `/` between their parts, `[]` for a whole run and `.` for the folder itself, or `{ unread }`, the first word it cannot read.
   - The words are split by `commandsIn` (`hooks/mods/shell.js`), so a name npm quoted reads as it is spelled.
   - The path rules are the runner's own (`packages/core/test/lib/suite-path.js` and `pick.js`): `./` and `\` read as typed there, a folder steps aside for a path inside it, and a quoted pattern stands for the suites it matches (`patternSuites`).
   - A word is read from the folder the package's own script leaves its last command in, its `cd`s walked from `dir` (`cd functions && node --test`); the answer still spells the path from `dir`.
     - `startOf(dir, script)` is that folder, null for a `cd` that cannot be followed: a variable, no such folder, or any in a script holding a parenthesis, since a subshell's ends with it. Every word is then unread, and the script shell's line says that cause.
-  - `--` and `--pool=<n>` name nothing. Any other word that starts with `-`, one that names nothing in the package, and a path holding a tab or a line break are unread.
+  - `--`, `--pool=<n>` and `--filter=<text>` name nothing. Any other word that starts with `-`, one that names nothing in the package, and a path holding a tab or a line break are unread.
+    - `filtered(script)` is whether that `--filter=` is there. Its caller asks it first, since such a run leaves cases out of the paths it names.
 - `lib/detach.js`:
   - `node detach.js <log> <done> [--root <root>] -- <cmd> [args...]`, which `lib/runs.js` runs as a process of its own.
   - `signalCode(signal)` is the one code a shell gives a command a signal ended (an unknown name throws).
@@ -1242,7 +1317,7 @@
     - With `create: true` a missing file starts as `{}`, and a failed edit takes it away again.
     - Its callers: the heal's state step (`standards/state.js`), for the repo's yes or no and the roster; the home slug's write (`home/options.js`), the `file:` specs' repoint (`home/repo.js`), the Discussions cache (`lib/discussions.js`), and the command's allow rules and site answers (`workkit/allow.js`, `workkit/site.js`).
 - `lib/temp.js`:
-  - `tempOf(file)` is this process's temp file for a write of `file`, `<file>.tmp.<pid>` beside it: the form's one home.
+  - `tempOf(file)` is this process's temp file for a write of `file`, `<file>.tmp.<pid>` beside it: the form's one home is `lib/whole-write.js`.
     - The judge of a temp name, `isTempName(name, base)`, lives here, used by `leftTemps` and `leftTempsIn`.
     - Its twin in `hooks/mods/text.js` judges a work folder's emptiness (`folderEmpty` in `hooks/mods/work.js`).
     - Two copies, since an in-process mod cannot load this file and a copy of `workflow/` alone cannot load that one; `test/scripts/one-home.test.js` pins them equal.
@@ -1357,6 +1432,7 @@
 - `lib/day.js`:
   - `today(now)` is the local calendar's date of `now` (this moment by default) as `date '+%Y-%m-%d'` prints it: the release heading (`ship/release.js`), the publish commit (`publish.js`), the jobs' log stamp (`jobs/lib/notes.js`), the tower's usage days (`tower/api/lib/telemetry/read.js`), and the summaries' and the brief's titled dates (`jobs/claude-nightly.js`, `jobs/morning/brief-publish.js`).
     - The daily cleanup (`lib/leftovers.js`) reads it for the day its last run ended and the day it last said one went wrong.
+  - `minuteOf(at)` is that date and the time to the minute, `2026-01-31 09:05`: when a run a later one is answered from ended (`lib/again.js`).
   - Its two-digit field is `pad` of `hooks/mods/log.js`, the one home of it; the jobs' log stamp (`jobs/lib/notes.js`) takes its time half from there too.
 - `lib/interrupt.js`:
   - `holdSignals()` holds `END_SIGNALS` (`lib/detach.js`: HUP, INT and TERM) for the process and answers `{ run, interrupted, signalled, end }`.
@@ -1886,6 +1962,7 @@
     - So only the bare `npm_lifecycle_script` is the whole suite.
   - Every other `test` event is a package run.
     - That is a narrowed run anywhere, or a nested package's or workspace package's (`-w`) bare run.
+    - In a Claude session one already green on exactly this code is answered from the package record first, in one line and with 0: no slot, no log, no run (`answered`, the `lib/again.js` entry). A package a root run started always runs.
     - It runs detached under the supervisor through `run` (`lib/runs.js`) in process, as this file again with `--test-body <root> <pkg>`, passed `--root <root>`.
     - Its slot is its own, named by this call's pid, the Node process's own on every platform (`runPaths(root, 'test', pid)` in `lib/run-paths.js`), so several run at once in one repo.
     - Once its own slot's paths are read (a bad `logs.dir` prints its line and exits 1 before this), every narrowed run clears the repo's narrowed runs left behind, each one's log saved and its records removed (`clearLeftSlots`, `lib/saved-runs.js`).
@@ -1907,6 +1984,7 @@
     - It runs the script with `sh`, and on exit 0 hashes the same id again.
     - An unchanged id writes the package's line to the package record (`writePkgRecord` in `lib/records.js`), a narrowed run's with the paths it was given (`narrowedTo` in `lib/narrowed.js`).
     - A changed one writes nothing, said in one `script-shell:` line.
+    - On any other exit it takes the green lines of its paths on that id out of the record (`takeBack`, the `lib/again.js` entry), and so does a run a signal ended.
     - With `CI` set, under the runner's `--filter=<text>`, or given a word it cannot read, a green run writes nothing and exits 0 (`docs/project-state.md` § The proof), on its one line:
       - `script-shell: the run passed, but CI is set, so no record was written; run it again without CI`;
       - `script-shell: the run passed, but --filter left cases out, so no record was written`;
@@ -1927,7 +2005,9 @@
     - Under a supervisor already (`WORKKIT_SUPERVISED=1`) it runs in the foreground, the suite's one lock still held for its length.
       - A HUP, INT or TERM to the call ends nothing at once: once the suite has ended the call exits 129, 130 or 143.
     - That body hashes the tree, runs the script with `sh`, and on exit 0 hashes again.
-    - An unchanged tree writes the proved-tree record (`writeSuiteRecord` in `lib/records.js`) with the run's wall time; a changed one writes nothing.
+      - In a Claude session it goes on from the runs before it on the same code (`goOn`, the `lib/again.js` entry).
+    - An unchanged tree writes the proved-tree record (`writeSuiteRecord` in `lib/records.js`) with the run's wall time and that of the runs it went on from; a changed one writes nothing.
+    - A red one takes the root package's own green lines on that tree out of the package record (`takeBack`); each workspace package's run takes out its own.
     - With `CI` set, a green run writes nothing and exits 0, also when its tree changed during it or could not be hashed, and prints only the `CI` line (`docs/project-state.md` § The proof): `script-shell: the suite passed, but CI is set, so no record was written; run npm test again without CI`.
     - A red run prints no `CI` line.
   - Its stdout and stderr go to the suite log, truncated per run, which the foreground tails to stdout.

@@ -1,7 +1,7 @@
 /**
  * workflow/lib/write.js: the write of a file a reader must never see
- * half-written, for the kit's Node scripts, the sign-in file included, and the
- * JSON file changed whole on it.
+ * half-written (whole-write.js's `writeWhole`), for the kit's Node scripts, the
+ * sign-in file included, and the JSON file changed whole on it.
  * Usage: const { writeWhole, editJson } = require('../lib/write');
  */
 
@@ -10,33 +10,7 @@ const { warn } = require('./voice');
 const { nativePath } = require('./platform');
 const { readOrNull } = require('./read');
 const { physical } = require('./link');
-const { whileHeld } = require('./held');
-const { tempOf } = require('./temp');
-
-/**
- * Writes `text` to `file` through a temp file and a rename, so a reader never
- * sees it half-written; the rename rides out another process's hold (whileHeld).
- * A write or a rename that fails leaves no temp file behind.
- * @param {string} file
- * @param {string} text
- * @param {object} [opts]
- * @param {number} [opts.mode] the file's mode: it is created at it, never wider, and set to exactly it before the rename, so the umask cannot narrow it
- * @throws {Error} the failed write's, mode's or rename's own error
- */
-const writeWhole = (file, text, { mode } = {}) => {
-  const tmp = tempOf(file);
-  try {
-    // A temp file a killed write left goes first, so `wx` makes a new one, born at `mode`.
-    fs.rmSync(tmp, { force: true });
-    fs.writeFileSync(tmp, text, { mode, flag: 'wx' });
-    // The mode is set on the temp file, so a chmod that fails leaves the target as it was.
-    if (mode !== undefined) fs.chmodSync(tmp, mode);
-    whileHeld(() => fs.renameSync(tmp, file));
-  } catch (err) {
-    fs.rmSync(tmp, { force: true });
-    throw err;
-  }
-};
+const { writeWhole } = require('./whole-write');
 
 /**
  * `change(value)` as two-space JSON and one newline, or undefined when it

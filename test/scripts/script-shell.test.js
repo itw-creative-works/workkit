@@ -22,7 +22,7 @@ const { olderNode, recordingNode } = require('../lib/node-fakes');
 const { readArgv } = require('../lib/argv-log');
 const {
   KIT_HOOKS, scratchNpmrc, cleanup, git, skipWithoutWrapper, mkRepo, mkWorld, npm, recorded, packaged, assertRecord,
-  nodeAt, DUMP_JS, DUMPING, npmCall, asNpm, linesOfBoth,
+  nodeAt, DUMP_JS, DUMPING, npmCall, asNpm, testCall, linesOfBoth,
 } = require('../lib/script-shell');
 const { gateOn: gateIn } = require('../lib/real-gate');
 const { kitUnder } = require('../lib/kit-under');
@@ -71,14 +71,6 @@ const npmOnOwnNode = (world) => {
 
 /** The starts in <log> that ran workflow/script-shell.js. */
 const shellStarts = (log) => readArgv(log).filter((argv) => argv.some((a) => path.basename(a) === 'script-shell.js'));
-
-/** `npm test -- <words>` at <repo>'s root with no npm run: the wrapper over the env npm would hand it, spelled here. */
-const narrowed = (world, repo, words) => asNpm(repo, {
-  ...world.env,
-  npm_lifecycle_event: 'test',
-  npm_lifecycle_script: JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8')).scripts.test,
-  npm_package_json: path.join(repo, 'package.json'),
-}, {}, ` ${words}`);
 
 // A line in the kit's voice, at any indent: a level glyph and a space. Kept as printed.
 const KIT_LINE = /^ *[✓·›⚠✖⏳] /;
@@ -326,7 +318,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const repo = mkRepo({ scripts: { test: 'node -e "process.exit(0)"' } }, { 'test/a.test.js': '', 'test/b.test.js': '' });
       const tree = treeHash(repo);
-      const res = narrowed(world, repo, 'test/a.test.js');
+      const res = testCall(world, repo, 'test/a.test.js');
       assert.strictEqual(res.code, 0, `exit 0, got: ${res.err}`);
       assert.deepStrictEqual(packaged(world, repo), [`${tree} .\ttest/a.test.js`], 'the tree it ran on, the root package, the file it was given');
       assert.strictEqual(recorded(world, repo), undefined, 'a narrowed run never touches the suite record');
@@ -373,7 +365,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
     test('case 6: a green run given -t x: exit 0, no package record, one line naming -t', () => {
       const world = mkWorld();
       const repo = mkRepo({ scripts: { test: 'echo ran' } });
-      const res = narrowed(world, repo, '-t x');
+      const res = testCall(world, repo, '-t x');
       assert.strictEqual(res.code, 0, `exit 0, got: ${res.code} ${res.err}`);
       assert.strictEqual(packaged(world, repo), undefined, 'a run whose files are not known proves none');
       assert.deepStrictEqual(linesOfBoth(res).filter((line) => line.includes('no record was written')), [UNREAD_LINE('-t')], 'the one line says why');
@@ -387,7 +379,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const repo = mkRepo({ scripts: { test: 'echo ran' } }, ONE);
       const marker = plantPkgRecord(world.workflowHome, repo, ['packages/other'], OTHER_TREE);
       fs.chmodSync(marker, 0o000);
-      const res = narrowed(world, repo, 'only/one.test.js');
+      const res = testCall(world, repo, 'only/one.test.js');
       // A record written anew carries a mode of its own, so the text is read under one set here.
       fs.chmodSync(marker, 0o600);
       assert.deepStrictEqual(packaged(world, repo), [`${OTHER_TREE} packages/other`], `the other package keeps its proof, got: ${res.out} ${res.err}`);

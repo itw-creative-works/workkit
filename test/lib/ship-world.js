@@ -2,7 +2,7 @@
 // `node workflow/ship/ship.js [<stage>]` run there in a session whose ship pass holds `ship` and which holds a work folder. A
 // fake gh answers the whole ship (ship-gh-answers.js), a fake npm notes each publish, and hooks,
 // the root test, scripts and gh each append to one order file, read back for what ran and when.
-// Consumers: the ship program's suites; ship-hooks, ci-scripts and publish-plan its `enabledWith`;
+// Consumers: the ship program's suites; ship-hooks, ci-scripts and publish-plan its `enabledWith`; release its `commitWork`;
 // ci-watch, release, publish-plan, git-vars, ship-close and ship its `shipCall`, a library export called in a node of its own.
 
 const fs = require('fs');
@@ -12,8 +12,11 @@ const {
   mkTmp, seeded, start, SPAWN_TIMEOUT,
 } = require('./harness');
 const {
-  NODE_DIR, SYSTEM_PATH, joinPath, shellPath, spawnSync, stubToolJs, handOverJs, which, homeEnv,
+  NODE_DIR, SYSTEM_PATH, joinPath, spawnSync, stubToolJs, handOverJs, which, homeEnv,
 } = require('./platform');
+const {
+  initRepo, gitIn, writeAt, configValue, TESTER,
+} = require('./git-repo');
 const { readArgv, recordArgvJs, isCall } = require('./argv-log');
 const { writeGh } = require('./gh-stub');
 const { SESSION_ID, plantPass } = require('./ship-pass');
@@ -77,19 +80,42 @@ const MARK = [
   'process.exit(Number(process.argv[3] || 0));',
 ].join('\n');
 
-/** git in `cwd` under `env`, its stdout; a failure throws with git's own line. */
-const gitIn = (cwd, env, ...args) => {
-  const res = spawnSync('git', args, { cwd, env, encoding: 'utf8' });
-  if (res.status !== 0) throw new Error(`git ${args.join(' ')}: ${res.stderr}`);
-  return res.stdout;
+/**
+ * One commit per message, each adding it to work.txt, the one closing issue N authored as
+ * `authors[N]` when given (git's `--author` form).
+ * @returns {object} each commit's short sha, by the issue its message closes
+ */
+const commitWork = (repo, env, messages, authors = {}) => {
+  if (messages.length === 0) return {};
+  const issues = messages.map((message) => /#(\d+)/.exec(message)[1]);
+  for (const [i, message] of messages.entries()) {
+    fs.appendFileSync(path.join(repo, 'work.txt'), `${message}\n`);
+    if (i === 0) gitIn(repo, env, 'add', 'work.txt');
+    gitIn(repo, env, 'commit', '-qam', message, ...(authors[issues[i]] ? ['--author', authors[issues[i]]] : []));
+  }
+  const shas = lines(gitIn(repo, env, 'log', '--reverse', '--format=%h', `-${messages.length}`));
+  return Object.fromEntries(issues.map((issue, i) => [issue, shas[i]]));
 };
 
-// The world's seed, one per shape: the repo with its files committed, then the 1.1.0
-// release commit, and the bare origin holding both.
-const seedWorld = seeded((seed, { files, version, publishable, scripts, released }) => {
+// What a seed's config names its origin by, since each copy's origin is a folder of its own.
+const SEED_ORIGIN = '{{origin}}';
+/** `from` replaced by `to` in the config of the repo at `repo`, each as git spells it there. */
+const moveOrigin = (repo, from, to) => {
+  const config = path.join(repo, '.git', 'config');
+  const text = fs.readFileSync(config, 'utf8');
+  if (!text.includes(configValue(from))) throw new Error(`moveOrigin: ${config} does not name ${from}`);
+  fs.writeFileSync(config, text.replace(configValue(from), () => configValue(to)));
+};
+
+// The world's seed, one per shape: the repo with its files committed, then the release commits
+// and the settings', the bare origin holding them all, and the work commits origin has not seen,
+// their shas in shas.json.
+const seedWorld = seeded((seed, {
+  files, version, publishable, scripts, released, settings, work,
+}) => {
   const repo = path.join(seed, 'repo');
   const origin = path.join(seed, 'origin.git');
-  for (const d of [repo, path.join(seed, 'home'), path.join(seed, 'tmp')]) fs.mkdirSync(d, { recursive: true });
+  for (const d of [path.join(seed, 'home'), path.join(seed, 'tmp')]) fs.mkdirSync(d);
   const env = homeEnv(path.join(seed, 'home'), { PATH: process.env.PATH });
   const git = (...args) => gitIn(repo, env, ...args);
   const pkg = {
@@ -110,68 +136,61 @@ const seedWorld = seeded((seed, { files, version, publishable, scripts, released
     'sub/.keep': '',
     ...files,
   };
-  git('init', '-q', '-b', 'main');
-  git('config', 'user.email', 'test@example.com');
-  git('config', 'user.name', 'Test');
-  git('config', 'core.autocrlf', 'false');
-  for (const [rel, body] of Object.entries(all)) {
-    if (body === null) continue;
-    fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
-    fs.writeFileSync(path.join(repo, rel), body);
-  }
+  initRepo(repo, { config: TESTER, origin });
+  for (const [rel, body] of Object.entries(all)) if (body !== null) writeAt(repo, rel, body);
   git('add', '-A');
   git('commit', '-q', '-m', 'chore: init');
   for (const v of released) git('commit', '-q', '--allow-empty', '-m', `chore(release): ${v}`);
-  git('init', '-q', '--bare', '-b', 'main', origin);
+  writeAt(repo, '.workkit/settings.json', settings);
+  git('add', '-A');
+  git('commit', '-q', '--allow-empty', '-m', 'chore: hooks');
+  initRepo(origin, { bare: true });
+  git('push', '-q', '-u', 'origin', 'main');
+  git('remote', 'set-head', 'origin', 'main');
+  moveOrigin(repo, origin, SEED_ORIGIN);
+  fs.writeFileSync(path.join(seed, 'shas.json'), JSON.stringify(commitWork(repo, env, work)));
 });
 
 /**
- * A ship world, its own copy of the seed. `hooks(w)` maps an event to its bash commands
- * (w.note(name) appends name to the order file); `files` are committed over the seed's
- * (null leaves one out); `version` is package.json's; `released` the release commits
- * the history holds; `pass` the words the session's ship pass holds (null: no pass file);
- * `issues`, `tags`, `late`, `never`, `viewFails`, `run`, `prs`, `prListFails`, `refuseClose` configure the fake gh
- * (ship-gh-answers.js); `taken` the `name@version` npm already has, `failPublish` the package
- * whose npm publish fails. `npmRuns()` is each view and publish: its argv, folder and index.js there. `held` false
- * leaves the session holding no work folder; else it holds `harness` (holdWork).
+ * A ship world, its own copy of the seed. `hooks(w)` maps an event to its bash commands (w.note(name) appends name to
+ * the order file; worlds whose commands name no path of their own share a seed); `files` are committed over the
+ * seed's (null leaves one out); `version` is package.json's; `released` the release commits the history holds; `work`
+ * the messages of the commits origin has not seen (commitWork), `shas` theirs; `pass` the words the session's ship
+ * pass holds (null: no pass file); `issues`, `tags`, `late`, `never`, `viewFails`, `run`, `prs`, `prListFails`,
+ * `refuseClose` configure the fake gh (ship-gh-answers.js); `taken` the `name@version` npm already has, `failPublish`
+ * the package whose npm publish fails. `npmRuns()` is each view and publish: its argv, folder and index.js there.
+ * `held` false leaves the session holding no work folder; else it holds `harness` (holdWork).
  * @returns {object} the world: `repo`, `dir`, `origin`, `env`, `git`, `write`, `note`, `order`, ...
  */
 const mkShipWorld = ({
-  hooks = () => ({}), files = {}, version = '1.1.0', publishable = false, scripts = {}, released = ['1.1.0'],
+  hooks = () => ({}), files = {}, version = '1.1.0', publishable = false, scripts = {}, released = ['1.1.0'], work = [],
   pass = ['ship'], issues = { 5: passedIssue() }, tags = [], late = {}, never = [], viewFails = false, run = {}, prs = [], prListFails = false, refuseClose = {},
   taken = [], failPublish = null, held = true,
 } = {}) => {
   const dir = mkTmp('ship-world-');
-  seedWorld(dir, {
-    files, version, publishable, scripts, released,
-  });
   const repo = path.join(dir, 'repo');
   const origin = path.join(dir, 'origin.git');
   const home = path.join(dir, 'home');
   const tmp = path.join(dir, 'tmp');
   const workflowHome = path.join(home, '.workkit');
   const orderPath = path.join(dir, 'order.txt');
+  const base = homeEnv(home, { PATH: process.env.PATH, TMPDIR: tmp, WORKKIT_USER_DIR: workflowHome });
+  const git = (...args) => gitIn(repo, base, ...args);
+  const w = {
+    dir, repo, origin, home, tmp, workflowHome, orderPath, sub: path.join(repo, 'sub'), git,
+    write: (rel, body) => writeAt(repo, rel, body),
+    note: (name) => `echo ${name} >> "$WORKKIT_CASE_SHIP_ORDER"`,
+    order: () => (fs.existsSync(orderPath) ? lines(fs.readFileSync(orderPath, 'utf8')) : []),
+  };
+  seedWorld(dir, {
+    files, version, publishable, scripts, released, settings: enabledWith(hooks(w)), work,
+  });
+  moveOrigin(repo, SEED_ORIGIN, origin);
+  w.shas = JSON.parse(fs.readFileSync(path.join(dir, 'shas.json'), 'utf8'));
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
   const npmrc = path.join(dir, 'npmrc');
   fs.writeFileSync(npmrc, '');
-  const base = homeEnv(home, { PATH: process.env.PATH, TMPDIR: tmp, WORKKIT_USER_DIR: workflowHome });
-  const git = (...args) => gitIn(repo, base, ...args);
-  const write = (rel, body) => {
-    fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
-    fs.writeFileSync(path.join(repo, rel), body);
-  };
-  const w = {
-    dir, repo, origin, home, tmp, workflowHome, orderPath, sub: path.join(repo, 'sub'), git, write,
-    note: (name) => `echo ${name} >> "${shellPath(orderPath)}"`,
-    order: () => (fs.existsSync(orderPath) ? lines(fs.readFileSync(orderPath, 'utf8')) : []),
-  };
-  w.write('.workkit/settings.json', enabledWith(hooks(w)));
-  git('add', '-A');
-  git('commit', '-q', '--allow-empty', '-m', 'chore: hooks');
-  git('remote', 'add', 'origin', origin);
-  git('push', '-q', '-u', 'origin', 'main');
-  git('remote', 'set-head', 'origin', 'main');
 
   const ghLog = path.join(dir, 'gh.log');
   const ghState = path.join(dir, 'gh-state.json');
@@ -387,18 +406,20 @@ const GATE = [
   `while (!fs.existsSync(open) && Date.now() < end) require(${JSON.stringify(PAUSE)}).pause(20);`,
 ].join('\n');
 
+/** `file` of the world's own folder, beside its order file, as a hook's bash spells it. */
+const beside = (file) => `"\${WORKKIT_CASE_SHIP_ORDER%order.txt}${file}"`;
+
 /** A hook that notes `name`, then holds until openGate(w, name), bounded by the shared timeout. */
 const gateHook = (w, name) => {
-  const gate = path.join(w.dir, 'gate.js');
-  if (!fs.existsSync(gate)) fs.writeFileSync(gate, `${GATE}\n`);
-  return `node "${gate}" ${name} "${path.join(w.dir, `open-${name}`)}"`;
+  fs.writeFileSync(path.join(w.dir, 'gate.js'), `${GATE}\n`);
+  return `node ${beside('gate.js')} ${name} ${beside(`open-${name}`)}`;
 };
 const openGate = (w, name) => fs.writeFileSync(path.join(w.dir, `open-${name}`), '');
 
 /** A hook that fails the first time it runs, noting `<name> failed`, and notes `name` and passes after. */
 const failOnce = (w, name) => {
-  const flag = shellPath(path.join(w.dir, `failed-${name}`));
-  return `if [ -e "${flag}" ]; then ${w.note(name)}; else : > "${flag}"; ${w.note(`"${name} failed"`)}; exit 1; fi`;
+  const flag = beside(`failed-${name}`);
+  return `if [ -e ${flag} ]; then ${w.note(name)}; else : > ${flag}; ${w.note(`"${name} failed"`)}; exit 1; fi`;
 };
 
 /** A hook noting `<name> <version> <tag> <previous tag>`, `<unset>` for each unset. */
@@ -412,7 +433,7 @@ const rootOf = (w) => w.git('rev-parse', '--show-toplevel').trim();
 
 module.exports = {
   KIT, SHIP, CALLER, CHANGELOG, MESSAGE, SHIP_SAY,
-  enabledWith, lines, passedIssue, mkShipWorld, runShip, ship, startShip, shipCallArgv, shipCall, startShipCall, releaseAllOf, orderOf, assertOrder, at, headOf, originHas,
+  enabledWith, lines, passedIssue, commitWork, mkShipWorld, runShip, ship, startShip, shipCallArgv, shipCall, startShipCall, releaseAllOf, orderOf, assertOrder, at, headOf, originHas,
   originSubjects, originMessage, storedMessage, ghCallsOf, dirty, shipLog, progressOf, gateHook, openGate, failOnce,
   versionSeen, noting, rootOf,
 };

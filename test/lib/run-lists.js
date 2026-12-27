@@ -14,8 +14,11 @@ const listsOf = (output) => {
   return lines.slice(lines.findLastIndex((line) => TOTALS_LINE.test(line)) + 1);
 };
 
-// The suites a run headed with a `▶ <suite>` line, in the order it printed them.
-const headingsOf = (output) => linesOf(output).filter((line) => line.startsWith('▶ ')).map((line) => line.slice(2));
+// The suite a line heads, `▶ <suite> (<s>s)`, or null. A workspace package's heading holds no time, so it heads none.
+const suiteHeaded = (line) => line.match(/^▶ (.+) \(\d+(?:\.\d+)?s\)$/)?.[1] ?? null;
+
+// The suites a run headed, in the order it printed them; any other `▶` line stays whole, so it equals no suite's name.
+const headingsOf = (output) => linesOf(output).filter((line) => line.startsWith('▶ ')).map((line) => suiteHeaded(line) ?? line);
 
 // The case marks a run printed, trimmed: `✓ alpha`, `✗ beta`, `⊘ beta: why`.
 const marksOf = (output) => linesOf(output).map((line) => line.trim()).filter((line) => /^[✓✗⊘] /.test(line));
@@ -34,5 +37,5 @@ const messageOf = (output, name) => failuresOf(output).split(name)[1] || '';
 const failureLinesOf = (lines) => lines.slice(lines.findIndex((line) => stripVTControlCharacters(line) === 'Failures:') + 1);
 
 module.exports = {
-  TOTALS_LINE, linesOf, listsOf, headingsOf, marksOf, totalsOf, failuresOf, messageOf, failureLinesOf,
+  TOTALS_LINE, linesOf, listsOf, suiteHeaded, headingsOf, marksOf, totalsOf, failuresOf, messageOf, failureLinesOf,
 };

@@ -1,11 +1,11 @@
 // A repo on the workkit-core package, the way a repo installs it: a test script
 // of `workkit test`, the package linked in by a real `npm install` from the
 // kit's packages/core, a test/lib/harness.js re-exporting `workkit-core/test`,
-// and two suites, a and b. Consumers: test/scripts/workkit-core.test.js,
-// test/scripts/workkit-cli/test-verb.test.js, test/scripts/release.test.js,
-// test/scripts/red-proof.test.js (CORE, its packed copy and the npm precondition), test/workspace-packages.test.js
+// and two suites, a and b. Consumers: test/scripts/workkit-core.test.js, test/scripts/workkit-cli/test-verb.test.js,
+// test/scripts/release.test.js, test/scripts/red-proof.test.js (CORE, its packed copy and the npm precondition), test/workspace-packages.test.js
 // (those and the totals line), test/runner-folders.test.js (the totals line alone), test/door-types.test.js
-// (CORE, the npm precondition and the npm call), test/kit-module.test.js (the packed copy), test/runner-pool.test.js (the precondition and the call) and test/runner-share.test.js (the precondition).
+// (CORE, the npm precondition and the npm call), test/kit-module.test.js (the packed copy), test/runner-pool.test.js
+// (the precondition and the call), and test/runner-done.test.js, test/runner-share.test.js and test/runner-shared.test.js (the precondition).
 
 const fs = require('fs');
 const path = require('path');
@@ -93,7 +93,7 @@ const mkCoreRepo = () => {
 };
 
 // The kit files `npm pack` copies beside the package, each workflow/lib/<stem>.js as <stem>.cjs.
-const PACKED = ['run', 'expand-workspaces', 'proc-state', 'owned-temp'];
+const PACKED = ['run', 'expand-workspaces', 'proc-state', 'owned-temp', 'whole-write'];
 
 /**
  * The package as `npm pack` ships it, at `dest`. Its packed files come from the

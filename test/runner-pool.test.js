@@ -25,7 +25,8 @@ describe('run.js: --pool sets how many suites run at once', () => {
   test('--pool=2 over two suites that each wait for the other: both meet and pass, on any machine', () => {
     const { code, output } = runWith({ 'test/a.test.js': meets('a', 'b'), 'test/b.test.js': meets('b', 'a') }, ['--pool=2']);
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
-    assert.deepStrictEqual(marksOf(output), ['✓ a meets b', '✓ b meets a'], `both cases pass, got: ${output}`);
+    // The two end in either order, and so do their blocks.
+    assert.deepStrictEqual(marksOf(output).sort(), ['✓ a meets b', '✓ b meets a'], `both cases pass, got: ${output}`);
   });
 
   test('--pool=3 over a.test.js, b.test.js and c.serial.test.js: c starts only after a and b have both ended', () => {

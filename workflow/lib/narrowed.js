@@ -1,8 +1,8 @@
 /**
  * workflow/lib/narrowed.js: what a test run was narrowed to, read off the words
  * npm added to the package's own script, by the path rules of the kit's runner
- * (packages/core/test/lib/), for the package record npm's script shell writes.
- * Usage: const { narrowedTo, startOf } = require('./lib/narrowed');
+ * (packages/core/test/lib/), for the package record npm's script shell writes and answers from.
+ * Usage: const { narrowedTo, startOf, filtered } = require('./lib/narrowed');
  */
 
 const fs = require('fs');
@@ -12,7 +12,7 @@ const { addedTo } = require('./npm-script');
 const { commandsIn } = require('../../hooks/mods/shell.js');
 const { patternSuites } = require('../../packages/core/test/lib/pick.js');
 const {
-  inStart, narrowedPaths, readPool, writtenPaths,
+  inStart, narrowedPaths, readFilter, readPool, writtenPaths,
 } = require('../../packages/core/test/lib/suite-path.js');
 const { suiteName } = require('../../packages/core/test/lib/suites.js');
 
@@ -46,10 +46,17 @@ const namedBy = (start, word) => {
 };
 
 /**
- * What a run was narrowed to, asked once it ended green: `--` and `--pool=<n>`
- * leave it whole, and a folder beside a path inside it steps aside for that path.
+ * Whether the run was narrowed by the runner's `--filter=`, which leaves cases out of the paths it names.
+ * @param {string} script the text npm handed the shell
+ * @returns {boolean}
+ */
+const filtered = (script) => /\s['"]?--filter=/.test(addedTo(script));
+
+/**
+ * The paths a run is given: `--`, `--pool=<n>` and `--filter=<text>` (filtered)
+ * name none, and a folder beside a path inside it steps aside for that path.
  * A word is read from the folder the script's own `cd` leads to (startOf), none where that is not known.
- * @param {string} dir the package's folder, where its script ran
+ * @param {string} dir the package's folder, where its script runs
  * @param {string} script the text npm handed the shell
  * @returns {{paths: string[]}|{unread: string}} the paths from `dir` with `/` between their parts, `[]` for a whole run
  *   and `.` for the folder itself; or the first word that is no such path and no flag the kit knows
@@ -61,7 +68,7 @@ const narrowedTo = (dir, script) => {
   const isRecordable = (at) => inStart(dir, at) !== null && !RECORD_BREAK.test(suiteName(dir, at));
   const named = [];
   for (const word of writtenPaths(words)) {
-    if (readPool([word]).pool !== null) continue;
+    if (readPool([word]).pool !== null || readFilter([word]).filter !== null) continue;
     const found = start === null ? [] : namedBy(start, word);
     if (found.length === 0 || !found.every(isRecordable)) return { unread: word };
     named.push(...found);
@@ -69,4 +76,4 @@ const narrowedTo = (dir, script) => {
   return { paths: [...new Set(narrowedPaths(named, []).map((at) => suiteName(dir, at) || '.'))] };
 };
 
-module.exports = { narrowedTo, startOf };
+module.exports = { narrowedTo, startOf, filtered };

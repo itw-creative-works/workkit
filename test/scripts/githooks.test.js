@@ -19,7 +19,7 @@ const {
 } = require('../lib/platform');
 const { readArgv } = require('../lib/argv-log');
 const { recordingNode } = require('../lib/node-fakes');
-const { mkRepo, commitGh } = require('../lib/git-repo');
+const { mkRepo, initRepo, commitGh } = require('../lib/git-repo');
 const { runShip } = require('../lib/ship-world');
 const { passesOf, stopped, answered } = require('../lib/asks-world');
 const {
@@ -71,10 +71,9 @@ const PNG = Buffer.from('89504e470d0a1a0a00', 'hex');
  * hooks those of `hooks` when given.
  */
 const mkWorld = ({ claude = true, issues, tags, files = {}, optIn = true, hooks = HOOKS } = {}) => {
-  const w = mkRepo('githooks-', { ...SEED, ...files }, undefined, { optIn });
+  const w = mkRepo('githooks-', { ...SEED, ...files }, undefined, { optIn, config: { 'core.hooksPath': hooks } });
   // origin/HEAD as a clone has it, the default branch the heal's caller step reads.
   w.git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
-  w.git('config', 'core.hooksPath', hooks);
   const gh = commitGh({ issues, tags });
   const env = { ...w.env, PATH: joinPath(gh.binDir, w.env.PATH), ...(claude ? { CLAUDECODE: '1' } : {}) };
   return {
@@ -692,11 +691,7 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     w.git('add', rel);
     w.git('commit', '-q', '-m', `docs: add ${rel}`);
   };
-  const remoteOf = (w, name = 'remote.git') => {
-    const bare = path.join(w.dir, name);
-    w.git('init', '-q', '--bare', bare);
-    return bare;
-  };
+  const remoteOf = (w, name = 'remote.git') => initRepo(path.join(w.dir, name), { bare: true });
   // A bare remote whose own hook refuses every push while `flag` is there.
   const refusingRemote = (w, flag) => {
     const bare = remoteOf(w);
@@ -1388,8 +1383,7 @@ describe('githooks: every other client-side hook passes through', () => {
       const w = mkWorld({ claude });
       const ran = path.join(w.tmp, 'pre-push-ran');
       hookAt(path.join(w.repo, '.git', 'hooks', 'pre-push'), appends(ran, 'ran'));
-      const bare = path.join(w.dir, 'remote.git');
-      w.git('init', '-q', '--bare', bare);
+      const bare = initRepo(path.join(w.dir, 'remote.git'), { bare: true });
       const res = attempt(w, 'git', ['push', '-q', bare, 'main']);
       assert.strictEqual(res.code, 0, `${who}: the push exits 0, stderr: ${res.err}`);
       assert.strictEqual(wrote(ran), 'ran\n', `${who}: their pre-push ran once`);
@@ -1418,8 +1412,7 @@ describe('githooks: every other client-side hook passes through', () => {
       hookAt(path.join(saved, 'pre-push'), appends(savedRan, 'ran'));
       hookAt(path.join(w.repo, '.git', 'hooks', 'pre-push'), appends(gitRan, 'ran'));
       w.git('config', '--local', 'workkit.hooksPath', saved);
-      const bare = path.join(w.dir, 'remote.git');
-      w.git('init', '-q', '--bare', bare);
+      const bare = initRepo(path.join(w.dir, 'remote.git'), { bare: true });
       const res = attempt(w, 'git', ['push', '-q', bare, 'main']);
       assert.strictEqual(res.code, 0, `${who}: the push exits 0, stderr: ${res.err}`);
       assert.strictEqual(wrote(savedRan), 'ran\n', `${who}: the saved folder's pre-push ran once`);

@@ -17,7 +17,7 @@ const {
 } = require('./platform');
 const { suiteMarkerPath } = require('./suite-record');
 const { makeGhStub, ghCalls, ghRequests } = require('./gh-stub');
-const { mkOriginRepo } = require('./git-repo');
+const { mkOriginRepo, gitIn, TESTER } = require('./git-repo');
 const { copyHooksReach } = require('./hooks-reach');
 const { STAYS } = require('./supervise');
 
@@ -196,17 +196,13 @@ const scratchKit = () => {
  */
 const shimArgv = (shim, args) => [...NO_RC, '-c', '"$0" "$@"', shellPath(shim), ...args];
 
-/** Run git in `dir` as a scratch identity under `home`; a failure throws with its stderr. */
-const git = (dir, home, ...args) => {
-  const res = spawnSync('git', args, { cwd: dir, env: homeEnv(home, { PATH: process.env.PATH }), encoding: 'utf8' });
-  if (res.status !== 0) throw new Error(`git ${args.join(' ')}: ${res.stderr}`);
-};
+/** gitIn in `dir` under the scratch home `home`. */
+const git = (dir, home, ...args) => gitIn(dir, homeEnv(home, { PATH: process.env.PATH }), ...args);
 
 /** Write `files` (root-relative path to content) into the world's repo and commit them. */
 const commitFiles = (world, files) => {
   for (const [rel, body] of Object.entries(files)) fs.writeFileSync(path.join(world.repo, rel), body);
-  for (const args of [['config', 'user.email', 'test@example.com'], ['config', 'user.name', 'Test'], ['config', 'core.autocrlf', 'false'],
-    ['add', '-A'], ['commit', '-q', '-m', 'init']]) {
+  for (const args of [...Object.entries(TESTER).map((entry) => ['config', ...entry]), ['add', '-A'], ['commit', '-q', '-m', 'init']]) {
     git(world.repo, world.home, ...args);
   }
 };

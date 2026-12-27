@@ -39,16 +39,23 @@ const STDOUT_GUARD = new URL('./stdout-guard.js', import.meta.url).href;
 const PATTERN_CHARS = /[.*+?^${}()|[\]\\]/g;
 
 /**
- * Why a suite ended without its result: how it ended, then the last lines it
- * wrote, so the failure line alone says where it stopped.
+ * The last lines a suite wrote, as the end of its failure line, so that line
+ * alone says where it stopped; empty when it wrote none.
+ * @param {string} output what the suite wrote, both streams in arrival order
+ * @returns {string}
+ */
+export const lastOutput = (output) => {
+  const tail = stripVTControlCharacters(output).split('\n').map((line) => line.trim()).filter(Boolean).slice(-TAIL_LINES);
+  return tail.length ? `; last output: ${tail.join(' | ')}` : '';
+};
+
+/**
+ * Why a suite ended without its result: how it ended, then its last lines.
  * @param {string} how `exited with code 3`, `killed by SIGTERM`, ...
  * @param {string} output what the suite wrote, both streams in arrival order
  * @returns {string}
  */
-export const endedMessage = (how, output) => {
-  const tail = stripVTControlCharacters(output).split('\n').map((line) => line.trim()).filter(Boolean).slice(-TAIL_LINES);
-  return `${how} without a result${tail.length ? `; last output: ${tail.join(' | ')}` : ''}`;
-};
+export const endedMessage = (how, output) => `${how} without a result${lastOutput(output)}`;
 
 /**
  * How a process ended, from its exit code and signal.

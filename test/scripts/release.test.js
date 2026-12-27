@@ -9,18 +9,23 @@
 const path = require('path');
 const fs = require('fs');
 const assert = require('node:assert/strict');
-const { describe, test, mkTmp } = require('../lib/harness');
 const {
-  execFileSync, joinPath, NODE_DIR, SYSTEM_PATH,
+  describe, test, mkTmp, seeded,
+} = require('../lib/harness');
+const {
+  execFileSync, homeEnv, joinPath, NODE_DIR, SYSTEM_PATH,
 } = require('../lib/platform');
 const { skipWithoutNpm, npmEnv } = require('../lib/core-repo');
+const {
+  initRepo, gitIn, writeAt, TESTER,
+} = require('../lib/git-repo');
 const { writeGh } = require('../lib/gh-stub');
 const { readArgv } = require('../lib/argv-log');
 const { mods } = require('../lib/mods-inputs');
 const { lintText } = require('../../workflow/changelog/lint');
 const { VERSION_FILES } = require('../../workflow/ship/release');
 const {
-  CALLER, SHIP_SAY, mkShipWorld, runShip, shipCall, orderOf, headOf, originHas, originSubjects, dirty, noting,
+  CALLER, SHIP_SAY, commitWork, mkShipWorld, runShip, shipCall, orderOf, headOf, originHas, originSubjects, dirty, noting,
 } = require('../lib/ship-world');
 
 const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
@@ -137,42 +142,37 @@ const passed = (...numbers) => Object.fromEntries(numbers.map((n) => [n, { state
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
+// mkRepo's repo, one per shape, and beside it its commits' shas in shas.json.
+const seedRepo = seeded((seed, {
+  changelog, pkg, plugin, commits, remote, files, authors,
+}) => {
+  const repo = path.join(seed, 'repo');
+  const env = homeEnv(seed, { PATH: process.env.PATH });
+  initRepo(repo, { config: TESTER, origin: remote ? 'https://github.com/o/r.git' : null });
+  if (pkg !== null) writeAt(repo, 'package.json', pkg);
+  if (plugin !== null) writeAt(repo, PLUGIN_FILE, plugin);
+  writeAt(repo, 'CHANGELOG.md', changelog);
+  for (const [rel, text] of Object.entries(files)) writeAt(repo, rel, text);
+  gitIn(repo, env, 'add', '-A');
+  gitIn(repo, env, 'commit', '-qm', 'initial');
+  fs.writeFileSync(path.join(seed, 'shas.json'), JSON.stringify(commitWork(repo, env, commits, authors)));
+});
+
 /**
  * A repo holding the CHANGELOG and the version files (`pkg`, and `plugin` when
  * given; a null `pkg` writes no package.json), any `files` (path to text), a
  * GitHub origin unless `remote` is false, then one commit per message, the
- * one closing issue N authored as `authors[N]` when given (git's `--author` form).
+ * one closing issue N authored as `authors[N]` when given (commitWork).
  * The shas come back keyed by the issue each message closes.
  */
 const mkRepo = ({
   changelog = CHANGELOG, pkg = PACKAGE, plugin = null, commits = COMMITS, remote = true, files = {}, authors = {},
 } = {}) => {
-  const dir = mkTmp('release-');
-  git(dir, 'init', '-q', '-b', 'main');
-  git(dir, 'config', 'user.email', 'test@example.com');
-  git(dir, 'config', 'user.name', 'Test');
-  if (remote) git(dir, 'remote', 'add', 'origin', 'https://github.com/o/r.git');
-  if (pkg !== null) fs.writeFileSync(path.join(dir, 'package.json'), pkg);
-  if (plugin !== null) {
-    fs.mkdirSync(path.join(dir, '.claude-plugin'));
-    fs.writeFileSync(path.join(dir, PLUGIN_FILE), plugin);
-  }
-  fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), changelog);
-  for (const [rel, text] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-    fs.writeFileSync(path.join(dir, rel), text);
-  }
-  git(dir, 'add', '-A');
-  git(dir, 'commit', '-qm', 'initial');
-  const shas = {};
-  for (const message of commits) {
-    const issue = /#(\d+)/.exec(message)[1];
-    fs.appendFileSync(path.join(dir, 'work.txt'), `${message}\n`);
-    git(dir, 'add', '-A');
-    git(dir, 'commit', '-qm', message, ...(authors[issue] ? ['--author', authors[issue]] : []));
-    shas[issue] = git(dir, 'rev-parse', '--short', 'HEAD');
-  }
-  return { dir, shas };
+  const at = mkTmp('release-');
+  seedRepo(at, {
+    changelog, pkg, plugin, commits, remote, files, authors,
+  });
+  return { dir: path.join(at, 'repo'), shas: JSON.parse(fs.readFileSync(path.join(at, 'shas.json'), 'utf8')) };
 };
 
 /**
@@ -592,18 +592,10 @@ describe('release', { skip: skipWithoutNpm() }, () => {
     pkg = PACKAGE, changelog = CHANGELOG, commits = COMMITS, files = {}, issues = {}, hooks,
   } = {}) => {
     const w = mkShipWorld({
-      released: ['1.2.3'], files: { 'package.json': pkg, 'CHANGELOG.md': changelog, ...files }, issues, hooks,
+      released: ['1.2.3'], files: { 'package.json': pkg, 'CHANGELOG.md': changelog, ...files }, work: commits, issues, hooks,
     });
-    const shas = {};
-    for (const message of commits) {
-      const issue = /#(\d+)/.exec(message)[1];
-      fs.appendFileSync(path.join(w.repo, 'work.txt'), `${message}\n`);
-      w.git('add', '-A');
-      w.git('commit', '-qm', message);
-      shas[issue] = w.git('rev-parse', '--short', 'HEAD').trim();
-    }
     dirty(w);
-    return { w, shas };
+    return { w, shas: w.shas };
   };
 
   /** `ship release --version <version> <args>`, the work message on stdin. */

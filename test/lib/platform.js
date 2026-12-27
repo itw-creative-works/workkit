@@ -1,6 +1,7 @@
 // The platform seams every suite spawns through: one home for what differs
-// between the Mac and Windows (AGENTS.md § Tests). Every export is the identity
-// on macOS and Linux; a dotfiles repo carries the same seam, name for name.
+// between the Mac and Windows (AGENTS.md § Tests). Every export but the PATH
+// ones is the identity on macOS and Linux; a dotfiles repo carries the same
+// seam, name for name.
 
 const fs = require('fs');
 const path = require('path');
@@ -14,6 +15,9 @@ const { SPAWN_TIMEOUT, mkTmp } = require('./harness');
 const IS_WINDOWS = process.platform === 'win32';
 // Any checkout's shim folder, whatever spelling of its path a session put on PATH.
 const isGitShimDir = (dir) => path.basename(dir) === 'gitshim' && path.basename(path.dirname(dir)) === 'workflow';
+// A session puts the kit's git shim first on PATH. This process's PATH drops it here, before anything reads it,
+// so the git of every suite that loads this file is the machine's own, as in CI, with no bash started ahead of it.
+if (process.env.PATH) process.env.PATH = process.env.PATH.split(path.delimiter).filter((dir) => !isGitShimDir(dir)).join(path.delimiter);
 
 /** The first PATH entry holding every named file, or a loud failure. */
 const findDir = (...names) => {
@@ -30,13 +34,22 @@ const findDir = (...names) => {
 // cygpath marks it: Git Bash alone ships one, and tmpMountRoot starts it there.
 const SYSTEM_DIR = IS_WINDOWS ? findDir('bash.exe', 'cygpath.exe') : null;
 
+// Apple's /usr/bin/git looks the real git up at each start, which takes four times git's own start.
+// The folder it answers holds git's programs and no other tool.
+const directGit = () => {
+  if (process.platform !== 'darwin') return [];
+  const dir = spawnSync('/usr/bin/git', ['--exec-path'], { encoding: 'utf8', timeout: SPAWN_TIMEOUT }).stdout.trim();
+  return fs.existsSync(path.join(dir, 'git')) ? [dir] : [];
+};
+
 /**
  * The system tools and nothing else: no Homebrew, no node manager, no stubs.
- * git joins from wherever the machine keeps it, its one directory, since the
- * suites' fixture repos and the kit's own steps run it.
+ * On a Mac git's own folder comes first (`directGit`); elsewhere git joins from
+ * wherever the machine keeps it, its one directory, since the suites' fixture
+ * repos and the kit's own steps run it.
  */
 const systemPath = () => {
-  const dirs = IS_WINDOWS ? [SYSTEM_DIR] : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
+  const dirs = IS_WINDOWS ? [SYSTEM_DIR] : [...directGit(), '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
   const entries = (process.env.PATH || '').split(path.delimiter);
   for (const tool of IS_WINDOWS ? ['git.exe'] : ['git']) {
     if (dirs.some((d) => fs.existsSync(path.join(d, tool)))) continue;
@@ -160,9 +173,7 @@ const gitPath = (p) => (onWindows() ? p.replace(/\\/g, '/') : p);
 const which = (name, searchPath = process.env.PATH) => {
   const candidates = IS_WINDOWS ? [`${name}.exe`, name] : [name];
   for (const dir of (searchPath || '').split(path.delimiter)) {
-    // A session puts the kit's git shim first on PATH. It is no real tool: a stub
-    // that execs it on a PATH lacking the shim's folder is found again, forever.
-    if (!dir || isGitShimDir(dir)) continue;
+    if (!dir) continue;
     for (const candidate of candidates) {
       const full = path.join(dir, candidate);
       if (fs.existsSync(full)) return full;

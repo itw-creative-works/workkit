@@ -10,7 +10,7 @@ const {
   describe, test, mkTmp, pidIn, alive, endTree,
 } = require('./lib/harness');
 const {
-  linesOf, listsOf, marksOf, totalsOf,
+  linesOf, listsOf, headingsOf, marksOf, totalsOf,
 } = require('./lib/run-lists');
 const {
   HARNESS, SUITE, mkWorld, runWith,
@@ -89,7 +89,7 @@ describe('run.js: what a filtered run prints and exits', () => {
       'test/y.test.js': SUITE("test('delta', () => {});"),
     }, ['--filter=alpha']);
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
-    assert.strictEqual(linesOf(output).includes('▶ test/y.test.js'), false, `no heading for y, got: ${output}`);
+    assert.deepStrictEqual(headingsOf(output), ['test/x.test.js'], `x's heading alone, got: ${output}`);
     assert.strictEqual(totalsOf(output).startsWith('1 passed, 0 failed'), true, `no failure counted, got: ${output}`);
   });
 

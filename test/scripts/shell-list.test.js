@@ -76,6 +76,7 @@ const ALLOWED_STARTS = {
   cmd: 'Windows runs a .cmd or .bat file only through its command interpreter',
   powershell: 'the only reader of the Windows process table',
   ps: 'the only reader of the process table',
+  footprint: 'the only reader of a process\'s memory with what macOS compressed',
   lsof: 'the only reader of who holds a port, off Windows',
   netstat: 'the only reader of who holds a port, on Windows',
   cygpath: 'Git Bash\'s own path spelling',

@@ -49,7 +49,7 @@ effort: xhigh
       - Not after a line when that commit holds this build: `--head` would be green by itself, so the first run's red stands.
     - A green that stands is a finding scored 80 or above: the first run's, or the `--head` run's.
       - A first green whose `--head` run is red is no finding.
-  - (d) GREEN: the test files pass on the shared tree (`npm test -- <file>` from that package's folder).
+  - (d) GREEN: the test files pass on the shared tree (`WORKKIT_TEST_AGAIN=1 npm test -- <file>` from that package's folder, so it is a second run and not the builder's record).
   - (e) WORTH: for each new or changed test, would its failure mean real behavior broke?
     - And does it pay the Cost list (`docs/tests.md` § The bar)?
     - A case that checks a removed thing (a tombstone) is a miss.

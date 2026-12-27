@@ -53,9 +53,12 @@ const accountHome = () => {
   }
 };
 
-// Where the runs meet with no folder named: test-runs in the kit's cache folder. That folder's home is
-// cacheDirOf (the kit's hooks/mods/log.js), which this package does not ship; the kit's test/runner-share.test.js holds the two equal.
-export const RUNS_DIR = path.join(accountHome(), '.cache', 'workkit', 'test-runs');
+// The kit's cache folder. Its home is cacheDirOf (the kit's hooks/mods/log.js), which this
+// package does not ship; the kit's test/runner-share.test.js holds the two equal.
+export const CACHE_DIR = path.join(accountHome(), '.cache', 'workkit');
+
+// Where the runs meet with no folder named.
+export const RUNS_DIR = path.join(CACHE_DIR, 'test-runs');
 
 // The other runs' files in <dir>, a stale one removed; none when the folder went meanwhile. A file
 // that is not a run's own, by its name and its text, is left alone: the folder can be anybody's.
@@ -86,6 +89,9 @@ const othersIn = (dir) => {
 
 /** The runs a suite starts take no part of their own: the suite is one of its run's workers already. */
 export const leaveShare = () => { process.env[SHARE_VAR] = OFF; };
+
+/** Whether this run shares with nobody, the times it keeps for the next run (lib/suite-times.js) included. */
+export const sharesNothing = () => process.env[SHARE_VAR] === OFF;
 
 /**
  * This run's place among the account's runs, until the process exits. A root run

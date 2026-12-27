@@ -14,6 +14,7 @@ user-invocable: true
 - Produce a command you can re-run that FAILS now because of this bug and will pass once it's fixed.
 - It can be a failing test (best: it becomes the §6 bug-fix test), a script, or a curl/CLI invocation.
 - Shrink it to the fastest reliable red.
+- A failure that comes only now and then: put `WORKKIT_TEST_AGAIN=1` in front of each `npm test -- <file>` of the loop. In a session a run already green on the same code is answered from the record and runs nothing.
 - Cannot reproduce? That IS the current task: instrument until you can. Never edit code "to see if it helps" before a repro exists.
 
 ## 2. Observe: tagged instrumentation

@@ -65,8 +65,9 @@ export function deployJudges(env, settingsText) {
 /**
  * Whether a rule of this file holds for the repo at a root, its settings file read through `read`; no root is never
  * judged. The session rule (sessionJudges) for the git judge (judged in workflow/githooks/judge.js), the gh shim's
- * session half (workflow/identity/call.js) and the full-suite hold (workflow/lib/hold.js); the deploy check's
- * (deployJudges) for npm's script shell at a deploy run's events, below the floor too, and the ship's preflight.
+ * session half (workflow/identity/call.js), the full-suite hold (workflow/lib/hold.js) and a run that goes on from an
+ * earlier one (workflow/lib/again.js); the deploy check's (deployJudges) for npm's script shell at a deploy run's
+ * events, below the floor too, and the ship's preflight.
  * @param {function(object, (string|null|undefined)): boolean} rule sessionJudges or deployJudges
  * @param {object} env the variables the caller read
  * @param {string|null} root the repo root

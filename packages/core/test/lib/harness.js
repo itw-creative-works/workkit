@@ -20,6 +20,7 @@ export * from './app-cases.js';
 export * from './mods.js';
 export { toolCase } from './tool-case.js';
 export { suiteTimeout } from './suite-timeout.js';
+export { sharedProgram } from './shared-program.js';
 
 // The workflow state directory's name for the test layer. The engine and the
 // hooks hold their own copy, so change all three together.

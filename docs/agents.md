@@ -124,7 +124,7 @@ flowchart TB
     - Red-proof takes any command.
   - The command runs the tests in a copy of the tree holding the source paths as the claim found them, or as HEAD has them with `--head` (below).
   - Red is expected: the tests fail without the source.
-  - The verifier then runs the test files on the shared tree itself (green).
+  - The verifier then runs the test files on the shared tree itself (green), with `WORKKIT_TEST_AGAIN=1`: without it a run on code that is green already is answered from the record and starts no suite.
 - The copy is the claim's snapshot plus the working changes since.
 - The snapshot is the whole repo folder that the `workflow:snapshot` hook copies when an issue moves to `status:building`.
   - Gitignored files (`dist/`, `.env`) are included.
@@ -397,6 +397,7 @@ flowchart TB
   - Wrapping one in `workkit supervise` changes nothing: it runs inside that one supervised run (`workflow/README.md`, the `supervise.js` entry).
 - The supervised call ends with the command's own code, 124 after a frozen end, or 125 on a look (`tests.md` § The checks).
   - A narrowed run's output ends with `script-shell: exit <code>`, its stderr on stdout (`workflow/README.md`, the `script-shell.js` entry).
+    - One already green on exactly this code ends at once with 0 and the line `script-shell: already green on exactly this code since <time>` (`project-state.md` § The proof).
 - On 125 the manager reads the evidence and the log's last lines.
   - A run that still moves gets `workkit watch`.
   - A run that goes in circles gets `workkit watch --end`.

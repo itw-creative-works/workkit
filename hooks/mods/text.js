@@ -144,7 +144,7 @@ export const outputCut = (program) => `${program}: its output passed the limit a
 
 /**
  * What a whole write's temp file puts between the file's name and the writing process's pid, `<file>.tmp.<pid>`.
- * Twin of workflow/lib/temp.js's, which a copy of workflow/ alone must load and no in-process mod can:
+ * Twin of workflow/lib/whole-write.js's, which a copy of workflow/ alone must load and no in-process mod can:
  * change both together (test/scripts/one-home.test.js pins them equal).
  */
 export const TEMP_INFIX = '.tmp.';

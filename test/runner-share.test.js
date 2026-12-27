@@ -10,12 +10,12 @@ const assert = require('node:assert/strict');
 const {
   describe, test, mkTmp, SPAWN_TIMEOUT,
 } = require('./lib/harness');
-const { IS_WINDOWS, RUN_JS, jsPath, spawnSync } = require('./lib/platform');
+const { IS_WINDOWS, RUN_JS, spawnSync } = require('./lib/platform');
 const { marksOf } = require('./lib/run-lists');
 const { CORE, skipWithoutNpm } = require('./lib/core-repo');
 const { coreBin } = require('./lib/workkit-bin');
 const {
-  RUNNER, SUITE, MEET, meets, stamped, mkWorld, runWith,
+  RUNNER, SUITE, MEET, meets, stamped, computer, mkWorld, runWith,
 } = require('./lib/runner-world');
 const { partOf, RUNS_DIR } = require('../packages/core/test/lib/share');
 const { cacheDirOf } = require('../hooks/mods/log.js');
@@ -36,18 +36,14 @@ const crowded = (minutes = 60) => {
   return share;
 };
 
-/** The env under which the runner sees a computer of `n` processors, so the runs share one less, whatever this one has. */
-const processors = (n) => {
-  const preload = path.join(mkTmp('runner-share-cpu-'), 'cpu.js');
-  fs.writeFileSync(preload, `require('os').availableParallelism = () => ${n};\n`);
-  return { NODE_OPTIONS: `--require ${jsPath(preload)}` };
-};
+/** The env of a run that meets the others in `share`, on a computer with an account of its own and `processors` of them, this one's unless given. */
+const sharing = (share, processors) => ({ WORKKIT_TEST_SHARE: share, ...computer({ processors }) });
 
-// Two suites that each wait for the other, so they pass only side by side, and the check that they did.
+// Two suites that each wait for the other, so they pass only side by side, and the check that they did, in either order.
 const MEETING = { 'test/a.test.js': meets('a', 'b'), 'test/b.test.js': meets('b', 'a') };
 const assertMet = ({ code, output }, label) => {
   assert.strictEqual(code, 0, `${label}: exit 0, got: ${output}`);
-  assert.deepStrictEqual(marksOf(output), ['✓ a meets b', '✓ b meets a'], `${label}: both met, got: ${output}`);
+  assert.deepStrictEqual(marksOf(output).sort(),['✓ a meets b', '✓ b meets a'], `${label}: both met, got: ${output}`);
 };
 
 describe('share.js: partOf', () => {
@@ -93,7 +89,7 @@ describe('share.js: joinShare', () => {
 describe('run.js: a run beside the other runs of the computer', () => {
   test('beside a live run that leaves nothing over, --pool=2 over a and b runs a, then b, exits 0 and leaves that run\'s file', () => {
     const share = crowded();
-    const { code, output, read } = runWith({ 'test/a.test.js': stamped('a', ['b']), 'test/b.test.js': stamped('b') }, ['--pool=2'], { env: { WORKKIT_TEST_SHARE: share } });
+    const { code, output, read } = runWith({ 'test/a.test.js': stamped('a', ['b']), 'test/b.test.js': stamped('b') }, ['--pool=2'], { env: sharing(share) });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     assert.strictEqual(read('stamps.txt'), 'start a\nend a\nstart b\nend b\n', `one span, then the other, got: ${output}`);
     assert.deepStrictEqual(fs.readdirSync(share), [String(process.pid)], 'the live run\'s file alone is left');
@@ -101,12 +97,12 @@ describe('run.js: a run beside the other runs of the computer', () => {
 
   // Two processors leave one worker to share, so only a run that shares with none is as wide as its --pool.
   test('WORKKIT_TEST_SHARE=off on a computer of two processors: --pool=2 over two suites that wait for each other, and they meet', () => {
-    assertMet(runWith(MEETING, ['--pool=2'], { env: { WORKKIT_TEST_SHARE: 'off', ...processors(2) } }), 'off');
+    assertMet(runWith(MEETING, ['--pool=2'], { env: sharing('off', 2) }), 'off');
   });
 
   test('a file two minutes old, as a run that was killed leaves one, counts for nothing: the two suites meet, and the file is gone', () => {
     const share = crowded(-2);
-    assertMet(runWith(MEETING, ['--pool=2'], { env: { WORKKIT_TEST_SHARE: share, ...processors(3) } }), 'a file two minutes old');
+    assertMet(runWith(MEETING, ['--pool=2'], { env: sharing(share, 3) }), 'a file two minutes old');
     assert.deepStrictEqual(fs.readdirSync(share), [], 'its file is gone');
   });
 
@@ -117,7 +113,7 @@ describe('run.js: a run beside the other runs of the computer', () => {
       fs.writeFileSync(path.join(share, name), text);
       fs.utimesSync(path.join(share, name), old, old);
     }
-    assertMet(runWith(MEETING, ['--pool=2'], { env: { WORKKIT_TEST_SHARE: share, ...processors(3) } }), 'a person\'s own files');
+    assertMet(runWith(MEETING, ['--pool=2'], { env: sharing(share, 3) }), 'a person\'s own files');
     assert.deepStrictEqual(fs.readdirSync(share).sort(), ['2024', '7', 'notes.txt']);
   });
 
@@ -127,14 +123,14 @@ describe('run.js: a run beside the other runs of the computer', () => {
       'test/a.test.js': SUITE(`test('clears the folder', () => { require('fs').rmSync(${JSON.stringify(share)}, { recursive: true }); });`),
       'test/b.test.js': SUITE("test('b', () => {});"),
       'test/c.test.js': SUITE("test('c', () => {});"),
-    }, ['--pool=2'], { env: { WORKKIT_TEST_SHARE: share } });
+    }, ['--pool=2'], { env: sharing(share) });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
   });
 
   test('a file standing where the shared folder would be, on a computer of two processors: the two suites meet', () => {
     const share = path.join(mkTmp('runner-share-'), 'runs');
     fs.writeFileSync(share, 'in the way\n');
-    assertMet(runWith(MEETING, ['--pool=2'], { env: { WORKKIT_TEST_SHARE: share, ...processors(2) } }), 'a file in the way');
+    assertMet(runWith(MEETING, ['--pool=2'], { env: sharing(share, 2) }), 'a file in the way');
   });
 
   // The crowded folder would leave the inner run one worker, and its two suites would never meet.
@@ -147,7 +143,7 @@ test('starts a run of its own', () => {
 });`),
       'inner/package.json': { name: 'inner', private: true },
       ...Object.fromEntries(Object.entries(MEETING).map(([file, text]) => [`inner/${file}`, text])),
-    }, [], { env: { WORKKIT_TEST_SHARE: crowded() } });
+    }, [], { env: sharing(crowded()) });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     assert.deepStrictEqual(marksOf(output), ['✓ starts a run of its own'], `the inner run passed, got: ${output}`);
   });
@@ -163,7 +159,7 @@ test('starts a run of its own', () => {
       'packages/b/package.json': pkg('b'),
       'packages/b/test/b1.test.js': stamped('b1', ['b2'], '../../'),
       'packages/b/test/b2.test.js': stamped('b2', [], '../../'),
-    }, [], { bins: [coreBin()], env: { WORKKIT_TEST_SHARE: crowded() } });
+    }, [], { bins: [coreBin()], env: sharing(crowded()) });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const spans = ['a1', 'a2', 'b1', 'b2'].flatMap((name) => [`start ${name}`, `end ${name}`]);
     assert.deepStrictEqual((read('stamps.txt') || '').split('\n').filter(Boolean), spans, `one span after the other, got: ${output}`);
@@ -189,7 +185,7 @@ test('holds', async (t) => {
       const share = path.join(mkTmp('runner-share-'), 'not', 'made', 'yet');
       const w = mkWorld();
       w.write({ 'test/a.test.js': held(last) });
-      const runner = w.start([], { env: { WORKKIT_TEST_SHARE: share } });
+      const runner = w.start([], { env: sharing(share) });
       try {
         await t.waitFor(() => assert.notStrictEqual(w.read('ready'), null, `the suite started, got: ${runner.output()}`), { timeout: SPAWN_TIMEOUT });
         assert.deepStrictEqual(fs.readdirSync(share), [String(runner.pid)], 'the run\'s own file while it goes on');

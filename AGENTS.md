@@ -33,7 +33,7 @@
 ├── skills/               # the eight workflow skills: surface as workkit:<name>
 ├── workflow/             # the agent-agnostic engine (labels.json, standards.js + standards/, workkit.js + workkit.cmd + workkit/, note.js, home.js + home/, publish.js + publish/ (build.js, site-repos.js), lib/, morning-task.js (the starter of both machines' 9am jobs), changelog/, ship/, review/, triage/, batch/, work/, proof/, public/, issue/, gitshim/ (the `git` shim), templates)
 ├── defaults/             # settings.json: every setting with its default, the layer under ~/.workkit/settings.json and each repo's .workkit/settings.json (docs/project-state.md § The model)
-├── packages/core/        # workkit-core, the npm package of the test runner and its library (`workkit test`, `workkit-core/test`) plus the kit's `workflow/lib/run.js` packed as `workkit-core/run` and its `workflow/lib/expand-workspaces.js`, `proc-state.js` and `owned-temp.js` packed for the runner and its library, a workspace package at the kit's version
+├── packages/core/        # workkit-core, the npm package of the test runner and its library (`workkit test`, `workkit-core/test`) plus the kit's `workflow/lib/run.js` packed as `workkit-core/run` and its `workflow/lib/expand-workspaces.js`, `proc-state.js`, `owned-temp.js` and `whole-write.js` packed for the runner and its library, a workspace package at the kit's version
 ├── tower/                # mission control: api/ (the JSON API + its libs) + app/ (the OMEGA dashboard)
 ├── scripts/              # the kit repo's own hook scripts, no verb: after-ship.js, its afterShip hook, and after-release.js, its afterRelease hook (.workkit/settings.json)
 ├── jobs/                 # scheduled work: the 9am daily brief (morning.js), its launchd plist and Task Scheduler task template, install.js, lib/schedule.js and lib/task-scheduler.js
@@ -148,7 +148,7 @@
 - The runner finds a suite by its name (`*.test.js`, `*.test.mjs`, `*.test.cjs`) anywhere under the repo root, never in `node_modules`, a `.` or `_` name, a nested package or a file git ignores; a suite path git itself ignores lifts only that last rule, for every suite under it (`docs/tests.md` § The kit's runner).
 - This repo's suites live under `test/hooks/`, `test/scripts/`, `test/tower/`, `test/jobs/`, `test/docs/`, `test/mods/` and `test/live/`.
   - `test/live/` is the opt-in live suite, skipped unless its flag is set; the flag is named in `docs/hooks.md` § Owner words.
-  - The library's own suites sit at the `test/` root (`runner`, `runner-color`, `runner-filter`, `runner-folders`, `runner-narrow`, `runner-pattern`, `runner-pool`, `runner-share`, `workspace-packages`, `stdout-guard`, `kit-module`, `paint`, `harness`, `wait-for`, `log`, `spawn`, `lexer`, `events`, `app-cases`, `mod-case`, `tool-case`, `door-types`).
+  - The library's own suites sit at the `test/` root (`runner`, every `runner-*`, `workspace-packages`, `stdout-guard`, `kit-module`, `paint`, `harness`, `wait-for`, `log`, `spawn`, `lexer`, `events`, `app-cases`, `mod-case`, `tool-case`, `door-types`).
 - A suite keeps to its own temp folder through `mkTmp` and touches no fixed shared path.
   - One that must is named `*.serial.test.js`, with the path named in a one-line comment at its top.
 - The hooks module's wiring suites, `test/mods/*.test.ts`, run inside the engine through `claude plugin test` on the kit root: one case, `modCase`, of the host suite `test/mods.test.js`.
@@ -159,7 +159,7 @@
   - A case that starts the runner, or a suite file with `node`, passes `aloneEnv()` (`test/lib/alone-env.js`), its env without `NODE_TEST_CONTEXT`, `WORKKIT_TEST_SUMMARY` and `WORKKIT_TEST_NO_MATCH`, `WORKKIT_TEST_SHARE` off.
   - `test/lib/run-lists.js` reads a run's end (`TOTALS_LINE`, `linesOf`, `listsOf`, `marksOf`, `totalsOf`, `failuresOf`, `failureLinesOf`, `headingsOf`, `messageOf`).
 - Every suite runs on macOS and on Windows under Git Bash, or skips whole by name on the platform it cannot answer.
-- Everything that differs lives in `test/lib/platform.js`, every export the identity on macOS and Linux.
+- Everything that differs lives in `test/lib/platform.js`, every export but the PATH ones (`docs/tests.md`) the identity on macOS and Linux.
   - What differs: the shell a case spawns, a PATH it controls, the POSIX spelling a shell script sees, how a tool reaches a stub PATH.
 - A world a case spawns comes from the same seam:
   - `homeEnv()` is the scratch home in every spelling a tool reads one by.
@@ -205,7 +205,7 @@
   - So no suite spells the stamp file or its first-line read itself.
 - A markdown section has one reader too: `mdSection(text, heading)` in `test/lib/md-section.js`, from the heading to the next heading of its level or higher.
 - A world built the same way for every case has one home too: `seeded(build)` in the kit's `seed.js`, reached through `test/lib/harness.js`.
-  - It builds the world once per process for each shape on first use, and removes it at exit.
+  - It builds the world once per process for each shape on first use, and removes it at exit; `{ share: '<name>' }` builds it once per run, for every suite that asks by that name.
   - It returns a copier that `fs.cpSync`s that shape's seed into the case's own folder, so no case is handed the seed.
 - On a Windows machine `workkit setup` builds the kit's script shell (`workflow/script-shell.cs`) and points npm at it.
   - So a root `npm test` there records its tree.

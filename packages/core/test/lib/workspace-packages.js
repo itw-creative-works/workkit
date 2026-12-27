@@ -65,8 +65,8 @@ const countsIn = (file) => {
 
 /**
  * One package's `npm test` in its own folder, handed a summary file of its own
- * (`WORKKIT_TEST_SUMMARY`), the root run's mark (ROOT_PACKAGE) and its share's (COVERED_VAR). Under a filter the text goes after `--` as one
- * `--filter=<text>`, with a no-match file (`WORKKIT_TEST_NO_MATCH`). Off Windows
+ * (`WORKKIT_TEST_SUMMARY`), the root run's mark (ROOT_PACKAGE) and its share's (COVERED_VAR); the run's folder is in the
+ * environment it gets already (RUN_FOLDER_VAR). Under a filter the text goes after `--` as one `--filter=<text>`, with a no-match file (`WORKKIT_TEST_NO_MATCH`). Off Windows
  * it leads its own process group, its pid in <live> while it runs. Its two
  * streams are read into one text in arrival order, closed one grace
  * (`PIPE_GRACE_MS`) after it exits.

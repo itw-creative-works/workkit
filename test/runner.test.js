@@ -19,7 +19,7 @@ const {
 } = require('./lib/platform');
 const { aloneEnv } = require('./lib/alone-env');
 const {
-  TOTALS_LINE, linesOf, listsOf, totalsOf, failuresOf,
+  TOTALS_LINE, linesOf, listsOf, suiteHeaded, headingsOf, totalsOf, failuresOf,
 } = require('./lib/run-lists');
 const { treeOf } = require('./lib/red-snapshot');
 const { ACCEPTED, REFUSED } = require('./lib/ms-values');
@@ -115,8 +115,8 @@ const OLD_SHAPE = (runsAlone) => [
 // The lines under the suite `name`'s heading, up to the next heading or the totals.
 const blockOf = (output, name) => {
   const lines = linesOf(output);
-  const at = lines.indexOf(`▶ ${name}`);
-  assert.ok(at >= 0, `prints the heading "▶ ${name}", got: ${output}`);
+  const at = lines.findIndex((line) => suiteHeaded(line) === name);
+  assert.ok(at >= 0, `prints the heading "▶ ${name} (<s>s)", got: ${output}`);
   const end = lines.findIndex((line, i) => i > at && (line.startsWith('▶ ') || TOTALS_LINE.test(line)));
   return lines.slice(at + 1, end < 0 ? undefined : end);
 };
@@ -215,7 +215,7 @@ for (const n of [1, 2, 3, 4]) test(\`gamma case \${n}\`, () => {});
   // The sleeper sorts last, so only its time can put it first on the line. It waits for the quick
   // worker (its suite process's parent, the one the runner times) to end, then holds again for as
   // long as the run had gone by then: WORKKIT_CASE_RUN_BEGAN, set before the run starts, is before either fork.
-  test('the run names its slowest suites, the slowest first', () => {
+  test('the run names its slowest suites, the slowest first, and each heading holds its own suite\'s time', () => {
     const { code, output } = runSuites({
       'a-quick.test.js': SUITE(`${MEET}
 mark('quick.pid', String(process.ppid));
@@ -237,6 +237,8 @@ test('sleeper case', async (t) => {
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const line = linesOf(output).find((l) => l.startsWith('slowest: '));
     assert.match(line, /^slowest: test\/z-sleeper\.test\.js \d+\.\ds, test\/a-quick\.test\.js \d+\.\ds$/, `names both suites, the sleeper first, got: ${output}`);
+    const secondsIn = (suite) => Number(linesOf(output).find((l) => suiteHeaded(l) === suite)?.match(/\((.+)s\)$/)[1]);
+    assert.ok(secondsIn('test/z-sleeper.test.js') > secondsIn('test/a-quick.test.js'), `the sleeper's heading holds the longer time, got: ${output}`);
   });
 });
 
@@ -271,43 +273,41 @@ test('right meets left', async (t) => {
 `),
     });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
-    const lines = linesOf(output);
     const blocks = {
-      left: ['▶ test/left.test.js', '    left 1', '    left 2', '    left 3', '  ✓ left meets right'],
-      right: ['▶ test/right.test.js', '    right 1', '    right 2', '    right 3', '  ✓ right meets left'],
+      'test/left.test.js': ['    left 1', '    left 2', '    left 3', '  ✓ left meets right'],
+      'test/right.test.js': ['    right 1', '    right 2', '    right 3', '  ✓ right meets left'],
     };
-    for (const block of Object.values(blocks)) {
-      const at = lines.indexOf(block[0]);
-      assert.ok(at >= 0, `prints the header "${block[0]}", got: ${output}`);
-      assert.deepStrictEqual(lines.slice(at, at + block.length), block, `the block under "${block[0]}" is whole, got: ${output}`);
+    for (const [suite, block] of Object.entries(blocks)) {
+      assert.deepStrictEqual(blockOf(output, suite).slice(0, block.length), block, `the block under ${suite}'s heading is whole, got: ${output}`);
     }
   });
 
-  // Fast marks its worker's pid (its suite process's parent), so slow prints only once that worker has ended.
-  test('a slow suite that sorts first prints before a fast one that finished earlier', { skip: POOL < 2 && `a pool of ${POOL} cannot run two suites at once` }, () => {
-    const { code, output } = runSuites({
+  // Slow holds until the case has read fast's whole block, so the block printed while slow still ran.
+  test('a fast suite that sorts second prints its whole block while a slow one still runs, and the slow one\'s prints whole after it', async (t) => {
+    const { root } = mkFixture({
       'a-slow.test.js': SUITE(`${MEET}
-const { alive, pidIn } = require('./lib/harness');
 test('slow outlasts fast', async (t) => {
-  await t.waitFor(() => {
-    const pid = pidIn(path.join(root, 'fast.pid'));
-    assert.ok(pid > 0 && !alive(pid), 'fast never ended alongside slow');
-  }, { timeout: SPAWN_TIMEOUT });
+  console.log('slow started');
+  await t.waitFor(() => assert.ok(seen('go'), 'slow was never let go'), { timeout: SPAWN_TIMEOUT });
   console.log('slow finished');
 });
 `),
-      'b-fast.test.js': SUITE(`${MEET}
-test('fast ends first', () => {
-  console.log('fast finished');
-  mark('fast.pid', String(process.ppid));
-});
-`),
+      'b-fast.test.js': SUITE("test('fast ends first', () => { console.log('fast finished'); });"),
     });
-    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
-    const lines = linesOf(output);
-    const order = ['▶ test/a-slow.test.js', '    slow finished', '▶ test/b-fast.test.js', '    fast finished'].map((line) => lines.indexOf(line));
-    assert.ok(order.every((at) => at >= 0), `prints both blocks, got: ${output}`);
-    assert.ok(order.every((at, i) => i === 0 || at > order[i - 1]), `the slow block prints whole before the fast one, got: ${output}`);
+    const runner = start(process.execPath, [RUNNER, '--pool=2'], { cwd: root, env: aloneEnv() });
+    const whole = (suite, block) => assert.deepStrictEqual(blockOf(runner.output(), suite).slice(0, block.length), block, `${suite}'s block is whole, got: ${runner.output()}`);
+    try {
+      await t.waitFor(() => whole('test/b-fast.test.js', ['    fast finished', '  ✓ fast ends first']), { timeout: SPAWN_TIMEOUT });
+      assert.strictEqual(runner.output().includes('slow started'), false, `nothing of slow's before it ends, got: ${runner.output()}`);
+      fs.writeFileSync(path.join(root, 'go'), '');
+      const { status } = await runner.done;
+      assert.strictEqual(status, 0, `exit 0, got: ${runner.output()}`);
+      assert.deepStrictEqual(headingsOf(runner.output()), ['test/b-fast.test.js', 'test/a-slow.test.js'], `fast's block, then slow's, got: ${runner.output()}`);
+      whole('test/a-slow.test.js', ['    slow started', '    slow finished', '  ✓ slow outlasts fast']);
+    } finally {
+      await runner.end('SIGKILL');
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   // a watches its span for b and c, and b for c, so a tail suite started beside one fails it.
@@ -661,7 +661,7 @@ for (const n of [1, 2, 3, 4]) test(\`gamma case \${n}\`, () => {});
       'hooks/x.test.js': SUITE("test('c', () => { throw new Error('c breaks'); });", '../lib/harness'),
     });
     assert.strictEqual(code, 1, `exit 1, got: ${output}`);
-    assert.ok(linesOf(output).includes('▶ test/hooks/x.test.js'), `the heading, got: ${output}`);
+    assert.deepStrictEqual(headingsOf(output), ['test/hooks/x.test.js'], `the heading, got: ${output}`);
     assert.ok(listsOf(output).some((line) => line.includes('test/hooks/x.test.js › c: c breaks')), `the failure list, got: ${output}`);
   });
 });
@@ -914,8 +914,9 @@ test('starts a runner of its own', () => {
     assert.deepStrictEqual(lines, [countsOf(output)], `one line, the outer run's, got: ${output}`);
   });
 
-  test('a run stopped before any suite ran by a WORKKIT_SUITE_TIMEOUT of abc, 0, 1.5 or 2147483648, or by a suite calling suiteTimeout(0): the file holds one line with both counts 0', () => {
+  test('a run stopped before any suite ran by a WORKKIT_SUITE_TIMEOUT of abc, 0, 1.5 or 2147483648, by a WORKKIT_SUITE_MEMORY of abc, or by a suite calling suiteTimeout(0): the file holds one line with both counts 0', () => {
     const stops = [
+      ['WORKKIT_SUITE_MEMORY=abc', '', { WORKKIT_SUITE_MEMORY: 'abc' }],
       ...['abc', '0', '1.5', '2147483648'].map((value) => [`WORKKIT_SUITE_TIMEOUT=${value}`, '', { WORKKIT_SUITE_TIMEOUT: value }]),
       ['suiteTimeout(0)', 'suiteTimeout(0);\n', {}],
     ];
@@ -1224,7 +1225,7 @@ test('talks', () => {
     });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const lines = linesOf(output);
-    const header = lines.indexOf('▶ test/a.test.js');
+    const header = lines.findIndex((line) => suiteHeaded(line) === 'test/a.test.js');
     assert.ok(header >= 0, `prints the header, got: ${output}`);
     for (const said of ['said on stdout', 'said on stderr']) {
       assert.ok(lines.indexOf(`    ${said}`) > header, `"${said}" prints under the header at the case indent, got: ${output}`);
@@ -1323,7 +1324,7 @@ test('starts a second run', () => {
     fs.rmSync(inner.root, { recursive: true, force: true });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const nested = linesOf(files['nested.out'] || '');
-    assert.ok(nested.includes('▶ test/inner.test.js'), `the nested run's heading, got: ${files['nested.out']}`);
+    assert.deepStrictEqual(headingsOf(files['nested.out'] || ''), ['test/inner.test.js'], `the nested run's heading, got: ${files['nested.out']}`);
     assert.ok(nested.includes('  ✓ the inner case'), 'the nested case ran');
     assert.match(stripVTControlCharacters(files['nested.out'] || ''), /^1 passed, 0 failed \(/m, `the nested totals, got: ${files['nested.out']}`);
   });
@@ -1343,9 +1344,7 @@ describe('run.js: finding suites', () => {
       },
     });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
-    for (const name of ['src/checks/a.test.js', 'scripts/b.test.mjs', 'test/c.test.cjs']) {
-      assert.ok(linesOf(output).includes(`▶ ${name}`), `${name} ran, got: ${output}`);
-    }
+    assert.deepStrictEqual(headingsOf(output).sort(), ['scripts/b.test.mjs', 'src/checks/a.test.js', 'test/c.test.cjs'], `the three ran, got: ${output}`);
     assert.match(stripVTControlCharacters(output), /^3 passed, 0 failed \(\d+(?:\.\d+)?s, 3 suites\)$/m, `all three counted, got: ${output}`);
   });
 
@@ -1374,7 +1373,7 @@ describe('run.js: finding suites', () => {
     assert.ok(parent.output.includes('ok case') && !parent.output.includes('the nested case'), `from the parent: only its own suite, got: ${parent.output}`);
     const inside = runSuites(ok, { files, cwd: 'sub' });
     assert.strictEqual(inside.code, 0, `from sub/: exit 0, got: ${inside.output}`);
-    assert.ok(linesOf(inside.output).includes('▶ x.test.js'), `from sub/: the nested suite, named from sub/, got: ${inside.output}`);
+    assert.deepStrictEqual(headingsOf(inside.output), ['x.test.js'], `from sub/: the nested suite, named from sub/, got: ${inside.output}`);
     assert.ok(!inside.output.includes('ok case'), `from sub/: nothing above it, got: ${inside.output}`);
   });
 
@@ -1431,7 +1430,7 @@ describe('run.js: finding suites', () => {
   test('test/lib/x.test.js runs', () => {
     const { code, output } = runSuites({ 'lib/x.test.js': SUITE("test('the lib case', () => {});", './harness') });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
-    assert.ok(linesOf(output).includes('▶ test/lib/x.test.js') && output.includes('the lib case'), `the lib suite ran, got: ${output}`);
+    assert.ok(headingsOf(output).includes('test/lib/x.test.js') && output.includes('the lib case'), `the lib suite ran, got: ${output}`);
   });
 
   test('suites under tests/ run', () => {
@@ -1439,7 +1438,7 @@ describe('run.js: finding suites', () => {
       'legacy.test.js': SUITE("test('the tests/ case', () => {});"),
     }, { folder: 'tests' });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
-    assert.ok(linesOf(output).includes('▶ tests/legacy.test.js') && output.includes('the tests/ case'), `the suite under tests/ ran, got: ${output}`);
+    assert.ok(headingsOf(output).includes('tests/legacy.test.js') && output.includes('the tests/ case'), `the suite under tests/ ran, got: ${output}`);
   });
 });
 

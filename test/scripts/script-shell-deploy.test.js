@@ -16,9 +16,9 @@ const {
 const { olderNode, recordingNode } = require('../lib/node-fakes');
 const { readArgv } = require('../lib/argv-log');
 const {
-  KIT_HOOKS, cleanup, git, skipWithoutWrapper, mkRepo, mkWorld, npm, npx, nodeAt, DUMP_JS, DUMPING, npmCall, asNpm, linesOfBoth,
+  KIT_HOOKS, cleanup, git, skipWithoutWrapper, mkWorld, npm, npx, nodeAt, DUMP_JS, DUMPING, npmCall, asNpm, linesOfBoth,
 } = require('../lib/script-shell');
-const { OPT_IN_SHAPES } = require('../lib/git-repo');
+const { mkRepo, initRepo } = require('../lib/git-repo');
 const { linesOf } = require('../lib/run-lists');
 const {
   SESSION_ID, passFile, plantPass, heldLines, recordLines, usedLine, keptLine, recordOf, lockPass, NOT_WRITTEN, OPENS,
@@ -30,7 +30,6 @@ const { said } = require('../lib/mods-inputs');
 suiteTimeout(1_200_000);
 
 const ROOT = path.join(__dirname, '..', '..');
-const OPT_IN = OPT_IN_SHAPES.current;
 
 describe('script-shell deploy', { skip: skipWithoutWrapper() }, () => {
   describe('script-shell: npm run deploy under the owner\'s yes to a deploy', () => {
@@ -61,10 +60,11 @@ describe('script-shell deploy', { skip: skipWithoutWrapper() }, () => {
      */
     const deployWorld = (scripts, held, files = {}, pkg = {}) => {
       const world = mkWorld();
-      const repo = mkRepo({ scripts, ...pkg }, { '.workkit/settings.json': OPT_IN, 'peek.js': `${PEEK_JS}\n`, ...files });
-      git(repo, 'config', 'core.hooksPath', KIT_HOOKS);
-      const remote = path.join(world.root, 'remote.git');
-      git(repo, 'init', '-q', '--bare', remote);
+      const texts = Object.entries({ 'package.json': { name: 'fixture', scripts, ...pkg }, ...files })
+        .map(([rel, value]) => [rel, typeof value === 'string' ? value : JSON.stringify(value)]);
+      const { dir, repo } = mkRepo('script-shell-', { 'app.js': 'const x = 1;\n', 'peek.js': `${PEEK_JS}\n`, ...Object.fromEntries(texts) },
+        undefined, { config: { 'core.hooksPath': KIT_HOOKS } });
+      const remote = initRepo(path.join(world.root, 'remote.git'), { bare: true });
       if (held !== null) plantPass(world, ...held);
       const peek = path.join(world.root, 'peek.jsonl');
       const env = {
@@ -79,7 +79,7 @@ describe('script-shell deploy', { skip: skipWithoutWrapper() }, () => {
         grants: () => heldLines(world),
         records: () => recordLines(world),
         peeks: () => (fs.existsSync(peek) ? linesOf(fs.readFileSync(peek, 'utf8')).filter(Boolean).map((line) => JSON.parse(line)) : []),
-        done: () => { cleanup(world.root); cleanup(repo); },
+        done: () => { cleanup(world.root); cleanup(dir); },
       };
     };
 

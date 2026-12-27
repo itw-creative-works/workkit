@@ -1,6 +1,6 @@
 // Rules the kit keeps in one home each, read against the tree's own text: each case names
 // every file outside the home that spells the rule by hand, a write's temp name
-// (workflow/lib/temp.js, its infix hooks/mods/text.js's), whether a pid runs (workflow/lib/proc-state.js), a path from a
+// (workflow/lib/whole-write.js, its judge workflow/lib/temp.js's and hooks/mods/text.js's), whether a pid runs (workflow/lib/proc-state.js), a path from a
 // root with `/` (workflow/lib/platform.js), an issue's headings (the dashboard's github/issue-format.js) or a form's
 // wiring (the dashboard's page.js); then each check runs over the spellings it must catch.
 
@@ -23,6 +23,10 @@ const SELF = relSlashed(ROOT, __filename);
 
 // Space and comments between a call's parts.
 const GAP = String.raw`(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*`;
+
+// A write's temp name by hand: this process's id put after a name some value holds. A name of its own
+// that ends with the id (`used.<pid>`), and one that starts with it, are other jobs.
+const PID_NAME = /`[^`\s]*\$\{(?!process\.pid\})[^`{}]*\}[^`$\s]*\$\{process\.pid\}`|\+\s*process\.pid\b/;
 
 // A zero signal to one pid, `process.kill` or a bare `kill`; a group's (`-pid`) is another question.
 const ZERO_SIGNAL = new RegExp(String.raw`\bkill\(${GAP}(?=[\w$])(?:[^,()]|\([^()]*\))+,${GAP}0${GAP},?${GAP}\)`);
@@ -64,8 +68,9 @@ const spelledOutside = (files, homes, spells) => files.filter((rel) => !homes.in
   && spells(fs.readFileSync(path.join(ROOT, rel), 'utf8')));
 
 describe('one home per rule', () => {
-  test('no kit code file but workflow/lib/temp.js and its twin hooks/mods/text.js spells `.tmp.` or builds on TEMP_INFIX: every writer names its temp through tempOf, every reader judges one through isTempName', () => {
-    const spelled = spelledOutside(kitCode(), ['workflow/lib/temp.js', 'hooks/mods/text.js'], (text) => text.includes('.tmp.') || text.includes('TEMP_INFIX'));
+  test('no kit code file, workkit-core\'s included, but workflow/lib/whole-write.js, the judge in workflow/lib/temp.js and its twin hooks/mods/text.js spells `.tmp.`, builds on TEMP_INFIX or ends a file\'s name with its process id: every writer names its temp through tempOf, every reader judges one through isTempName', () => {
+    const homes = ['workflow/lib/whole-write.js', 'workflow/lib/temp.js', 'hooks/mods/text.js'];
+    const spelled = spelledOutside(kitCode(), homes, (text) => text.includes('.tmp.') || text.includes('TEMP_INFIX') || PID_NAME.test(text));
     assert.deepStrictEqual(spelled, [], `each of these builds a temp name by hand: ${spelled.join(', ')}`);
   });
 
@@ -104,6 +109,12 @@ describe('one home per rule', () => {
 describe('one home per rule: the checks\' own reach', () => {
   // [rule, its check, the spellings it must catch, the ones it must pass].
   const REACH = [
+    ['a temp name by the process id', PID_NAME, [
+      'const part = `${file}.${process.pid}`;',
+      'const part = `${path.join(dir, name)}.part-${process.pid}`;',
+      'const part = `/tmp/${name}.${process.pid}`;',
+      "const part = file + '.' + process.pid;",
+    ], ['`used.${process.pid}`', '`${process.pid}.${count}`', 'path.join(dir, String(process.pid))', '`${file}.${pid}`']],
     ['a zero signal', ZERO_SIGNAL, [
       'process.kill(pid, 0)',
       'process.kill(Number(pid), 0)',

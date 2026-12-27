@@ -60,6 +60,11 @@ describe('kitModule', () => {
     assert.strictEqual(loadedOf(installed, 'owned-temp'), real(path.join(installed, 'owned-temp.cjs')), 'the packed copy');
   });
 
+  test("an installed package loads its packed whole-write.cjs on its own, never the consumer repo's own workflow/lib/whole-write.js", () => {
+    const { installed } = consumerRepo('whole-write');
+    assert.strictEqual(loadedOf(installed, 'whole-write'), real(path.join(installed, 'whole-write.cjs')), 'the packed copy');
+  });
+
   test("a consumer repo whose package is named workkit but holds no workflow/workkit.js: the packed run.cjs, never its own workflow/lib/run.js", () => {
     const { installed } = consumerRepo('run', 'workkit');
     assert.strictEqual(loadedOf(installed, 'run'), real(path.join(installed, 'run.cjs')), 'the packed copy');

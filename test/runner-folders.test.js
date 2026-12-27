@@ -32,9 +32,7 @@ describe('run.js: a folder after --', () => {
     w.write(HOOKS);
     const { code, output } = w.run(['test/hooks']);
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
-    for (const name of ['test/hooks/x.test.js', 'test/hooks/y.test.js']) {
-      assert.ok(linesOf(output).includes(`▶ ${name}`), `the heading of ${name}, got: ${output}`);
-    }
+    assert.deepStrictEqual(headingsOf(output).sort(), ['test/hooks/x.test.js', 'test/hooks/y.test.js'], `the two headings, got: ${output}`);
     assert.strictEqual(output.includes('other case'), false, `the suite elsewhere never ran, got: ${output}`);
     assert.strictEqual(counted(output, 2, 2), true, `the totals count the two, got: ${output}`);
   });

@@ -12,8 +12,9 @@ const {
 } = require('./lock');
 const { pkgMarkerPath, shellEnvOf, suiteMarkerPath } = require('../../hooks/mods/markers.js');
 const { userDirOf } = require('../../hooks/mods/log.js');
+const { parseJson } = require('../../hooks/mods/settings.js');
 const {
-  pkgProved, pkgRecordText, suiteProved, suiteRecordText,
+  pkgMarks, pkgProved, pkgRecordText, pkgRedText, suiteProved, suiteRecordText,
 } = require('../../hooks/mods/suite.js');
 
 /** The machine folder as the hooks read it, the shell's spelling of its paths translated. */
@@ -40,30 +41,67 @@ const writeSuiteRecord = async (root, tree, ms) => {
 };
 
 /**
- * Write a green run's line to the package record (pkgRecordText), the other
- * packages' lines kept, under `<record>.lock` and through a temp file moved onto
+ * Change the package record's text under `<record>.lock` and through a temp file moved onto
  * the record, so overlapping writers each keep their line. The old markers are swept first.
- * @param {string} root the repo root
- * @param {string} tree the package's own tree id, hashed before its green run
- * @param {string} pkg the package folder relative to the root, `.` the root
- * @param {string[]} [paths] what the run was narrowed to (narrowedTo), none for a whole run
- * @returns {Promise<boolean>} true once written; false for empty arguments, nothing written
+ * @param {string} file the record
+ * @param {function(string|null): string} edit the text edit, handed null for no record
+ * @returns {Promise<void>}
  * @throws {Error} a record that is there but cannot be read, left as it is; a failed write or move, the temp file removed
  */
-const writePkgRecord = async (root, tree, pkg, paths = []) => {
-  if (!tree || !pkg) return false;
-  const file = await pkgRecordPath(root);
+const editPkgRecord = async (file, edit) => {
   sweepMarkers(home());
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const lock = `${file}.lock`;
   // A lock not taken in time writes anyway.
   const locked = await takeLock(lock);
   try {
-    writeWhole(file, pkgRecordText(readIfThere(file), tree, pkg, paths));
-    return true;
+    writeWhole(file, edit(readIfThere(file)));
   } finally {
     if (locked) dropLock(lock);
   }
+};
+
+/**
+ * Write a green run's line to the package record (pkgRecordText), the other packages' lines kept (editPkgRecord).
+ * @param {string} root the repo root
+ * @param {string} tree the package's own tree id, hashed before its green run
+ * @param {string} pkg the package folder relative to the root, `.` the root
+ * @param {string[]} [paths] what the run was narrowed to (narrowedTo), none for a whole run
+ * @param {object|null} [mark] what the run knew beside the code (watched in lib/again.js), null for none
+ * @returns {Promise<boolean>} true once written; false for empty arguments, nothing written
+ * @throws {Error} editPkgRecord's
+ */
+const writePkgRecord = async (root, tree, pkg, paths = [], mark = null) => {
+  if (!tree || !pkg) return false;
+  await editPkgRecord(await pkgRecordPath(root), (text) => pkgRecordText(text, tree, pkg, paths, mark && JSON.stringify(mark)));
+  return true;
+};
+
+/**
+ * Take the green lines a red run ends out of the package record (pkgRedText); a repo with no record gets none.
+ * @param {string} root the repo root
+ * @param {string} tree the package's own tree id, hashed before its red run
+ * @param {string} pkg the package folder relative to the root, `.` the root
+ * @param {string[]} [paths] what the run was narrowed to, none for a whole run
+ * @returns {Promise<void>}
+ * @throws {Error} editPkgRecord's
+ */
+const dropPkgGreens = async (root, tree, pkg, paths = []) => {
+  const file = await pkgRecordPath(root);
+  if (fs.existsSync(file)) await editPkgRecord(file, (text) => pkgRedText(text, tree, pkg, paths));
+};
+
+/**
+ * The marks of the green runs on <tree> that named what a run names (pkgMarks), as writePkgRecord was handed them.
+ * @param {string} root the repo root
+ * @param {string} tree the package's own tree id
+ * @param {string} pkg the package folder relative to the root, `.` the root
+ * @param {string[]} paths what the run is narrowed to, none for a whole run
+ * @returns {Promise<object[]|null>} each path's newest mark; null when one has none, or one that does not parse
+ */
+const pkgGreens = async (root, tree, pkg, paths) => {
+  const marks = pkgMarks(readOrNull(await pkgRecordPath(root)), tree, pkg, paths)?.map(parseJson);
+  return marks === undefined || marks.includes(null) ? null : marks;
 };
 
 /**
@@ -85,5 +123,5 @@ const suiteHolds = async (root, tree) => suiteProved(readOrNull(await suiteRecor
 const pkgHolds = async (root, tree, pkg, file) => pkgProved(readOrNull(await pkgRecordPath(root)), tree, pkg, file);
 
 module.exports = {
-  home, suiteRecordPath, pkgRecordPath, writeSuiteRecord, writePkgRecord, suiteHolds, pkgHolds,
+  home, suiteRecordPath, pkgRecordPath, writeSuiteRecord, writePkgRecord, dropPkgGreens, suiteHolds, pkgHolds, pkgGreens,
 };

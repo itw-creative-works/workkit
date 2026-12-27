@@ -9,7 +9,9 @@ const {
   describe, test, pidIn, alive, endTree, SPAWN_TIMEOUT, waitTimedOut,
 } = require('./lib/harness');
 const { IS_WINDOWS, RUN_JS } = require('./lib/platform');
-const { TOTALS_LINE, linesOf, totalsOf } = require('./lib/run-lists');
+const {
+  TOTALS_LINE, linesOf, headingsOf, totalsOf,
+} = require('./lib/run-lists');
 const { TOTALS, skipWithoutNpm } = require('./lib/core-repo');
 const { coreBin } = require('./lib/workkit-bin');
 const { recordArgvJs, readArgv } = require('./lib/argv-log');
@@ -104,7 +106,7 @@ describe('run.js: workspace packages', { skip: skipWithoutNpm() }, () => {
         ...ROOT(['packages/*']), ...ROOT_SUITE, ...pkg('a'), ...pkg('b'),
       });
       assert.strictEqual(code, 0, `exit 0, got: ${output}`);
-      assert.strictEqual(ordered(output, ['▶ test/root.test.js', '▶ a: npm test', '▶ test/a.test.js', '▶ b: npm test', '▶ test/b.test.js']), true, `the root, then a, then b, each under its heading, got: ${output}`);
+      assert.deepStrictEqual(headingsOf(output), ['test/root.test.js', '▶ a: npm test', 'test/a.test.js', '▶ b: npm test', 'test/b.test.js'], `the root, then a, then b, each under its heading, got: ${output}`);
       assert.strictEqual(has(output, '✓ a'), true, `a's row reads ✓, got: ${output}`);
       assert.strictEqual(has(output, '✓ b'), true, `b's row reads ✓, got: ${output}`);
       assert.match(totalsOf(output), TOTALS(3, 1, { packages: 2 }), `the totals line, got: ${output}`);
@@ -394,6 +396,7 @@ test('alpha starts a run of its own', () => {
       assert.strictEqual(ordered(output, ['▶ a: npm test', 'a line', '▶ b: npm test', 'b line']), true, `a's block, then b's, got: ${output}`);
       const aBlock = trimmed(output).slice(at(output, '▶ a: npm test'), at(output, '▶ b: npm test'));
       assert.deepStrictEqual(aBlock.filter((line) => line === 'b line' || line.includes('b.test.js') || line.startsWith('✓ b')), [], `no line of b's inside a's block, got: ${output}`);
+      assert.deepStrictEqual(rowsOf(output), ['✓ a', '✓ b'], `the rows by name, though b ended first, got: ${output}`);
     });
 
     test('--pool=2, package a printing a-ready and then waiting for a file: a-ready stays out of the root\'s output until the file is written and a ends', async (t) => {

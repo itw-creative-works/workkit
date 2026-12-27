@@ -8,10 +8,11 @@
  */
 
 const fs = require('fs');
-const path = require('path');
 const { setTimeout: sleep } = require('timers/promises');
 const { spawnSync } = require('./run');
-const { pidAlive, procStat, HAS_PROC } = require('./proc-state');
+const {
+  pidAlive, procStat, windowsTableStart, HAS_PROC,
+} = require('./proc-state');
 
 const PLATFORM = process.platform;
 
@@ -29,23 +30,6 @@ const READ_OPTIONS = {
   windowsHide: true,
   timeout: READ_MS,
 };
-
-// The Windows table as a JSON array, one row per process, its creation time in
-// UTC as a fixed-width string ('' when there is none). No cmdlet: one loads a
-// module, which is slow under a home folder PowerShell has not seen.
-const WINDOWS_TABLE_PS = [
-  "$ErrorActionPreference = 'Stop'",
-  "$rows = foreach ($p in ([wmisearcher]'SELECT ProcessId, ParentProcessId, CreationDate FROM Win32_Process').Get()) {",
-  "  $created = if ($p.CreationDate) { [Management.ManagementDateTimeConverter]::ToDateTime($p.CreationDate).ToUniversalTime().ToString('o') } else { '' }",
-  '  \'{"pid":\' + [int]$p.ProcessId + \',"ppid":\' + [int]$p.ParentProcessId + \',"created":"\' + $created + \'"}\'',
-  '}',
-  "'[' + ($rows -join ',') + ']'",
-].join('\n');
-
-const POWERSHELL_ARGS = [
-  '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-  '-EncodedCommand', Buffer.from(WINDOWS_TABLE_PS, 'utf16le').toString('base64'),
-];
 
 // One Git Bash `ps -el` row: an optional one-letter state, then PID, PPID, PGID and WINPID.
 const MSYS_ROW = /^\s*(?:[A-Za-z]\s+)?(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s/;
@@ -153,9 +137,9 @@ const unreadable = (program, what) => new Error(`tree.js: ${program} printed a t
 
 const isWindowsRow = (row) => Number.isInteger(row?.pid) && Number.isInteger(row.ppid) && typeof row.created === 'string';
 
-/** The Windows table, one `{ pid, ppid, created }` per process, from PowerShell at `powershell`. */
+/** The Windows table, one `{ pid, ppid, created, bytes }` per process, from PowerShell as `powershell` starts it (windowsTableStart). */
 const windowsTableOf = (run, powershell) => {
-  const stdout = outputOf('powershell', run(powershell, POWERSHELL_ARGS, READ_OPTIONS));
+  const stdout = outputOf('powershell', run(powershell.file, powershell.args, READ_OPTIONS));
   let rows;
   try {
     rows = JSON.parse(stdout);
@@ -284,7 +268,7 @@ const settled = (refused, outlived) => {
  */
 const endOnWindows = async (pid, run, systemRoot) => {
   if (!systemRoot) throw new Error('tree.js: SystemRoot is not set, so powershell cannot be found');
-  const powershell = path.win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const powershell = windowsTableStart(systemRoot);
   const read = () => [windowsTableOf(run, powershell), msysTableOf(run)];
   const [windows, msys] = read();
   const root = windows.find((row) => row.pid === pid && row.created !== '');

@@ -59,7 +59,22 @@ export declare function pidIn(file: string): number;
 export declare function waitTimedOut(err: Error): boolean;
 
 export declare function mkTmp(prefix: string): string;
-export declare function seeded<S = null>(build: (dir: string, shape: S) => void): (dir: string, shape?: S) => void;
+// With an `async` build the copier is async too, which takes a `share`.
+export declare function seeded<S = null>(build: (dir: string, shape: S) => Promise<void>, options: { share: string }): (dir: string, shape?: S) => Promise<void>;
+export declare function seeded<S = null>(build: (dir: string, shape: S) => void, options?: { share?: string }): (dir: string, shape?: S) => void;
+export declare function sharedProgram<A>(
+  name: string,
+  options: {
+    command: string;
+    args?: string[];
+    cwd?: string;
+    env?: Env;
+    timeout?: number;
+    // `log` is the path of the file the program's output goes to. `undefined` is asked again; a throw or a rejection fails the caller.
+    ready: (program: { pid: number; log: string }) => A | undefined | Promise<A | undefined>;
+  },
+  seams?: { platform?: string },
+): Promise<A>;
 
 export declare function findSuites(root: string, named?: string[]): string[];
 export declare function suiteName(root: string, file: string, paths?: typeof import('node:path')): string;
