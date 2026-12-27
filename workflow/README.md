@@ -1518,7 +1518,7 @@
     - workkit-core keeps the same rule and line in its own `test/lib/suite-timeout.js`, for `WORKKIT_SUITE_TIMEOUT`, since that package cannot require this file.
     - Its readers, each where it reads, so the throw ends that command: `WORKKIT_GH_TIMEOUT` (`ghTimeout`), `WORKKIT_PAGES_TIMEOUT` (180000, `kitOf` in `workkit/kit.js`), `WORKKIT_JOB_TIMEOUT` (900000, `jobTimeout` in `jobs/lib/machine.js`), `WORKKIT_HOME_POLL_INTERVAL` (5000, the categories poll in `home/services.js`).
     - And `WORKKIT_RUN_LAUNCH_TIMEOUT` (60000) and `WORKKIT_RUN_END_TIMEOUT` (30000) in `lib/run-lock.js`, `WORKKIT_RELEASE_TIMEOUT` (600000) and `WORKKIT_RELEASE_POLL_INTERVAL` (10000) in `releaseWait` (`ship/releases.js`).
-    - And `WORKKIT_CI_WATCH_INTERVAL` (10000, `ship/watch.js`, whose `WORKKIT_CI_WATCH_TRIES` is a count, a whole number of 1 or more, else 6), and `WORKKIT_TOWER_IDLE_TIMEOUT` (2700000, the tower API's start).
+    - And `WORKKIT_CI_WATCH_INTERVAL` (10000, `ship/watch.js`, whose `WORKKIT_CI_WATCH_TRIES` is a count, a whole number of 1 or more, else 6), `WORKKIT_NPM_TIMEOUT` (300000) and `WORKKIT_NPM_POLL_INTERVAL` (5000) in `scripts/after-publish.js`, and `WORKKIT_TOWER_IDLE_TIMEOUT` (2700000, the tower API's start).
   - `ghTimeout(env)` is the bound of a gh read the command's `kitOf` and the morning's marker read (`jobs/morning/marker.js`) share: `msOf(env, 'WORKKIT_GH_TIMEOUT', GH_TIMEOUT)`, `GH_TIMEOUT` 10000.
   - Its callers:
     - the cloud brief's secrets listing (`workkit/secrets.js`);
@@ -2927,6 +2927,18 @@ workkit note fix the tower poller
       - `afterRelease` runs `node scripts/after-release.js` (`local`), which heals each other opted-in repo on this machine's roster (`rosterRoots`) through this checkout's `workflow/workkit.js` under `WORKKIT_AUTO_HEAL=1`, reading `git status --porcelain` and each listed file's content before and after, so a rewrite of a file already dirty counts as a change.
         - One `after-release: <path>: <state>` line per repo: `current`, `healed, N file(s) changed, uncommitted: they ride its next ship`, `needs attention (heal exit N)` and the heal's last 5 lines (heal exits 1 for an unfinished step as well as a failure), or `could not read its git status: <why>`, the next repo still tried.
         - Then a closing line with the version, the `current`, `healed` and `needs attention` counts and what is left by hand; it exits 0 whatever each repo's state, and 1 with one line only when it runs outside a repo, the roster does not parse, or `WORKKIT_VERSION` is unset (it runs only as the afterRelease hook).
+      - `afterPublish` runs `node scripts/after-publish.js` (`local`), which puts the `workkit-core` just published in each other opted-in repo of the roster that names it. The two hooks share their checks and the walk of the roster (`otherRepos`, `scripts/consumers.js`) and the lines of one that needs attention.
+        - A repo names it when its root `package.json` or a workspace package's holds it in `dependencies`, `devDependencies` or `optionalDependencies`, by a range from npm and not by a folder or an address. A peer range stays.
+        - One `npm install workkit-core@^<version>` per repo, with a `--workspace` for each workspace package that names it. A repo with no `node_modules` gets the `package.json` and the lock file alone.
+        - It passes `--ignore-scripts`, since npm would also run the build of each package linked from another repo's folder. A package with an install script that npm put in on the way is named in the repo's line.
+        - One `after-publish: <path>: <state>` line per repo that names it, the next repo tried whatever it says:
+          - `current`, or `updated in N package.json file(s), uncommitted: they ride its next ship`;
+          - `installed <version>, which its package.json already asked for`, when only the installed copy was older;
+          - `needs attention (<why>)`, with up to 5 of npm's lines when npm failed.
+        - The second and third end with `; npm also moved <names>` when another package changed with it, read from the disk.
+        - npm also refreshes the lock file's entries of packages linked from another folder, as any `npm install` there does.
+        - It first asks npm for the version every `WORKKIT_NPM_POLL_INTERVAL` ms (5000), for `WORKKIT_NPM_TIMEOUT` ms at most (300000). npm without it by then is one line and exit 1, so the ship's rerun starts the hook again.
+        - Then a closing line with the counts, exit 0 whatever each repo's state. The refusals are afterRelease's.
       - `afterShip` runs `node scripts/after-ship.js` (`local`), which reruns `workkit setup` or `workkit publish` when a versioned ship's diff touched their surface.
   - An optional `"ci": { "windows": true }` runs the kit's `ci.yml` suite on `windows-latest` beside `ubuntu-latest` (`.github/scripts/ci-os.js`).
     - It is read off this file alone, on the runner (`repoOwnSettings`, `lib/settings.js`); absent, `null` or `false` is `ubuntu-latest` alone, the kit default.

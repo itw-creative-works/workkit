@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // scripts/after-release.js: the kit repo's own afterRelease hook (its .workkit/settings.json),
-// no verb. It heals each opted-in repo on this machine's roster (rosterRoots, what `workkit
-// repos` prints) but the one that shipped, through this checkout's own workflow/workkit.js,
+// no verb. It heals each opted-in repo on this machine's roster but the one that shipped
+// (otherRepos, consumers.js), through this checkout's own workflow/workkit.js,
 // and prints one line per repo from its git status and file contents before and after the
 // heal, then a closing line naming what is left by hand. Exit 0 whatever each repo's state;
 // exit 1 only with no repo root, an unset WORKKIT_VERSION or a roster that does not parse.
@@ -10,20 +10,16 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { gitIn, repoRoot } = require('../workflow/lib/git');
+const { otherRepos, attentionBy, ATTENTION_LINES } = require('./consumers');
+const { gitIn } = require('../workflow/lib/git');
 const { runMerged } = require('../workflow/lib/node-merged');
-const { nativePath } = require('../workflow/lib/platform');
 const { sayAs } = require('../workflow/lib/say');
-const { samePath } = require('../workflow/lib/attach');
-const { rosterRoots, ROSTER_UNPARSED } = require('../workflow/lib/settings');
 
 // This checkout's own front door, so the heal is the version that just shipped.
 const WORKKIT = path.join(__dirname, '..', 'workflow', 'workkit.js');
 
-// How many of a heal's last output lines follow its needs attention line.
-const ATTENTION_LINES = 5;
-
 const say = sayAs('after-release');
+const attention = attentionBy(say);
 
 /**
  * What `file` holds now: null when it is gone, a link's target, a folder (a
@@ -74,11 +70,7 @@ const healRepo = (repo) => {
   const before = listedOrSaid(repo);
   if (before === null) return 'attention';
   const { rc, out } = runMerged([WORKKIT, 'heal', repo], repo);
-  if (rc !== 0) {
-    say(`${repo}: needs attention (heal exit ${rc})`);
-    for (const line of out.split('\n').filter((text) => text.trim()).slice(-ATTENTION_LINES)) say(`  ${line}`);
-    return 'attention';
-  }
+  if (rc !== 0) return attention(repo, `heal exit ${rc}`, out.split('\n').filter((text) => text.trim()).slice(-ATTENTION_LINES));
   const after = listedOrSaid(repo);
   if (after === null) return 'attention';
   const changed = [...new Set([...before.keys(), ...after.keys()])]
@@ -93,26 +85,12 @@ const healRepo = (repo) => {
 
 /** The hook's run from the repo root, the kit checkout that shipped: its exit code. */
 const main = () => {
-  const self = repoRoot(process.cwd());
-  if (self === null) {
-    say(`${nativePath(process.cwd())} is in no git repo; the hook runs from the root of the repo that shipped, so nothing ran`);
-    return 1;
-  }
-  if (!process.env.WORKKIT_VERSION) {
-    say('WORKKIT_VERSION is unset; this runs only as the kit repo\'s afterRelease hook, so no repo was healed');
-    return 1;
-  }
-  const roots = rosterRoots();
-  if (roots === null) {
-    say(`${ROSTER_UNPARSED}, so no repo was healed`);
-    return 1;
-  }
+  const repos = otherRepos(say, 'afterRelease', 'no repo was healed');
+  if (repos === null) return 1;
   // No person asked for these heals, so each writes to GitHub only where the heal's own rule lets it.
   process.env.WORKKIT_AUTO_HEAL = '1';
   const counts = { current: 0, healed: 0, attention: 0 };
-  for (const repo of roots) {
-    if (!samePath(fs.realpathSync(repo), fs.realpathSync(self))) counts[healRepo(repo)] += 1;
-  }
+  for (const repo of repos) counts[healRepo(repo)] += 1;
   const version = `v${process.env.WORKKIT_VERSION}`;
   say(`${version}: ${counts.current} current, ${counts.healed} healed, ${counts.attention} needs attention; left by hand: move every other machine that runs the kit to ${version}, and each CHANGELOG entry of ${version} that asks a repo for more than a heal`);
   return 0;

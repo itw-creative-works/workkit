@@ -12,6 +12,7 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#696](../../issues/696) - You set how often Claude asks you to decide: `"decisions": { "ask": "some" }` in a settings file, or `all`, or `few`. A choice it makes without you is written on the issue, and the ones you would notice are listed when it asks for your go on a batch.
 - [#702](../../issues/702) - A test file that takes more than 8 GB of memory, with the programs it runs, is stopped and fails by name. A program it starts detached is not counted. A test that never ends no longer fills your memory and disk. `WORKKIT_SUITE_MEMORY=<MB>` sets another limit.
 - [#702](../../issues/702) - Test files of one run can share what they need. `seeded(build, { share: '<name>' })` builds a folder once, and each case still works in its own copy. `sharedProgram('<name>', ...)` starts one server or emulator for all. Both are gone when the run ends.
+- [#655](../../issues/655) - When you ship workkit itself, every other repo on your computer that uses `workkit-core` gets the new version right after the publish. The ship prints one line per repo and commits nothing there, so the change goes out with that repo's next ship.
 
 ### Changed
 - [#694](../../issues/694) - Every issue now has one format: the same headings in the same order, and a title of area then problem in 10 words or fewer. Claude cannot file or edit one out of it, and a new chat rewrites up to five it finds in an older shape.

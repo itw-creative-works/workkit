@@ -5,7 +5,7 @@
 // test/scripts/release.test.js, test/scripts/red-proof.test.js (CORE, its packed copy and the npm precondition), test/workspace-packages.test.js
 // (those and the totals line), test/runner-folders.test.js (the totals line alone), test/door-types.test.js
 // (CORE, the npm precondition and the npm call), test/kit-module.test.js (the packed copy), test/runner-pool.test.js
-// (the precondition and the call), and test/runner-done.test.js, test/runner-share.test.js and test/runner-shared.test.js (the precondition).
+// (the precondition and the call), and test/runner-done.test.js, test/runner-share.test.js, test/runner-shared.test.js and test/scripts/after-publish.test.js (the precondition).
 
 const fs = require('fs');
 const path = require('path');
@@ -67,15 +67,20 @@ const copyCoreRepo = seeded((seed) => {
     fs.mkdirSync(path.dirname(path.join(seed, rel)), { recursive: true });
     fs.writeFileSync(path.join(seed, rel), text);
   };
-  write('package.json', `${JSON.stringify({
-    name: 'fixture', private: true, scripts: { test: 'workkit test' }, devDependencies: { 'workkit-core': `file:${CORE}` },
+  const writeManifest = (core) => write('package.json', `${JSON.stringify({
+    name: 'fixture', private: true, scripts: { test: 'workkit test' }, devDependencies: { 'workkit-core': `file:${core}` },
   }, null, 2)}\n`);
+  // npm links a copy: it sets the mode of a linked package's programs, and the runner reads that as a write of the kit's own code.
+  const copy = path.join(mkTmp('core-linked-'), 'core');
+  copyPackedCore(copy);
+  writeManifest(copy);
   write('.gitignore', 'node_modules/\n');
   write('test/lib/harness.js', "module.exports = require('workkit-core/test');\n");
   write('test/a.test.js', SUITE('a case'));
   write('test/b.test.js', SUITE('b case'));
   const installed = npmIn(seed, ['install', '--offline', '--no-audit', '--no-fund', '--no-package-lock']);
   assert.strictEqual(installed.code, 0, `npm install links workkit-core, got: ${installed.output}`);
+  writeManifest(CORE);
   // Each copy links the package itself: npm links relative here, which a copy at
   // another depth breaks, and on Windows a copy of npm's junction is a copy of the
   // package's files, away from the kit checkout its runner reads.
