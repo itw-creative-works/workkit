@@ -416,14 +416,14 @@ describe('identity/token: a machine settings file the merge sets aside', () => {
 
   test('fault case 11: a machine file that does not parse: refused as settings, naming the file, with nothing fetched', async () => {
     const run = await withMachineFile('{ not json');
-    await assertSettingsRefusal(run, `${run.file} is not valid JSON: ${parserSays('{ not json')}; fix or remove it`);
+    await assertSettingsRefusal(run, `${gitPath(run.file)} is not valid JSON: ${parserSays('{ not json')}; fix or remove it`);
   });
 
   test('fault case 11: a machine file that does not open: refused as settings, naming the file, with nothing fetched', {
     skip: skipWithoutModes('a mode-000 file is still readable'),
   }, async () => {
     const run = await withMachineFile(JSON.stringify({ identity: { tokenUrl: TOKEN_URL } }), 0o000);
-    await assertSettingsRefusal(run, `${run.file} cannot be opened; fix or remove it`);
+    await assertSettingsRefusal(run, `${gitPath(run.file)} cannot be opened; fix or remove it`);
   });
 
   test('fault case 12: a machine identity that is a string: refused as settings, naming identity, with nothing fetched', async () => {
