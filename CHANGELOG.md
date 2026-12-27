@@ -40,7 +40,6 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#687](../../issues/687) - The public dashboard builds again. A new release of the `wonderful-fetch` library broke the build, so the page pins the version before it until its framework's fix is out.
 - [#688](../../issues/688) - Your "deploy" now covers every step still left, as "ship" does, and Claude is told the one command, `workkit ship deploy`. An `npx` call of the command your deploy script runs is that same deploy: it needs your word before it starts, then runs to its end.
 - [#698](../../issues/698) - An issue you took out of a batch stays out, and one you added stays in, until something newer moves it. An old move to building or blocked, read again when a slow command ended, used to undo your change. Each open chat needs one `/reload-plugins`.
-- [#699](../../issues/699) - A screen reader now says why the dashboard refused a change, such as a card moved too early, or a token GitHub did not take. Both boxes used to appear in silence.
 - [#501](../../issues/501) - On the dashboard's Settings page, saving with no token typed now says "This field is required", on screen and to a screen reader, where it said nothing. All three of the dashboard's forms now run on its framework's form manager.
 - [#501](../../issues/501) - An omega brand that sits under a company passes `workkit prove` and `workkit proof red` again. The home its tests run in now gets a copy of `~/.omega/brands.json`, the file omega finds the company by, and nothing else of that folder.
 - [#501](../../issues/501) - Claude leaves a repo's name in an issue, a private repo's too, and no longer asks you about it. The secrets check lets the name of any repo that uses workkit on this machine through, even when a local `.env` holds the same text.
@@ -50,6 +49,11 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#701](../../issues/701) - On a Mac, `workkit prove` and `workkit proof red` no longer turn your Touch ID off. The run's own keychain was named `login`, and macOS tried its empty password on your account. It has a name of its own now.
 - [#700](../../issues/700) - Moving an issue to `status:building` copies your repo once, however many chats are open. Each chat busy at that moment used to copy it, which slowed a Mac for a day. Several moves at once share a copy. No chat gets another's clean-up note. Each open chat needs one `/reload-plugins`.
 - [#700](../../issues/700) - The copies of your repo that `workkit proof red` reads no longer pile up. The daily cleanup removes one nobody claimed an issue on for 7 days, unless an issue of it is being built. `"snapshot": { "keepDays": 30 }` changes the days, and `false` turns that off.
+
+## [0.128.0] - 2026-12-27
+
+### Fixed
+- [#699](../../issues/699) [`f192ffb2`](../../commit/f192ffb2) Thanks [@ianwieds]! - A screen reader now says why the dashboard refused a change, such as a card moved too early, or a token GitHub did not take. Both boxes used to appear in silence.
 - (no issue) - Claude Code's notice that another session is idle is never read as your message, even when it quotes a question, so it holds back no work and answers nothing. Nor is a teammate's message, or the line Claude Code sends when it takes up a chat again.
 - (no issue) - In a clone of a fork, a new chat counts the inbox issues of your own repo, no longer those of the repo it was forked from.
 - (no issue) - On Windows the daily heal no longer rewrites the CI workflow in a fresh clone, where only the line ends differ from the kit's.
