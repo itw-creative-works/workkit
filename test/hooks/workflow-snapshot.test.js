@@ -22,7 +22,7 @@ const { kitUnder } = require('../lib/kit-under');
 const {
   snapshotBase, snapshotKey, snapshotDir, treeOf,
 } = require('../lib/red-snapshot');
-const { homeOf } = require('../lib/workflow-home');
+const { homeOf, daysAgo } = require('../lib/workflow-home');
 const { scratchKit, shimArgv, journalFileText } = require('../lib/identity');
 const { mods, ghEntry } = require('../lib/mods-inputs');
 const { underEnv } = require('../lib/under-env');
@@ -188,9 +188,15 @@ const modulesIn = (tree, under = '') => Object.keys(tree)
 
 const read = (snap, name) => fs.readFileSync(path.join(snap, name), 'utf8');
 const issuesOf = (snap) => read(snap, 'issues').split('\n').filter(Boolean).sort();
+// The snapshots of the world's home and their copies, by name: never a lock or a waiting list beside one.
 const snapshots = (w) => {
   const dir = snapshotBase(homeOf(w));
-  return fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+  return fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => /^[0-9a-f]{40}(\.[A-Za-z0-9]{6})?$/.test(name)) : [];
+};
+/** The numbers on the waiting list beside the snapshot `snap`, sorted; null with no list there. */
+const waitingFor = (snap) => {
+  const list = `${snap}.waiting`;
+  return fs.existsSync(list) ? fs.readFileSync(list, 'utf8').split('\n').filter(Boolean).sort() : null;
 };
 // Every path under `dir` named for the repo's snapshot, its temporary siblings included.
 const keyedUnder = (dir, w) => Object.keys(treeOf(dir)).filter((k) => path.basename(k).startsWith(snapshotKey(w.repo)));
@@ -215,6 +221,37 @@ const heldCopies = () => {
     '',
   ].join('\n'));
   return { count: () => fs.readdirSync(started).length, pids: () => fs.readdirSync(started).map(Number), release: () => fs.writeFileSync(go, ''), nodeOptions: `--require ${preload}` };
+};
+
+/**
+ * Takes on world `w` whose copies are held (heldCopies): `take(n)` starts one for #n, and `underWay(...nums)` waits until
+ * the waiting list holds those numbers, sorted, and a copy has started. The case's end ends each take, and each copy never released.
+ */
+const heldTakes = (t, w) => {
+  const copies = heldCopies();
+  const [root, snap] = [rootOf(w), snapshotDir(homeOf(w), w.repo)];
+  const started = [];
+  let held = true;
+  t.after(async () => {
+    await Promise.all(started.map((claim) => claim.end('SIGKILL')));
+    if (held) reap(...copies.pids());
+  });
+  return {
+    ...copies,
+    release: () => {
+      held = false;
+      copies.release();
+    },
+    take: (n) => {
+      const claim = start(process.execPath, [SNAPSHOT, 'take', root, String(n)], { env: { ...w.env, NODE_OPTIONS: copies.nodeOptions } });
+      started.push(claim);
+      return claim;
+    },
+    underWay: (...nums) => t.waitFor(() => {
+      assert.deepStrictEqual(waitingFor(snap), nums.map(String), 'each take has its number on the waiting list');
+      assert.ok(copies.count() > 0, 'no take reached its copy');
+    }, { timeout: SPAWN_TIMEOUT }),
+  };
 };
 
 /** One mode of the engine's command with gh answering `issues`, exit 0: every call gh got. */
@@ -458,7 +495,16 @@ describe('workflow:snapshot: the claim', () => {
 });
 
 describe('workflow:snapshot: two users at one moment', () => {
-  test('#1 claimed again while a claim of #3 asks GitHub about the old snapshot\'s done #1: the new snapshot is recorded for both', async (t) => {
+  /** The old snapshot of world `w` stands with the tree it was taken with, recorded for `issues`, no copy and no waiting list beside it. */
+  const oldStands = (w, ...issues) => {
+    const snap = snapshotDir(homeOf(w), w.repo);
+    assert.strictEqual(read(path.join(snap, 'tree'), path.join('src', 'x.js')), 'module.exports = 1;\n', 'the old tree stands');
+    assert.deepStrictEqual(issuesOf(snap), issues, 'the old snapshot is recorded for both');
+    assert.deepStrictEqual(snapshots(w), [path.basename(snap)], 'no copy stands beside it');
+    assert.strictEqual(waitingFor(snap), null, 'no number waits any more');
+  };
+
+  test('#1 claimed again while a claim of #3 asks GitHub about the old snapshot\'s done #1: the old snapshot stays with its own tree, recorded for both, no copy and no waiting list beside it', async (t) => {
     const w = mkWorld();
     take(w, 1);
     const snap = snapshotDir(homeOf(w), w.repo);
@@ -476,8 +522,21 @@ describe('workflow:snapshot: two users at one moment', () => {
     gh.release();
     const { status } = await claim.done;
     assert.strictEqual(status, 0, `the claim is taken: ${claim.output()}`);
-    assert.deepStrictEqual(issuesOf(snap), ['1', '3'], 'GitHub answered about #1 before its new claim');
-    assert.strictEqual(read(path.join(snap, 'tree'), path.join('src', 'x.js')), 'module.exports = 9;\n', 'the new tree stands');
+    oldStands(w, '1', '3');
+  });
+
+  test('#1 of a stale snapshot claimed again while a take of #6 copies: the old snapshot stays with its own tree, recorded for both, no copy and no waiting list beside it', async (t) => {
+    const w = mkWorld();
+    take(w, 1);
+    w.write('src/x.js', 'module.exports = 9;\n');
+    const held = heldTakes(t, w);
+    const claim = held.take(6);
+    await held.underWay(6);
+    ok(mode(w, 'add', ['1']), 'add 1');
+    held.release();
+    const { status } = await claim.done;
+    assert.strictEqual(status, 0, `the claim is taken: ${claim.output()}`);
+    oldStands(w, '1', '6');
   });
 
   test('a claim that must replace a snapshot in use waits, and replaces it once the use ends', async (t) => {
@@ -520,26 +579,90 @@ describe('workflow:snapshot: two users at one moment', () => {
     assert.ok(snapshots(w).includes(part), `somebody still writes into it: ${snapshots(w)}`);
   });
 
-  test('two claims of #5 and #6 at one moment on a stale snapshot: one snapshot recorded for both, no copy beside it, no notice', async (t) => {
+  test('two claims of #5 and #6 at one moment on a stale snapshot: one copy starts, one snapshot recorded for both, no copy beside it, no notice', async (t) => {
     const w = mkWorld();
     // A wide tree, so a removal of the old one lasts long enough to meet another.
     for (let i = 0; i < 1200; i += 1) w.write(path.join('dist', String(i % 40), `${i}.js`), '');
     take(w, 1);
-    const copies = heldCopies();
-    const claims = ['5', '6'].map((n) => start(process.execPath, [SNAPSHOT, 'take', rootOf(w), n], {
-      env: { ...w.env, NODE_OPTIONS: copies.nodeOptions },
-    }));
-    t.after(() => Promise.all(claims.map((claim) => claim.end('SIGKILL'))));
-    await t.waitFor(() => assert.ok(copies.count() > 0, 'neither claim reached its copy'), { timeout: SPAWN_TIMEOUT });
-    // Both copies are held, or one claim waits on the other: either may stand, and both are under way.
-    await t.waitFor(() => assert.strictEqual(copies.count(), 2), { interval: 1, timeout: 1500 })
-      .catch((err) => { if (!waitTimedOut(err)) throw err; });
-    copies.release();
+    const held = heldTakes(t, w);
+    const claims = [5, 6].map(held.take);
+    await held.underWay(5, 6);
+    held.release();
     const ends = await Promise.all(claims.map((claim) => claim.done));
     assert.deepStrictEqual(ends.map(({ status }) => status), [0, 0], `both claims are taken: ${claims.map((claim) => claim.output())}`);
     assert.deepStrictEqual(claims.map((claim) => claim.output()), ['', ''], 'neither says a notice');
+    assert.strictEqual(held.count(), 1, 'one copy started in all');
     assert.deepStrictEqual(issuesOf(snapshotDir(homeOf(w), w.repo)), ['5', '6'], 'the one snapshot is recorded for both');
     assert.deepStrictEqual(snapshots(w), [snapshotKey(w.repo)], 'nothing stands beside it');
+  });
+
+  test('claims of #5, #6, #7 and #8 at one moment, no snapshot there: one copy starts, one snapshot recorded for all four, no copy and no waiting list beside it, no notice', async (t) => {
+    const w = mkWorld();
+    const held = heldTakes(t, w);
+    const claims = [5, 6, 7, 8].map(held.take);
+    await held.underWay(5, 6, 7, 8);
+    held.release();
+    const ends = await Promise.all(claims.map((claim) => claim.done));
+    assert.deepStrictEqual(ends.map(({ status }) => status), [0, 0, 0, 0], `every claim is taken: ${claims.map((claim) => claim.output())}`);
+    assert.deepStrictEqual(claims.map((claim) => claim.output()), ['', '', '', ''], 'none says a notice');
+    assert.strictEqual(held.count(), 1, 'one copy started in all');
+    const snap = snapshotDir(homeOf(w), w.repo);
+    assert.deepStrictEqual(issuesOf(snap), ['5', '6', '7', '8'], 'the one snapshot is recorded for all four');
+    assert.deepStrictEqual(snapshots(w), [path.basename(snap)], 'no copy stands beside it');
+    assert.strictEqual(waitingFor(snap), null, 'no number waits any more');
+  });
+
+  test('a take of #6 while #5 of the snapshot is still at building: no copy starts, the tree stays as it was, and #6 goes on its list', () => {
+    const w = mkWorld();
+    take(w, 5);
+    w.write('src/x.js', 'module.exports = 9;\n');
+    const copies = heldCopies();
+    copies.release();
+    const gh = commitGh({ issues: { 5: at('building') } });
+    ok(mode(w, 'take', ['6'], joinPath(gh.binDir, w.env.PATH), { NODE_OPTIONS: copies.nodeOptions }), 'take 6');
+    const snap = snapshotDir(homeOf(w), w.repo);
+    assert.strictEqual(copies.count(), 0, 'no copy started');
+    assert.strictEqual(read(path.join(snap, 'tree'), path.join('src', 'x.js')), 'module.exports = 1;\n', 'the tree is as #5 took it');
+    assert.deepStrictEqual(issuesOf(snap), ['5', '6'], 'recorded for both');
+    assert.strictEqual(waitingFor(snap), null, 'no number waits any more');
+  });
+
+  for (const [signal, skip] of [['SIGTERM', skipWithoutCaughtSignal()], ['SIGKILL', false]]) {
+    test(`a take of #5 ended by ${signal} while it copies and a take of #6 waits: the waiting one copies, its snapshot recorded for both`, { skip }, async (t) => {
+      const w = mkWorld();
+      const held = heldTakes(t, w);
+      const first = held.take(5);
+      await held.underWay(5);
+      const [copier] = held.pids();
+      const second = held.take(6);
+      await held.underWay(5, 6);
+      first.child.kill(signal);
+      await first.done;
+      await t.waitFor(() => assert.strictEqual(held.count(), 2, `the waiting take never copied: ${second.output()}`), { timeout: SPAWN_TIMEOUT });
+      // Only a KILL leaves the program that copied for the first.
+      if (signal === 'SIGKILL') reap(copier);
+      held.release();
+      const { status } = await second.done;
+      assert.strictEqual(status, 0, `the waiting claim is taken: ${second.output()}`);
+      assert.deepStrictEqual(issuesOf(snapshotDir(homeOf(w), w.repo)), ['5', '6'], 'recorded for both');
+    });
+  }
+
+  test('a take of #6 ended by SIGTERM while it waits for the copy of #5: it exits 143 with no copy, and the snapshot is recorded for both', { skip: skipWithoutCaughtSignal() }, async (t) => {
+    const w = mkWorld();
+    const held = heldTakes(t, w);
+    const first = held.take(5);
+    await held.underWay(5);
+    const second = held.take(6);
+    await held.underWay(5, 6);
+    second.child.kill('SIGTERM');
+    const exit = await second.done;
+    assert.strictEqual(exit.status, 143, `the waiting take's exit: ${JSON.stringify(exit)}`);
+    held.release();
+    const { status } = await first.done;
+    assert.strictEqual(status, 0, `the running claim is taken: ${first.output()}`);
+    assert.strictEqual(held.count(), 1, 'the first take\'s copy alone started');
+    assert.deepStrictEqual(issuesOf(snapshotDir(homeOf(w), w.repo)), ['5', '6'], 'recorded for both');
   });
 });
 
@@ -577,6 +700,14 @@ describe('workflow:snapshot: removal', () => {
     }
   });
 
+  test('a snapshot of #5 at qa last claimed 8 days ago: the drop leaves it', () => {
+    const w = mkWorld();
+    take(w, 5);
+    fs.utimesSync(path.join(snapshotDir(homeOf(w), w.repo), 'issues'), daysAgo(8), daysAgo(8));
+    modeWith(w, { 5: at('qa') }, 'drop');
+    assert.deepStrictEqual(snapshots(w), [snapshotKey(w.repo)], 'only the daily cleanup goes by age');
+  });
+
   test('GitHub answers for #5 and not for #6: the drop leaves the snapshot, and the reason names #6', () => {
     const w = mkWorld();
     take(w, 5, 6);
@@ -585,7 +716,8 @@ describe('workflow:snapshot: removal', () => {
     modeWith(w, issues, 'drop');
     assert.deepStrictEqual(snapshots(w), [path.basename(snap)], 'a doubt keeps it');
     const env = { ...w.env, PATH: joinPath(commitGh({ issues }).binDir, w.env.PATH) };
-    const [why] = kitUnder(env, 'snapshot-judge.js', 'whyKept', [[snap, rootOf(w)]]);
+    const [{ stays, why }] = kitUnder(env, 'snapshot-judge.js', 'snapshotVerdict', [[snap, rootOf(w)]]);
+    assert.strictEqual(stays, true, 'the judge keeps it');
     assert.match(why, /^#6 could not be read: /, 'the issue in doubt, and why');
   });
 
@@ -745,6 +877,20 @@ describe('workflow:snapshot: a failed take', () => {
     assert.notStrictEqual(out.code, 0, `the failed take says so in its exit: ${out.code}`);
     assert.ok(out.stderr.includes(UNREADABLE), `the failure names the file the copy could not read: ${out.stderr}`);
     assert.deepStrictEqual(snapshots(w), [], 'no snapshot folder and no temporary sibling');
+  });
+
+  test('a take of #5 whose copy fails leaves its number waiting: the next take, of #6, is recorded for both', { skip: NO_UNREADABLE }, () => {
+    const w = mkWorld();
+    const snap = snapshotDir(homeOf(w), w.repo);
+    failingCopy(w);
+    const out = mode(w, 'take', ['5']);
+    assert.strictEqual(out.code, 1, `the failed take's exit: ${out.stderr}`);
+    assert.ok(!fs.existsSync(snap), 'no snapshot stands');
+    assert.deepStrictEqual(waitingFor(snap), ['5'], '#5 still waits');
+    fs.chmodSync(path.join(w.repo, UNREADABLE), 0o644);
+    take(w, 6);
+    assert.deepStrictEqual(issuesOf(snap), ['5', '6'], 'recorded for both');
+    assert.strictEqual(waitingFor(snap), null, 'no number waits any more');
   });
 
   test('a take whose copy fails on top of a live snapshot keeps that one whole and leaves no temporary sibling', { skip: NO_UNREADABLE }, () => {

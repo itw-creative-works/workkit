@@ -21,20 +21,24 @@ const { removeCopy } = require('./remove-copy');
 const { takeLock, dropLock, isDir } = require('./lock');
 const { markUse, inUse } = require('./in-use');
 const {
-  recordedIn, placeIn, openAmong, whyKept,
+  issuesFile, claimedAt, recordedIn, placeIn, openAmong, snapshotVerdict,
 } = require('./snapshot-judge');
+const { settingsAt } = require('./settings');
+const { snapshotDays } = require('../../hooks/mods/settings.js');
 const { snapshotHome, snapshotPath } = require('../../hooks/mods/snapshot.js');
 const { sha1Hex, shellEnvOf } = require('../../hooks/mods/markers.js');
 const { rosterOf } = require('../../hooks/mods/optin.js');
 const { BUILDING, buildingList } = require('../../hooks/mods/gh.js');
 const { issuesAt } = require('../../hooks/mods/proof.js');
 const { WORKING_READS, UNBORN_READS } = require('../../hooks/mods/proof-guard.js');
+const { rowsOf } = require('../../hooks/mods/text.js');
 
 const USAGE_CODE = 64;
 
 const REPO_FLAG = '--repo=';
 
 // A snapshot's name in the snapshot home, and its copy's: one a claim is making, or one moved aside to be removed.
+// The rest beside a snapshot (`.lock`, `.take`, `.waiting`) never ends in six characters, or a sweep would clear it as a copy.
 const SNAPSHOT = /^[0-9a-f]{40}$/;
 const COPY = /^([0-9a-f]{40})\.[A-Za-z0-9]{6}$/;
 
@@ -43,7 +47,7 @@ const STALE_COPY_MS = 10 * 60 * 1000;
 
 const COPY_CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 
-// How long a take waits for a proof still reading the snapshot it replaces, and how often it looks.
+// How long a take waits for a proof still reading the snapshot it replaces, and its pause between two looks, for that and for its turn.
 const USE_WAIT_MS = 2 * 60 * 1000;
 const USE_POLL_MS = 100;
 
@@ -108,10 +112,14 @@ const workingPaths = (root) => {
   return Buffer.concat(lists);
 };
 
-const issuesFile = (dir) => path.join(dir, 'issues');
+/** Issue numbers as a list file holds them, one a line. */
+const listText = (numbers) => numbers.map((n) => `${n}\n`).join('');
 
-/** The time of the snapshot's last claim (record), in ms; undefined with no issues list. */
-const claimedAt = (dir) => fs.statSync(issuesFile(dir), { throwIfNoEntry: false })?.mtimeMs;
+/** The list of the numbers no snapshot holds yet: each take adds its own before it waits, so one cut off loses none. */
+const waitingFile = (dir) => `${dir}.waiting`;
+
+/** Every waiting number, the oldest first, then the claim's own, which a snapshot that went since may have taken off the file. */
+const allClaimed = (dir, issues) => [...rowsOf(readOrNull(waitingFile(dir)) ?? ''), ...issues];
 
 /**
  * The numbers added to the snapshot's issues list, each once, its time set, so a removal judged before now sees the claim.
@@ -122,11 +130,21 @@ const record = (dir, issues) => {
   const added = [...new Set(issues)].filter((n) => !held.includes(n));
   const now = new Date();
   try {
-    fs.appendFileSync(issuesFile(dir), added.map((n) => `${n}\n`).join(''));
+    fs.appendFileSync(issuesFile(dir), listText(added));
     fs.utimesSync(issuesFile(dir), now, now);
   } catch {
     throw new Error(`could not record the issues in ${dir}`);
   }
+};
+
+/**
+ * Every claimed number (allClaimed) recorded on the snapshot that stands, its tree left as it is; then no number waits.
+ * @throws {Error} its line
+ */
+const recordAll = (dir, issues, held) => {
+  record(dir, allClaimed(dir, issues));
+  // With no lock another take may be adding its number, so the file stays for the next one.
+  if (held) fs.rmSync(waitingFile(dir), { force: true });
 };
 
 /** A folder's own number on its disk, null with none there: another snapshot moved into the same place has another. */
@@ -241,24 +259,21 @@ const fill = async (root, part, repo, stop) => {
 };
 
 /**
- * One try, under the lock, to put the filled copy in place: its issues the
- * claim's, then each of the old snapshot's still open or not `asked`, or all of
- * them when it was claimed again since `judged`; its own mark of use ended last. A snapshot moved in
- * since `seen` was read, or one a building issue holds again, is another claim's and takes the numbers instead.
+ * One try, under the lock, to put the filled copy in place: its issues every
+ * claimed one (allClaimed), then each of the old snapshot's still open; its own
+ * mark of use ended last, then no number waits. An old one claimed since `judged` stays and takes the numbers instead (recordAll).
  * @returns {{done: boolean, aside?: string}} `done` false while the old one is in use; `aside` the old one, renamed
  * @throws {Error} its line
  */
-const swap = (dir, part, issues, {
-  seen, unmark, judged, asked, open,
-}) => {
+const swap = (dir, part, issues, { unmark, judged, open }) => {
   const there = folderId(dir);
-  if (there !== null && (there !== seen || open.some(({ stage }) => stage === BUILDING))) {
-    record(dir, issues);
+  // The chat of that claim may have edited since, so the copy can hold its work.
+  if (there !== null && claimedAt(dir) !== judged) {
+    recordAll(dir, issues, true);
     return { done: true };
   }
   if (there !== null && inUse(dir)) return { done: false };
-  const moved = claimedAt(dir) !== judged;
-  record(part, [...issues, ...recordedIn(dir).filter((n) => moved || !asked.includes(n) || open.some(({ number }) => number === n))]);
+  record(part, [...allClaimed(dir, issues), ...recordedIn(dir).filter((n) => open.some(({ number }) => number === n))]);
   let aside;
   try {
     if (there !== null) aside = setAside(dir);
@@ -272,27 +287,22 @@ const swap = (dir, part, issues, {
     if (aside !== undefined) fs.renameSync(aside, dir);
     throw new Error(`could not move ${part} into place at ${dir}`);
   }
+  fs.rmSync(waitingFile(dir), { force: true });
   return { done: true, aside };
 };
 
 /**
- * The filled copy `part` put in place (swap), waiting up to USE_WAIT_MS for a
- * proof that still reads the old snapshot, which is kept past that; the old
- * one then removed. 1 with the error said; a signal ends the wait.
+ * The filled copy `part` put in place of the `old` snapshot (swap), waiting up to USE_WAIT_MS for a proof
+ * that still reads that one, which is kept past that, else removed once the new one stands. 1 with the
+ * error said; a signal ends the wait.
  */
-const place = async (root, dir, part, issues, { seen, unmark, stop }) => {
-  // The time first: a claim between the two reads then shows as one.
-  const judged = claimedAt(dir);
-  const asked = recordedIn(dir);
-  const open = await openAmong(asked.filter((n) => !issues.includes(n)), root, placeIn(dir).repo);
+const place = async (dir, part, issues, { old, unmark, stop }) => {
   const until = Date.now() + USE_WAIT_MS;
   for (;;) {
     if (stop.code !== null) return stop.code;
     let put;
     try {
-      put = await locked(dir, (held) => (held ? swap(dir, part, issues, {
-        seen, unmark, judged, asked, open,
-      }) : { done: false }));
+      put = await locked(dir, (held) => (held ? swap(dir, part, issues, { unmark, ...old }) : { done: false }));
     } catch (err) {
       return failed(err.message);
     }
@@ -310,10 +320,63 @@ const place = async (root, dir, part, issues, { seen, unmark, stop }) => {
 };
 
 /**
- * A fresh snapshot of `root`, replacing any there and taking over its issues
- * still open, built in a copy moved into place last. A failed take removes the
- * copy and keeps any snapshot; a HUP, INT or TERM while it runs ends the copy,
- * removes it and answers 129, 130 or 143. Its signal handlers are gone once it answers.
+ * The take joining the snapshot that stands (recordAll), nothing copied.
+ * @returns {Promise<number|null>} 0, 1 with the error said, null for a snapshot that went at that moment
+ */
+const join = async (dir, issues) => {
+  try {
+    return await locked(dir, (held) => {
+      if (folderId(dir) === null) return null;
+      recordAll(dir, issues, held);
+      return 0;
+    });
+  } catch (err) {
+    return failed(err.message);
+  }
+};
+
+/** A fresh copy of `root` built beside the `old` snapshot, then put in its place (place); one that fails or is ended is removed. */
+const copyAfresh = async (root, dir, issues, { repo, old, stop }) => {
+  let part;
+  let unmark;
+  try {
+    await clearCopies(dir);
+    part = fs.mkdtempSync(`${dir}.`);
+    unmark = markUse(part);
+  } catch {
+    return failed(`could not make a folder beside ${dir}`);
+  }
+  try {
+    const rc = await fill(root, part, repo, stop);
+    return rc === 0 ? await place(dir, part, issues, { old, unmark, stop }) : rc;
+  } finally {
+    removeCopy(part);
+  }
+};
+
+/**
+ * The take whose turn it is. It joins a snapshot made since `seen` was read, by the take it waited for,
+ * or one an issue at status:building still holds; else it copies, what it replaces read before the copy.
+ */
+const joinOrCopy = async (root, dir, issues, { repo, seen, stop }) => {
+  const there = folderId(dir);
+  const isNew = there !== null && there !== seen;
+  // The time first: a claim between the two reads then shows as one.
+  const judged = claimedAt(dir);
+  const open = isNew ? [] : await openAmong(recordedIn(dir), root, placeIn(dir).repo);
+  if (stop.code !== null) return stop.code;
+  if (isNew || open.some(({ stage }) => stage === BUILDING)) {
+    const joined = await join(dir, issues);
+    if (joined !== null) return joined;
+  }
+  return copyAfresh(root, dir, issues, { repo, old: { judged, open }, stop });
+};
+
+/**
+ * The claim's snapshot of `root`, one take of a repo at a time: its numbers on the disk, the
+ * wait for its turn (`<dir>.take`), then a join or a fresh copy (joinOrCopy). A failed take removes its
+ * copy, keeps any snapshot and leaves its numbers waiting; so does one a HUP, INT or TERM ends, in its
+ * wait or its copy, which answers 129, 130 or 143. Its signal handlers are gone once it answers.
  * @param {string} root the repo root, the snapshot's key as given
  * @param {string[]} [issues] the claimed numbers, recorded each once
  * @param {string} [repo] the repo they are in, owner/name; the folder's own when empty
@@ -322,27 +385,29 @@ const place = async (root, dir, part, issues, { seen, unmark, stop }) => {
 const take = async (root, issues = [], repo = '') => {
   const dir = await snapshotDir(root);
   const seen = folderId(dir);
-  let part;
-  let unmark;
-  try {
-    fs.mkdirSync(path.dirname(dir), { recursive: true });
-    await clearCopies(dir);
-    part = fs.mkdtempSync(`${dir}.`);
-    unmark = markUse(part);
-  } catch {
-    return failed(`could not make a folder beside ${dir}`);
-  }
   const stop = { code: null, child: null };
   const handlers = END_SIGNALS.map((signal) => [signal, () => {
     stop.code ??= signalCode(signal);
     endCopy(stop, signal);
   }]);
   for (const [signal, handler] of handlers) process.on(signal, handler);
+  const turn = `${dir}.take`;
+  let isMine = false;
   try {
-    const rc = await fill(root, part, repo, stop);
-    return rc === 0 ? await place(root, dir, part, issues, { seen, unmark, stop }) : rc;
+    try {
+      await locked(dir, () => fs.appendFileSync(waitingFile(dir), listText(issues)));
+    } catch {
+      return failed(`could not write beside ${dir}`);
+    }
+    while (!isMine) {
+      isMine = await takeLock(turn);
+      if (stop.code !== null) return stop.code;
+      // takeLock waits by itself, but answers at once for a folder it cannot write.
+      if (!isMine) await sleep(USE_POLL_MS);
+    }
+    return await joinOrCopy(root, dir, issues, { repo, seen, stop });
   } finally {
-    removeCopy(part);
+    if (isMine) dropLock(turn);
     for (const [signal, handler] of handlers) process.removeListener(signal, handler);
   }
 };
@@ -393,22 +458,24 @@ const useSnapshot = async (root) => {
 };
 
 /**
- * The snapshot at `dir` removed once nobody uses it and nothing holds it
- * (whyKept), renamed first, so a removal cut off leaves none in place. A claim
+ * The snapshot at `dir` removed once nobody uses it and the judge lets it go
+ * (snapshotVerdict), renamed first, so a removal cut off leaves none in place. A claim
  * recorded while GitHub was asked keeps it: the answer was about the work before it.
  * @param {string} dir
  * @param {string|null} root its repo's root, null when not known
- * @returns {Promise<string|null>} why it stays, null once it went
+ * @param {number|null} [days] the judge's age limit, null for none
+ * @returns {Promise<{stays: boolean, why: string}>} the judge's answer, or that it is in use
  * @throws {Error} a rename or a removal that failed
  */
-const clearSnapshot = async (dir, root) => {
+const clearSnapshot = async (dir, root, days = null) => {
+  const busy = { stays: true, why: 'in use' };
   const judged = claimedAt(dir);
-  const why = inUse(dir) ? 'in use' : await whyKept(dir, root);
-  if (why !== null) return why;
+  const verdict = inUse(dir) ? busy : await snapshotVerdict(dir, root, days);
+  if (verdict.stays) return verdict;
   const aside = await locked(dir, (held) => (held && !inUse(dir) && claimedAt(dir) === judged ? setAside(dir) : null));
-  if (aside === null) return 'in use';
+  if (aside === null) return busy;
   removeMarked(aside);
-  return null;
+  return verdict;
 };
 
 /**
@@ -427,8 +494,9 @@ const drop = async (root) => {
 };
 
 /**
- * Every snapshot on the machine judged (clearSnapshot) and every copy swept
- * (clearCopy), a link passed over. One with no `repo` file gets its root from the roster entry whose SHA-1 is its name.
+ * Every snapshot on the machine judged (clearSnapshot), its repo's snapshot.keepDays the age limit (snapshotDays), and every
+ * copy swept (clearCopy), a link passed over. One with no `repo` file gets its root from the roster entry whose SHA-1 is its name.
+ * A bad snapshot.keepDays keeps its snapshot, the fault its line.
  * @param {function(string): void} tell a line for each one removed, and each snapshot kept, with the reason
  */
 const sweepSnapshots = async (tell) => {
@@ -441,8 +509,8 @@ const sweepSnapshots = async (tell) => {
       if (COPY.test(name) && await clearCopy(at)) tell(`removed ${at} (a copy no claim finished)`);
       if (!SNAPSHOT.test(name)) continue;
       const root = placeIn(at).root ?? roots.get(name) ?? null;
-      const why = await clearSnapshot(at, root);
-      tell(why === null ? `removed ${at} (${fs.existsSync(root) ? 'its issues are done' : 'its repo is gone'})` : `kept ${at} (${why})`);
+      const { stays, why } = await clearSnapshot(at, root, snapshotDays(settingsAt(root)));
+      tell(`${stays ? 'kept' : 'removed'} ${at} (${why})`);
     } catch (err) {
       tell(`could not remove ${at}: ${err.message}`);
     }

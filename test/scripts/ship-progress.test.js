@@ -1,10 +1,14 @@
 // Tests for workflow/ship/progress.js through the ship program: `.workkit/state/ship.json`
 // records each step done and each hook's result, a rerun with the same inputs resumes there and
 // retries only a failed hook, and where the file and the world disagree the world wins. Each
-// case runs the program twice in one world (test/lib/ship-world.js), an after hook failing once.
+// of those cases runs the program twice in one world (test/lib/ship-world.js), an after hook failing
+// once. A progress file that cannot be read stops the ship.
 
+const fs = require('fs');
+const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
+const { skipWithoutModes } = require('../lib/platform');
 const {
   MESSAGE, mkShipWorld, ship, orderOf, headOf, originHas, storedMessage, ghCallsOf, dirty, progressOf, failOnce, noting,
 } = require('../lib/ship-world');
@@ -35,6 +39,24 @@ describe('ship progress: a failed after hook', () => {
     assert.strictEqual(second.some((l) => l.startsWith('close #5')), true, `the close ran on the rerun, got: ${second.join(' | ')}`);
     assert.strictEqual(headOf(w), head, 'no second commit');
     assert.strictEqual(progressOf(w), null, 'ship.json is gone once the run ends at its stage');
+  });
+});
+
+describe('ship progress: a ship.json that is there and cannot be read', () => {
+  test('case 19: the ship stops before its commit, names the file and leaves it as it is', { skip: skipWithoutModes('a mode-000 file is still readable') }, () => {
+    const w = mkShipWorld();
+    dirty(w);
+    const base = headOf(w);
+    const file = path.join(w.repo, '.workkit', 'state', 'ship.json');
+    const text = `${JSON.stringify({ inputs: {}, steps: { commit: base }, hooks: {} })}\n`;
+    fs.writeFileSync(file, text);
+    fs.chmodSync(file, 0o000);
+    const stopped = ship(w, 'commit');
+    assert.notStrictEqual(stopped.code, 0, `the ship fails, got: ${stopped.all}`);
+    assert.match(stopped.all, /[\\/]\.workkit[\\/]state[\\/]ship\.json/, 'naming the file');
+    assert.strictEqual(headOf(w), base, 'no commit was made');
+    fs.chmodSync(file, 0o600);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), text, 'the file as it was');
   });
 });
 

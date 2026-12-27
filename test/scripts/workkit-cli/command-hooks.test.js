@@ -156,7 +156,7 @@ describe('workkit: no hook where the repo\'s own file does not turn workkit on',
     cleanup(world.root); cleanup(kit);
   });
 
-  test('note in a repo whose settings file does not parse, inside a participating repo: the note is written there, exit 0, no hook of either runs', () => {
+  test('note in a repo whose settings file does not parse, inside a participating repo: exit 1, nothing noted in either, no hook of either runs', () => {
     const world = mkWorld();
     const { kit, script } = mkSetupKit();
     const outer = hookedRepo({ origin: ORIGIN });
@@ -166,8 +166,10 @@ describe('workkit: no hook where the repo\'s own file does not turn workkit on',
     // Cut off mid-object: it says enabled and declares every hook, but does not parse.
     fs.writeFileSync(path.join(inner, '.workkit', 'settings.json'), hookSettings().slice(0, -3));
     const { code, said } = inRepo(world, script, inner, ['note', 'a', 'thought']);
-    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
-    assert.ok(fs.readFileSync(path.join(outer, '.workkit', 'capture.md'), 'utf8').endsWith('- a thought\n'), 'the note is in the participating repo\'s capture file');
+    assert.strictEqual(code, 1, `exit 1, got: ${said}`);
+    const captures = [inner, outer].filter((root) => fs.existsSync(path.join(root, '.workkit', 'capture.md')));
+    assert.deepStrictEqual(captures, [], 'no capture file made in the broken repo or the one above');
+    // ghFirst marks a gh call in the same file, so this reads no issue filed too.
     assert.strictEqual(hookMarks(inner), null, 'no hook in the repo the command ran in');
     assert.strictEqual(hookMarks(outer), null, 'no hook in the repo above');
     cleanup(world.root); cleanup(kit); cleanup(outer);

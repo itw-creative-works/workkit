@@ -10,6 +10,7 @@ const {
   describe, test,
 } = require('../lib/harness');
 const { mods } = require('../lib/mods-inputs');
+const { parserSays } = require('../lib/json-words');
 
 const KIT_DEFAULTS = path.join(__dirname, '..', '..', 'defaults', 'settings.json');
 // The event list, whose own suite pins it to the issue's event table.
@@ -168,7 +169,14 @@ describe('settings: settingsFaults names each value the merge set aside', () => 
   });
 
   test('case 3: a repo file that does not parse: one line, the file adds nothing', () => {
-    assert.deepStrictEqual(slashed(faults(world({ repo: '{ not json' }))), [`${REPO_FILE} is not a JSON object, so it adds nothing`], 'the parse line');
+    assert.deepStrictEqual(slashed(faults(world({ repo: '{ not json' }))), [`${REPO_FILE} is not valid JSON: ${parserSays('{ not json')}, so it adds nothing`], 'the parse line');
+  });
+
+  test('case 36: a machine file with a stray comma: one line with the file and settingsFault\'s words; one that holds null: none', () => {
+    const comma = '{ "findings": { "file": true }, }';
+    assert.deepStrictEqual(slashed(faults(world({ repo: { enabled: true }, user: comma }))),
+      [`${USER} is not valid JSON: ${parserSays(comma)}, so it adds nothing`], 'the stray comma');
+    assert.deepStrictEqual(faults(world({ repo: { enabled: true }, user: 'null' })), [], 'null adds nothing, and is no fault');
   });
 
   test('case 4: a machine file that parses to an array is a fault; an empty or blank one is none', () => {
@@ -196,7 +204,7 @@ describe('settings: settingsFaults names each value the merge set aside', () => 
   test('case 7: each fault is its file, its dotted key (null for a whole file) and its line', () => {
     assert.deepStrictEqual(faults(world({ repo: '{ not json', user: { manager: { tiers: 'x' } } })), [
       { file: USER, key: 'manager.tiers', line: `${USER}: manager.tiers is not an object, so the value below it stands` },
-      { file: REPO_FILE, key: null, line: `${REPO_FILE} is not a JSON object, so it adds nothing` },
+      { file: REPO_FILE, key: null, line: `${REPO_FILE} is not valid JSON: ${parserSays('{ not json')}, so it adds nothing` },
     ], 'the two faults in walk order');
   });
 
@@ -215,6 +223,28 @@ describe('settings: settingsFaults names each value the merge set aside', () => 
         return true;
       }, `${what}: settingsFaults throws`);
     }
+  });
+});
+
+describe('settings: settingsFault says why a settings text cannot be used', () => {
+  test('case 10: a stray comma, a list and a file that did not open: its fault, the parser\'s words among them; a blank text, null and any object: none', () => {
+    const { settingsFault } = mods('settings');
+    const comma = '{ "enabled": true, }';
+    assert.strictEqual(settingsFault(comma), `is not valid JSON: ${parserSays(comma)}`, 'a stray comma');
+    assert.strictEqual(settingsFault('[]'), 'is not a JSON object', 'a list');
+    assert.strictEqual(settingsFault(null), 'cannot be opened', 'no text for a file that is there');
+    for (const text of ['', '  \n', 'null', '{}', '{ "enabled": false }']) {
+      assert.strictEqual(settingsFault(text), null, `the text ${JSON.stringify(text)}`);
+    }
+  });
+
+  test('case 10: the parser\'s words quote the lines around the fault: said on one line', () => {
+    const text = '{\n  "enabled": yes\n}\n';
+    const words = parserSays(text);
+    assert.match(words, /\n/, 'the parser quotes more than one line here');
+    const fault = mods('settings').settingsFault(text);
+    assert.doesNotMatch(fault, /[\r\n]/, `one line, got: ${JSON.stringify(fault)}`);
+    assert.ok(fault.startsWith(`is not valid JSON: ${words.split('\n')[0].trimEnd()}`), `opening with the parser's words, got: ${fault}`);
   });
 });
 
@@ -355,6 +385,28 @@ describe('settings: checkMinutes over the merged view', () => {
     const { checkMinutes } = mods('settings');
     const s = await view(world({ repo: '{ "enabled": true, "tests": { "check": 1e999 } }\n' }));
     assert.throws(() => checkMinutes(s), { message: 'tests.check must be a number of minutes above 0 (got Infinity)' }, 'the line');
+  });
+});
+
+describe('settings: snapshotDays over the merged view', () => {
+  test('snapshotDays: the kit default is 7', async () => {
+    assert.strictEqual(mods('settings').snapshotDays(await view(world({ repo: { enabled: true } }))), 7, 'the default days');
+  });
+
+  test('snapshotDays: a machine 30 stands for a repo that sets none, and a repo 0.5, or false for no limit, wins over it', async () => {
+    const { snapshotDays } = mods('settings');
+    const user = { snapshot: { keepDays: 30 } };
+    const read = async (keepDays) => snapshotDays(await view(world({ user, repo: { enabled: true, snapshot: { keepDays } } })));
+    assert.strictEqual(await read(undefined), 30, 'the machine value');
+    assert.strictEqual(await read(0.5), 0.5, 'the repo value');
+    assert.strictEqual(await read(false), null, 'the repo false');
+  });
+
+  test('snapshotDays: 0, a negative or infinite number, a word or true throws the line naming the key and the value', () => {
+    const { snapshotDays } = mods('settings');
+    for (const [keepDays, shown] of [[0, '0'], [-1, '-1'], [Infinity, 'Infinity'], ['seven', '"seven"'], [true, 'true']]) {
+      assert.throws(() => snapshotDays({ snapshot: { keepDays } }), { message: `snapshot.keepDays must be a number of days above 0, or false (got ${shown})` }, `${shown}: the line`);
+    }
   });
 });
 

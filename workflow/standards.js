@@ -119,6 +119,10 @@ const answerMode = async (mode, run) => {
     return 0;
   }
   if (mode === 'announce') {
+    if (state === 'unreadable') {
+      process.stdout.write(`${require('./lib/settings').unreadableLine(root)}\n`);
+      return 0;
+    }
     const { offerLine } = require('./standards/state');
     const wait = state === 'undecided' ? await require('./standards/own').waitIn(run) : null;
     process.stdout.write(`${wait ?? offerLine(run)}\n`);
@@ -169,12 +173,12 @@ const answerMode = async (mode, run) => {
  * @returns {boolean} whether the heal goes on
  */
 const consented = (run) => {
-  const { offerLine, REPO_SETTINGS } = require('./standards/state');
+  const { offerLine } = require('./standards/state');
   const { root, state } = run;
   if (state === 'enabled') return true;
   if (state === 'home') skip(`standards: ${root} is the tower clone; engine territory, nothing to heal`);
   else if (state === 'undecided') info(offerLine(run));
-  else if (state === 'unreadable') warn(`standards: ${REPO_SETTINGS} cannot be read as JSON (unreadable or not valid JSON); fix or remove it; healing nothing until then`);
+  else if (state === 'unreadable') warn(`standards: ${require('./lib/settings').unreadableLine(root)}`);
   else if (state !== 'disabled') warn(`standards: unrecognized participation state '${state}'; healing nothing; this is a bug worth reporting`);
   return false;
 };

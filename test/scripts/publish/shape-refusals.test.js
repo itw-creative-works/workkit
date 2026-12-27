@@ -131,10 +131,22 @@ describe('workflow/publish: the reasons not to', () => {
     fs.writeFileSync(world.settings, '{ "site": { "publish": true, }\n');
     const { code, out } = publish(world);
     assert.strictEqual(code, 0, 'exit 0: a file to fix is not a crash');
-    assert.match(out, /does not parse as JSON/, `it names the file, got: ${out}`);
-    assert.match(out, /settings\.json/, `it names the file, got: ${out}`);
+    assert.match(out, /settings\.json is not valid JSON: \S/, `it names the file and the fault, got: ${out}`);
     assert.doesNotMatch(out, /no home repo/, `and never reads an unparseable file as a machine with no home, got: ${out}`);
     assert.strictEqual(spawnSync('git', ['-C', world.bare, 'rev-parse', 'gh-pages'], { encoding: 'utf8' }).stdout.trim(), before, 'and the published site was not quietly rebuilt out of a file nobody can read');
+    cleanup(world.root);
+  });
+
+  test('case 36: a settings file that holds a list is refused in the same words; one that holds null is a machine with no home repo, never a broken file', () => {
+    const world = mkWorld({ home: false });
+    fs.writeFileSync(world.settings, '[]\n');
+    const list = publish(world).out;
+    assert.match(list, /settings\.json is not a JSON object/, `the list, got: ${list}`);
+    assert.doesNotMatch(list, /no home repo/, `and it is not read as no home, got: ${list}`);
+    fs.writeFileSync(world.settings, 'null\n');
+    const none = publish(world).out;
+    assert.match(none, /no home repo/, `null, got: ${none}`);
+    assert.doesNotMatch(none, /not valid JSON|not a JSON object|does not parse|cannot be opened/, `no fault named, got: ${none}`);
     cleanup(world.root);
   });
 

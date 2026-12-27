@@ -114,10 +114,11 @@ async function checkQa(root, facts) {
     if (!own) {
       return { deny: `proof-guard: BLOCKED this flip to status:qa: the tree of ${label(pkg)} in ${root} could not be hashed, so its test record cannot be read. Fix what stops git hashing the tree (git add -A into a throwaway index, then git write-tree), then flip again.` };
     }
-    if (pkgProved(record, own, pkg)) proved.push(`${label(pkg)} (${files.length} file(s))`);
+    const lacking = files.filter((file) => !pkgProved(record, own, pkg, file));
+    if (lacking.length === 0) proved.push(`${label(pkg)} (${files.length} file(s))`);
     else {
-      missing.push(`${label(pkg)}: ${files.join(' ')}`);
-      missingCount += files.length;
+      missing.push(`${label(pkg)}: ${lacking.join(' ')}`);
+      missingCount += lacking.length;
       if (note) keyed.push(note);
     }
   }

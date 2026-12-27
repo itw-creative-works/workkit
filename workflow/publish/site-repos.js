@@ -13,9 +13,10 @@ const path = require('path');
 const { discoverRepos, readRoster } = require('../../tower/api/lib/repos');
 const { userDir, homeUserDir } = require('../user-dir');
 const { homeSlug } = require('../lib/settings');
-const { readJsonOrNull } = require('../lib/read');
+const { readIfThere } = require('../lib/read');
 const { nativePath, errorStop } = require('../lib/platform');
 const { rosterFile } = require('../../hooks/mods/log.js');
+const { parseJson } = require('../../hooks/mods/settings.js');
 
 /**
  * The key a machine's entry is filed under: its hostname's first label,
@@ -85,10 +86,10 @@ const composeSlugs = (opts = {}) => {
  * @param {string} outfile
  * @param {object} [opts] passed through to composeSlugs, `previous` set here
  * @returns {boolean} whether the file was written
- * @throws whatever composeSlugs raises: the outfile is untouched
+ * @throws an outfile that is there but cannot be read, and whatever composeSlugs raises: the outfile is untouched
  */
 const writeSlugs = (outfile, opts = {}) => {
-  const previous = readJsonOrNull(outfile);
+  const previous = parseJson(readIfThere(outfile));
   const next = composeSlugs({ ...opts, previous });
   if (previous && JSON.stringify(previous) === JSON.stringify(next)) return false;
   fs.mkdirSync(path.dirname(outfile), { recursive: true });

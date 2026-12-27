@@ -32,13 +32,14 @@ const SCRIPTED = 'bash scripts/flip.sh'
 let calls = 0
 /**
  * One Bash call as a session makes it: tool.call, the call's gh writes appending `entries` to the journal, then
- * classic.PostToolUse (classic.PostToolUseFailure with `failed`) from `cwd`, for another session with `session`.
+ * classic.PostToolUse (classic.PostToolUseFailure with `failed`) from `cwd`, for another session with `session`;
+ * `by` the session that ran gh, the call's own unless given.
  */
-const ran = async ($: any, w: any, entries: any[], { cwd = REPO, failed = false, session = SID }: any = {}) => {
+const ran = async ($: any, w: any, entries: any[], { cwd = REPO, failed = false, session = SID, by = session }: any = {}) => {
   calls += 1
   const id = `toolu_ct${calls}`
   await $.tool.call({ tool: 'Bash', command: SCRIPTED, description: 'x', tool_use_id: id } as any)
-  w.files.set(GH_JOURNAL, `${w.files.get(GH_JOURNAL) ?? ''}${journalText(...entries.map((e: any) => ({ ...e, session })))}`)
+  w.files.set(GH_JOURNAL, `${w.files.get(GH_JOURNAL) ?? ''}${journalText(...entries.map((e: any) => ({ ...e, session: by })))}`)
   const event = { tool_name: 'Bash', tool_input: { command: SCRIPTED }, tool_use_id: id, session_id: session, cwd }
   return failed
     ? $.classic.PostToolUseFailure({ ...event, error: 'Exit code 1' } as any)
@@ -98,6 +99,13 @@ describe('classic.PostToolUse Bash: docs:change-tracker, the Contract cases', ()
     expect(w.files.get(STATE)).toBe(`${SHA1}\n`)
     expect(await parked($, w)).toBeNull()
     expect(w.files.get(STATE)).toBe(`${SHA1}\n`)
+  })
+
+  test('another chat\'s park during the call: no nag and nothing written, so the chat\'s own park right after it, the tree unchanged, is nagged', async ($, on) => {
+    const w = world(on)
+    expect(await parked($, w, { by: 'sess-2' })).toBeNull()
+    expect(w.files.has(STATE)).toBe(false)
+    expect(await parked($, w)).toContain(CODE)
   })
 
   for (const [what, status] of [['a clean tree', {}], ['a docs-only change', { [REPO]: ' M docs/notes.md\n' }]] as const) {

@@ -1,9 +1,9 @@
 /**
  * hooks/engine.js: the readers of the engine interface `$` for the workkit
  * hooks module: the variables, files, programs, clock, session and store, each
- * failing quietly where its caller expects it, the hooks log writer, and
- * `ioOf`, the engine calls a mods gatherer gets as plain functions (`ioLoud`
- * the same with a write and a store write that throw). With
+ * failing quietly where its caller expects it, the rewrite of a log and the
+ * hooks log writer on it, and `ioOf`, the engine calls a mods gatherer gets as
+ * plain functions (`ioLoud` the same with a write and a store write that throw). With
  * hooks/register.js, one of the two files that touch `$`; nothing under
  * hooks/mods/ does (docs/hooks.md § The hooks module).
  */
@@ -53,6 +53,40 @@ export async function readText($, path) {
   } catch {
     return null;
   }
+}
+
+// A file's text, null only when no file is there (goneError), a rejection for any other refusal, so a caller that writes
+// the file back never takes one it could not read for an absent one: the twin of workflow/lib/read.js's readIfThere.
+async function readIfThere($, path) {
+  try {
+    return await $.fs.read(path);
+  } catch (err) {
+    if (goneError(err?.message ?? err)) return null;
+    throw err;
+  }
+}
+
+// A wait of `ms` in a node that only waits: a `$.clock` wait spends the hook's own 10 seconds, any other `$` call none of them.
+export async function pause($, ms) {
+  await run($, ['node', '-e', `setTimeout(() => {}, ${ms})`]);
+}
+
+// How often rewriteLog reads a log that comes back empty or cut before it takes it as it stands, and the ms it waits
+// before each read again, beside the node's own start.
+const REWRITE_READS = 5;
+const REWRITE_WAIT_MS = 5;
+
+// A log of whole lines changed whole, `change` given its text, '' for no file. The engine cannot append and a write
+// empties the file first, so a text that is empty or ends inside a line may be another session's write half done and is
+// read again after a pause; one still cut gets its line end. A refused read rejects, nothing written.
+export async function rewriteLog($, path, change) {
+  let text = await readIfThere($, path);
+  for (let reads = 1; reads < REWRITE_READS && text !== null && !text.endsWith('\n'); reads += 1) {
+    await pause($, REWRITE_WAIT_MS);
+    text = await readIfThere($, path);
+  }
+  const cut = text && !text.endsWith('\n') ? '\n' : '';
+  await $.fs.write(path, change(`${text ?? ''}${cut}`));
 }
 
 // A file's bytes from `offset`, at most `length` of them, through the engine's
@@ -230,8 +264,8 @@ let logQueue = Promise.resolve();
 
 // Every fire of a dispatch in the hooks log, the one writer every handler
 // calls: one line per fire (log.js's line and cap), the session and folder
-// asked once, then one read and one whole-file write behind the session's last,
-// so only two sessions writing at once may lose a line (docs/hooks.md § The hooks log).
+// asked once, then one rewrite (rewriteLog) behind the session's last, so only
+// two sessions writing at once may lose a line (docs/hooks.md § The hooks log).
 export async function logFires($, env, event, e, fires) {
   if (fires.length === 0) return;
   try {
@@ -240,7 +274,7 @@ export async function logFires($, env, event, e, fires) {
     const iso = new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z');
     const path = hooksLogOf(env);
     const lines = fires.map(([hook, verdict]) => logLine(iso, hook, event, sid, cwd, verdict)).join('');
-    const write = logQueue.then(async () => $.fs.write(path, appendLog((await readText($, path)) ?? '', lines)));
+    const write = logQueue.then(() => rewriteLog($, path, (text) => appendLog(text, lines)));
     logQueue = quiet(write);
     await write;
   } catch {

@@ -5,7 +5,7 @@
  * the full-suite hold ask too; and the deploy check's, which no switch stands aside.
  */
 
-import { isPlain, repoSettingsFile } from './settings.js';
+import { parseJson, repoSettingsFile, settingsFault } from './settings.js';
 
 // The hooks that run in every repo, opted in or not: each speaks to the
 // machine (the setup reminder, the restart notice, the crew record the
@@ -14,25 +14,16 @@ import { isPlain, repoSettingsFile } from './settings.js';
 const EXEMPT = new Set(['workflow:standards', 'workflow:reload-guard', 'safety:owner-pass', 'workflow:crew']);
 
 /**
- * A settings text's top-level `enabled`, the whole text parsed once: `true` or
- * `false` when it is a boolean; `absent` when the text is blank or `null`, or
- * an object holds no boolean there; `unreadable` when it cannot be read (not a
- * string), does not parse, or holds a value that is not an object.
+ * A settings text's top-level `enabled`: `true` or `false` when it is a
+ * boolean; `absent` when the text is blank or `null`, or an object holds no
+ * boolean there; `unreadable` when it has a fault (settingsFault).
  * @param {string|null|undefined} text the settings file's text, null when unreadable
  * @returns {'true'|'false'|'absent'|'unreadable'}
  */
 export function repoFlag(text) {
-  if (typeof text !== 'string') return 'unreadable';
-  if (text.trim() === '') return 'absent';
-  let value;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return 'unreadable';
-  }
-  if (value === null) return 'absent';
-  if (!isPlain(value)) return 'unreadable';
-  return typeof value.enabled === 'boolean' ? String(value.enabled) : 'absent';
+  if (settingsFault(text) !== null) return 'unreadable';
+  const enabled = parseJson(text)?.enabled;
+  return typeof enabled === 'boolean' ? String(enabled) : 'absent';
 }
 
 /**

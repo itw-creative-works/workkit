@@ -16,7 +16,8 @@ const { rosterFile } = require('../../hooks/mods/log.js');
 const { physical } = require('../lib/link');
 const { dropLock, isDir, isFile, stateLockPath, takeLock } = require('../lib/lock');
 const { nativePath } = require('../lib/platform');
-const { readJsonOrNull, readOrNull } = require('../lib/read');
+const { readIfThere, readOrNull } = require('../lib/read');
+const { fileFault } = require('../lib/settings');
 const { ok, warn } = require('../lib/voice');
 const { editJson } = require('../lib/write');
 const {
@@ -39,21 +40,15 @@ const userRepos = (run) => rosterFile(run.userDir);
 const flagOf = (file) => repoFlag(readOrNull(file));
 
 /**
- * A JSON value an edit sets keys on: a plain object, `{}` for null. Any other
- * throws, which editJson reports as a file it could not write, leaving it as it was.
- * @param {*} value
+ * The `repos` object of a roster an edit changes, `{}` where it holds none, null or `false`. Any other that is no
+ * object throws, which editJson reports as a file it could not write, leaving it as it was.
+ * @param {{repos: *}} roster
  * @returns {object}
  */
-const objectOf = (value) => {
-  if (value === null || value === undefined) return {};
-  if (!isPlain(value)) throw new TypeError('not a JSON object');
-  return value;
-};
-
-/** The `repos` object of a roster an edit changes, `{}` where it holds none or `false`; throws as objectOf. */
-const reposOf = (value) => {
-  const { repos } = objectOf(value);
-  return repos === false ? {} : objectOf(repos);
+const reposOf = ({ repos }) => {
+  if (repos === undefined || repos === null || repos === false) return {};
+  if (!isPlain(repos)) throw new TypeError('repos is not a JSON object');
+  return repos;
 };
 
 /**
@@ -95,16 +90,13 @@ const seedUserSettings = (run) => seedFile(userSettings(run), USER_SETTINGS_SEED
 const seedUserRepos = (run) => seedFile(userRepos(run), USER_REPOS_SEED);
 
 /**
- * Most readers skip a machine settings file that is no JSON object and the
- * token client refuses it, so the heal says so. Empty text is no layer at all.
+ * Most readers skip a machine settings file that has a fault (fileFault) and
+ * the token client refuses it, so the heal says so.
  * @param {{userDir: string}} run
  */
 const reportUserSettings = (run) => {
-  const file = userSettings(run);
-  if (!isFile(file)) return;
-  const text = readOrNull(file);
-  if (text !== null && (text.trim() === '' || isPlain(readJsonOrNull(file)))) return;
-  warn(`settings: ${nativePath(file)} is not a JSON object (unreadable or not valid JSON); fix or remove it; until then most settings readers skip it and the token client refuses it`);
+  const fault = fileFault(userSettings(run));
+  if (fault !== null) warn(`settings: ${fault}; fix or remove it; until then most settings readers skip it and the token client refuses it`);
 };
 
 // What bash's `%q` backslash-quotes anywhere in a word; a `#` only first.
@@ -200,7 +192,7 @@ const registerInRoster = async (run) => {
   const locked = await takeLock(stateLockPath(run.userDir));
   editJson(file, (value) => {
     const kept = Object.fromEntries(Object.entries(reposOf(value)).filter(([key]) => !stale.includes(key)));
-    return { ...objectOf(value), repos: { ...kept, [run.rosterKey]: 'enabled' } };
+    return { ...value, repos: { ...kept, [run.rosterKey]: 'enabled' } };
   });
   if (locked) dropLock(stateLockPath(run.userDir));
 };
@@ -209,17 +201,20 @@ const registerInRoster = async (run) => {
  * The repo's answer in its settings file: a missing or blank file is written
  * whole, any other gets `enabled` set in it, every other key kept.
  * @param {boolean} enabled
- * @returns {string|null} `created`, `filled` or `set`; null when it could not be written, editJson's line said
+ * @returns {string|null} `created`, `filled` or `set`; null when it could not be read or written, editJson's line said
  */
 const writeAnswer = (enabled) => {
-  const isThere = isFile(REPO_SETTINGS);
+  let text;
+  try {
+    text = readIfThere(REPO_SETTINGS);
+  } catch { /* there but unread: editJson refuses it below, naming its fault */ }
   // A file holding no JSON value has nothing to edit, so it is written whole.
-  if (!isThere || (readOrNull(REPO_SETTINGS) ?? '').trim() === '') {
+  if (text === null || text?.trim() === '') {
     fs.mkdirSync(WORKKIT_DIR, { recursive: true });
     fs.writeFileSync(REPO_SETTINGS, `${JSON.stringify({ enabled }, null, 2)}\n`);
-    return isThere ? 'filled' : 'created';
+    return text === null ? 'created' : 'filled';
   }
-  return editJson(REPO_SETTINGS, (settings) => ({ ...objectOf(settings), enabled })) ? 'set' : null;
+  return editJson(REPO_SETTINGS, (settings) => ({ ...settings, enabled })) ? 'set' : null;
 };
 
 /**

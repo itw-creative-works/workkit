@@ -2,12 +2,13 @@
  * workflow/lib/write.js: the write of a file a reader must never see
  * half-written, for the kit's Node scripts, the sign-in file included, and the
  * JSON file changed whole on it.
- * Usage: const { writeWhole, editJson, readJsonText } = require('../lib/write');
+ * Usage: const { writeWhole, editJson } = require('../lib/write');
  */
 
 const fs = require('fs');
 const { warn } = require('./voice');
 const { nativePath } = require('./platform');
+const { readOrNull } = require('./read');
 const { physical } = require('./link');
 const { whileHeld } = require('./held');
 const { tempOf } = require('./temp');
@@ -38,21 +39,6 @@ const writeWhole = (file, text, { mode } = {}) => {
 };
 
 /**
- * A JSON file's value as jq reads it: `{ value }`, null when its text holds no
- * value at all (blank), undefined when it cannot be read or does not parse.
- * @param {string} file
- * @returns {{value: *}|null|undefined}
- */
-const readJsonText = (file) => {
-  try {
-    const text = fs.readFileSync(file, 'utf8');
-    return /^[ \t\r\n]*$/.test(text) ? null : { value: JSON.parse(text) };
-  } catch {
-    return undefined;
-  }
-};
-
-/**
  * `change(value)` as two-space JSON and one newline, or undefined when it
  * throws or answers nothing JSON can hold: jq's failed or empty filter.
  * @param {(value: *) => *} change
@@ -77,12 +63,13 @@ const jsonText = (change, value) => {
 const targetOf = (file) => physical(file) ?? file;
 
 /**
- * A JSON file changed whole: the value at `file`, read through
+ * A JSON object's file changed whole: the value at `file`, read through
  * its links, handed to `change`, and what that returns written as two-space JSON
  * and one newline, through `writeWhole` beside the target, the target's mode
- * kept. A failure warns one line, leaves the file as it was and no temp file.
+ * kept. A failure warns one line, a file with a fault its words (settingsFault),
+ * and leaves the file as it was and no temp file.
  * @param {string} file
- * @param {(value: *) => *} change the new value from the old
+ * @param {(value: object) => *} change the new value from the old, `{}` for a file that is blank or holds `null`
  * @param {object} [opts]
  * @param {boolean} [opts.create] a missing file starts as `{}`, taken away again on a failed edit
  * @returns {boolean} true when written
@@ -99,13 +86,16 @@ const editJson = (file, change, { create = false } = {}) => {
     fs.rmSync(targetOf(file), { force: true });
     return false;
   }
+  // At the call, not at load: a copy of workflow/ alone loads this file for writeWhole.
+  const { parseJson, settingsFault } = require('../../hooks/mods/settings.js');
   const target = targetOf(file);
-  const old = readJsonText(target);
-  if (old === undefined) {
-    warn(`settings: ${nativePath(target)} cannot be read as JSON (unreadable or not valid JSON); fix or remove it, then try again`);
+  const held = readOrNull(target);
+  const fault = settingsFault(held);
+  if (fault !== null) {
+    warn(`settings: ${nativePath(target)} ${fault}; fix or remove it, then try again`);
     return false;
   }
-  const text = old === null ? undefined : jsonText(change, old.value);
+  const text = jsonText(change, parseJson(held) ?? {});
   if (text === undefined) {
     warn(`settings: could not write ${nativePath(target)} (left unchanged)`);
     return false;
@@ -120,4 +110,4 @@ const editJson = (file, change, { create = false } = {}) => {
   return true;
 };
 
-module.exports = { writeWhole, editJson, readJsonText };
+module.exports = { writeWhole, editJson };

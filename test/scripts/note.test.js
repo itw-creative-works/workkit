@@ -280,6 +280,17 @@ describe('note.js: which capture file a note lands in', () => {
     cleanup(t.dir);
   });
 
+  test('case 33: a repo whose settings file does not parse: exit 1 naming the file and the fault, nothing noted there and nothing filed on the home repo', async () => {
+    const t = makeTree({ settings: '{ "enabled": true, }\n' });
+    const { code, out, err } = runScript(t.deep, ['a broken repo thought'], t);
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.match(err, /settings\.json is not valid JSON: .+, so .+; fix it or remove it$/m, `the refusal of the other verbs, got: ${err}`);
+    assert.strictEqual(out, '', 'nothing said to be noted');
+    assert.ok(!fs.existsSync(t.repoCapture), 'no capture file in the repo');
+    assert.deepStrictEqual(t.ghCalls(), [], 'and no issue on the home repo');
+    cleanup(t.dir);
+  });
+
   test('with no tower repo yet, the note is refused rather than written nowhere', async () => {
     const t = makeTree({ tower: false });
     const { code, err } = runScript(t.outside, ['nowhere to go'], t);

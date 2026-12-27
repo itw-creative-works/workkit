@@ -70,6 +70,26 @@ describe('suite.js: the package record', () => {
     assert.strictEqual(pkgProved(record, '', '.'), false, 'an empty tree is never a match');
     assert.strictEqual(pkgProved(`${ID} .\n`, ID, 'packages/foo'), false, "the root's line never covers a nested package");
   });
+
+  test('case 8: a narrowed line covers the files it names and every file under a folder it names, `test/a` never test/ab.test.js, and not the whole package', () => {
+    const { pkgProved } = suite();
+    const record = `${ID} .\ttest/a\ttest/b.test.js\n${ID} packages/foo\t.\n`;
+    assert.strictEqual(pkgProved(record, ID, '.', 'test/b.test.js'), true, 'a file named');
+    assert.strictEqual(pkgProved(record, ID, '.', 'test/a/deep/x.test.js'), true, 'a file under a folder named');
+    assert.strictEqual(pkgProved(record, ID, '.', 'test/ab.test.js'), false, 'a name that only starts as the folder does');
+    assert.strictEqual(pkgProved(record, ID, '.', 'test/c.test.js'), false, 'a file neither names');
+    assert.strictEqual(pkgProved(record, OTHER_ID, '.', 'test/b.test.js'), false, 'nothing on another tree');
+    assert.strictEqual(pkgProved(record, ID, 'packages/foo', 'test/c.test.js'), true, 'the package\'s own folder named, `.`');
+    assert.strictEqual(pkgProved(record, ID, '.'), false, 'and with no file asked: the whole package did not run');
+  });
+
+  test('case 9: a line of the old shape, a tree and a package alone, reads as a whole run: every file of the package is covered', () => {
+    const { pkgProved } = suite();
+    const record = `${ID} .\n${OTHER_ID} packages/foo\n`;
+    assert.strictEqual(pkgProved(record, ID, '.', 'test/a.test.js'), true, 'a file of the root');
+    assert.strictEqual(pkgProved(record, OTHER_ID, 'packages/foo', 'test/a.test.js'), true, 'a file of the nested package, by its path from there');
+    assert.strictEqual(pkgProved(record, ID, 'packages/foo', 'test/a.test.js'), false, 'on its own tree alone');
+  });
 });
 
 describe('suite.js: the test script and the package it owns', () => {

@@ -28,7 +28,7 @@ const suiteMarkerPath = (home, dir) => perRepo(home, 'claude-suite-marker', dir)
 /** The package record for <dir>'s repo under <home>, keyed the same way. */
 const pkgMarkerPath = (home, dir) => perRepo(home, 'claude-package-marker', dir);
 
-/** The package record's lines (one `<tree> <folder>` per package), or undefined. */
+/** The package record's lines, or undefined: `<tree> <folder>` per package, a narrowed run's with a tab and a path after it for each path. */
 const pkgRecord = (home, dir) => {
   const marker = pkgMarkerPath(home, dir);
   if (!fs.existsSync(marker)) return undefined;
@@ -70,7 +70,7 @@ const plantRecord = (home, dir, tree = treeHash(dir)) => {
   return marker;
 };
 
-/** Plant the package record holding each of <pkgs> on <tree>, the working tree's hash by default. */
+/** Plant the package record holding a whole run of each of <pkgs> on <tree>, the working tree's hash by default. */
 const plantPkgRecord = (home, dir, pkgs, tree = treeHash(dir)) => {
   const marker = pkgMarkerPath(home, dir);
   fs.mkdirSync(path.dirname(marker), { recursive: true });

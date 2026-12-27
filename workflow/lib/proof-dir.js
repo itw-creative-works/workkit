@@ -81,19 +81,21 @@ const proofDir = () => {
 };
 
 /**
- * An empty, unlocked login keychain in `home`, which macOS takes as the default
- * one there, so an app storing a key opens no "Keychain Not Found" window.
- * HOME keeps the caller's keychain list as it is: `security` adds a keychain it
- * makes to the list of the home it reads. Throws when a step fails.
+ * An empty, unlocked keychain in `home`, set as the default one there, so an app
+ * storing a key opens no "Keychain Not Found" window. It is never named login:
+ * macOS tries that one's password on the person's own account, and a wrong one
+ * turns Touch ID off. HOME keeps the caller's keychain list as it is: `security`
+ * adds a keychain it makes to the list of the home it reads. Throws when a step fails.
  */
 const makeKeychain = (home) => {
-  const file = `${home}/Library/Keychains/login.keychain-db`;
+  const file = `${home}/Library/Keychains/proof.keychain-db`;
   const options = { env: { ...process.env, HOME: home }, stdio: 'ignore' };
   // macOS notes its keychain settings in Preferences.
   for (const name of ['Preferences', 'Keychains']) fs.mkdirSync(`${home}/Library/${name}`, { recursive: true });
   execFileSync('/usr/bin/security', ['create-keychain', '-p', '', file], options);
   // With no option it never locks itself.
   execFileSync('/usr/bin/security', ['set-keychain-settings', file], options);
+  execFileSync('/usr/bin/security', ['default-keychain', '-s', file], options);
 };
 
 /**

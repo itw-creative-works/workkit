@@ -4,7 +4,7 @@
 // refusal of a deploy event; shipGuardOf and a Fixes issue gh cannot answer for. What opens an act over a pass, a retry
 // and a run's record among them, and what a passed call takes: ./owner-pass.test.js. The wiring, a real commit and push
 // in git's own hooks (the refusal naming the repo's deploy script): test/scripts/githooks.test.js; a real
-// `npm run deploy`: test/scripts/script-shell.test.js.
+// `npm run deploy`: test/scripts/script-shell-deploy.test.js.
 
 const assert = require('node:assert/strict');
 const fs = require('fs');

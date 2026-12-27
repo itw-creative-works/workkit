@@ -50,20 +50,32 @@ export function suiteRecordText(tree, ms) {
   return `${tree}\nms=${ms}\n`;
 }
 
+// The package record's lines: each its text, its tree id, its package and the paths of a narrowed run, `[]` for a
+// whole one. A piece past the last newline is dropped, as a line read would drop it.
+const pkgLines = (record) => (typeof record === 'string' ? record.split('\n').slice(0, -1) : []).map((text) => {
+  const [head, ...paths] = text.split('\t');
+  const cut = head.indexOf(' ');
+  return { text, tree: head.slice(0, Math.max(cut, 0)), pkg: head.slice(cut + 1), paths };
+});
+
 /**
- * The package record's text with `<tree> <pkg>` written: every other
- * package's line kept in order, then this one's, last. A piece past the last
- * newline is dropped, as a line read would drop it.
+ * The package record's text with this package's line written last, every other
+ * package's kept in order: `<tree> <pkg>` for a whole run, then a tab and a
+ * path for each path of a narrowed one. On the tree its line already names, a
+ * narrowed run adds its paths and a whole one stays whole.
  * @param {string|null} record the record's text, null when there is none
  * @param {string} tree the package's own tree id
  * @param {string} pkg the package folder relative to the root, `.` for the root
+ * @param {string[]} [paths] what the run was narrowed to (narrowedTo), none for a whole run
  * @returns {string}
  */
-export function pkgRecordText(record, tree, pkg) {
-  const lines = typeof record === 'string' ? record.split('\n') : [''];
-  lines.pop();
-  const kept = lines.filter((line) => (line.includes(' ') ? line.slice(line.indexOf(' ') + 1) : line) !== pkg);
-  return [...kept, `${tree} ${pkg}`].map((line) => `${line}\n`).join('');
+export function pkgRecordText(record, tree, pkg, paths = []) {
+  const lines = pkgLines(record);
+  const held = lines.filter((line) => line.tree === tree && line.pkg === pkg).map((line) => line.paths);
+  const isWhole = [...held, paths].some((each) => each.length === 0);
+  const ran = isWhole ? [] : [...new Set([...held.flat(), ...paths])];
+  const kept = lines.filter((line) => line.pkg !== pkg).map((line) => line.text);
+  return [...kept, [`${tree} ${pkg}`, ...ran].join('\t')].map((line) => `${line}\n`).join('');
 }
 
 /**
@@ -91,19 +103,22 @@ export function suiteRecordMs(record) {
   return match ? Number(match[1]) : null;
 }
 
+// Whether a narrowed run's paths cover a file: the file itself, a folder above it, or `.`, the package's own.
+const coversFile = (paths, file) => paths.some((at) => at === '.' || file === at || file.startsWith(`${at}/`));
+
 /**
- * Whether a line of the package record is `<tree> <pkg>`.
+ * Whether the package record says a file ran green on the tree, in a whole run
+ * of its package or in one narrowed to it; with no file, whether the whole package did.
  * @param {string|null} record the package record's text
  * @param {string|null} tree the package's own tree id
  * @param {string} pkg the package folder relative to the root, `.` for the root
+ * @param {string} [file] the file, from the package's folder with `/` between its parts
  * @returns {boolean}
  */
-export function pkgProved(record, tree, pkg) {
-  if (!tree || !pkg || typeof record !== 'string') return false;
-  const lines = record.split('\n');
-  // The piece past the last newline: empty, or a line `read` would drop.
-  lines.pop();
-  return lines.includes(`${tree} ${pkg}`);
+export function pkgProved(record, tree, pkg, file) {
+  if (!tree || !pkg) return false;
+  return pkgLines(record).some((line) => line.tree === tree && line.pkg === pkg
+    && (line.paths.length === 0 || (file !== undefined && coversFile(line.paths, file))));
 }
 
 /**

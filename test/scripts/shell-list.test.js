@@ -45,6 +45,7 @@ const TEST_SHELL = {
   'test/scripts/run.test.js': 'the starter\'s bash name, and a #!/bin/sh file its #! rule reads',
   'test/scripts/saved-runs.test.js': 'npm\'s script shell, reached from a person\'s shell',
   'test/scripts/say.test.js': 'a descriptor a shell hands over',
+  'test/scripts/script-shell-deploy.test.js': 'npm\'s script shell is the subject',
   'test/scripts/script-shell-detached.test.js': 'npm\'s script shell, reached from a person\'s shell',
   'test/scripts/script-shell.test.js': 'npm\'s script shell is the subject',
   'test/scripts/supervise.test.js': 'npm\'s script shell, reached from a person\'s shell',

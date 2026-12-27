@@ -97,13 +97,13 @@ user-invocable: true
 - Verify: one blind `workkit:verifier` per group over the pair's merged diff, its brief from `briefs/group-verifier.md`, red first proven through `workkit proof red` (the form: `docs/agents.md` § Crew sizing), one fix round; then ONE review panel over the batch diff (phase 5), then park every issue.
 - The `workkit:verifier` runs twice: when the build claims done, and after the review (phase 5). The full review panel assembles only in phase 5. `workkit:scout` is recon: dispatch it at any point.
 - A finding that names a class ("one more site reads the value the same wrong way") gets one `workkit:scout` sweep of the whole class, its brief from `briefs/recon-scout.md`, before the worker round, so the class is one round, never one round per instance.
-- An edit that touches many test files is the "large" reason for a batch of its own (`docs/agents.md` § Batches, what fits an open batch): the batch's first qa flip needs a green record for every package owning a touched test file (`docs/project-state.md` § The proof), so a wide edit makes every other item in the batch wait on those runs.
+- An edit that touches many test files is the "large" reason for a batch of its own (`docs/agents.md` § Batches, what fits an open batch): the batch's first qa flip needs a green run recorded for every touched test file (`docs/project-state.md` § The proof), so a wide edit makes every other item in the batch wait on those runs.
 
 ## 5. Verify + review
 
 - Each agent runs the test files touched by the edit it made or checks, and the maker also runs the suites of the modules that require a changed file (its importers, one grep of the package's source per changed file), as `npm test -- <files>` from that package's folder (`docs/project-state.md` § The proof).
-  - The park runs no root suite: its proof is the flip to `status:qa`, which runs nothing and checks the green record of each package owning a touched test file (`docs/project-state.md` § The proof).
-  - A package the flip lists as missing, with its touched files, gets its own tests narrowed to those files, in the path form its runner takes, then the flip again.
+  - The park runs no root suite: its proof is the flip to `status:qa`, which runs nothing and checks that each touched test file has a green run recorded (`docs/project-state.md` § The proof).
+  - A package the flip lists, with its touched files that have none, gets its own tests narrowed to those files, in the path form its runner takes, then the flip again.
     - That run is the test worker's: `docs/agents.md` § File-handoff convention, its handoff table.
     - What is left to the manager is a run that is no test run of the park (a lane, a build); one it starts in the background follows `docs/agents.md` § Watching a run.
   - Any edit a package can see voids its record, a fix round's, the docs' and the CHANGELOG's included, so the narrowed runs of the packages an edit can touch come last, right before the flip (`docs/hooks.md` § `safety:proof-guard`, the package id bullet).

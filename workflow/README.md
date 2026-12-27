@@ -27,10 +27,11 @@
 | `lib/browsers.js` | The browsers Puppeteer and Playwright downloaded, put in a proof run's own home (`linkBrowsers`): each folder and note the run's own, only a browser's program folder a link, CJS, requiring nothing beyond Node |
 | `lib/in-use.js` | Who uses a snapshot, its copy or a proof run folder: the `used.<pid>` file a user leaves in it (`markUse`), and whether one counts (`inUse`), CJS, requiring `lib/run.js` and `lib/proc-state.js` |
 | `lib/snapshot.js` | The red-proof snapshot: `take`, `add`, `stale` and `drop`, as exports and as the command `workflow:snapshot` runs, a reader's use of it and the daily sweep of every one on the machine, CJS |
-| `lib/snapshot-judge.js` | Whether a red-proof snapshot is still needed (`whyKept`), the one judge a release, a replacing claim and the daily sweep ask, and the reads of what a snapshot records, CJS |
+| `lib/snapshot-judge.js` | Whether a red-proof snapshot is still needed (`snapshotVerdict`), the one judge a release, a replacing claim and the daily sweep ask, and the reads of what a snapshot records, CJS |
 | `lib/leftovers.js` | The daily cleanup of what the kit left on this machine, in every repo at once: `node leftovers.js start`, which `workflow:standards` runs, and the run it starts in the background, CJS |
 | `lib/owned-temp.js` | The name of a temp folder or file the kit owns, `<prefix>workkit-<pid>-<tag>.<six characters>`, made (`ownedTemp`, `ownedFolder`) and read back (`tempOwner`), CJS, requiring nothing beyond Node |
 | `lib/records.js` | The suite and package records' writes and reads, the rules in `hooks/mods/suite.js` bound to the disk, CJS |
+| `lib/narrowed.js` | What a test run was narrowed to, read off the words npm added to the package's script (`narrowedTo`), by the path rules of the kit's runner, CJS |
 | `lib/workspaces.js` | The workspace packages a package's tree id leaves out |
 | `lib/dep-names.js` | The names a `package.json` depends on across its four dependency fields (`depNamesOf`), CJS, requiring nothing: the publish plan, `lib/workspaces.js` and `lib/repo.js` read it |
 | `lib/expand-workspaces.js` | The expansion of a root's `workspaces` the publish plan, `lib/workspaces.js` and workkit-core's runner share, and the mark a root run's package carries |
@@ -72,7 +73,7 @@
 | `lib/checks-leaves.js` | The kit's one reader of a workflow file's keys, `checksLeaves(text)`, one `<path>\t<value>` line per key, and `splitLeaf(line)`, one such line as its trimmed keys and its value, CJS, requiring nothing of the kit: `standards/checks.js`, `ship/caller.js` and `ship/triggers.js` read through it |
 | `lib/step-value.js` | The one append a CI step's value takes (`appendTo`), to the file `GITHUB_ENV` or `GITHUB_OUTPUT` names, for the scripts under `.github/scripts/`, CJS, requiring only `lib/say.js` |
 | `lib/io.js` | The real machine as the hooks module's io (`ioIn(env)`, the twin of `hooks/engine.js`'s `ioOf`), for the `gh` shim's gate, git's hooks' judge, the `status:building` reads and the ship's and `review covers`' marks reads, CJS, requiring `lib/run.js`, `lib/git.js`, `lib/read.js` and `lib/lock.js`, and `hooks/mods/facts.js` and `log.js` only for a marker's edit |
-| `lib/write.js` | The write of a file through its temp file (`tempOf`, `lib/temp.js`) and a rename (`writeWhole`), a JSON file changed whole on it (`editJson`), and a JSON file's value as jq reads it (`readJsonText`), CJS, requiring `lib/voice.js`, `lib/platform.js`, `lib/link.js`, `lib/held.js` and `lib/temp.js` (the `lib/write.js` entry) |
+| `lib/write.js` | The write of a file through its temp file (`tempOf`, `lib/temp.js`) and a rename (`writeWhole`), and a JSON file changed whole on it (`editJson`), CJS, requiring `lib/voice.js`, `lib/platform.js`, `lib/read.js`, `lib/link.js`, `lib/held.js` and `lib/temp.js` (the `lib/write.js` entry) |
 | `lib/temp.js` | A write's temp file `<file>.tmp.<pid>`, the one home of that form (`tempOf`), and the ones killed writes left, of one file (`leftTemps`) or in a whole folder (`leftTempsIn`), a write still in flight never among them, CJS, requiring `lib/run.js`, `lib/proc-state.js` and `lib/read.js` (the `lib/temp.js` entry) |
 | `lib/voice.js` | The kit's one voice: the color gate, the five levels, the title, the section and the closing line, a relayed line made plain, a tool's lines warned, the wait line, the process's own quiet and indent, CJS, requiring only `lib/say.js` |
 | `lib/spin.js` | The moving wait line: a worker thread draws the frames while the caller's call runs, on the terminal device a logged command names or on stderr, CJS, requiring only `lib/voice.js` |
@@ -82,7 +83,7 @@
 | `lib/link.js` | A machine address made a link, renamed onto it, the link reads, and the folder a call runs in as its shell spells it, CJS, requiring only `lib/temp.js` |
 | `lib/participation.js` | What the kit means by its own git hooks folder, the Node half of the `wk_githooks_*` rules in `githooks/hook.sh`, whether `core.hooksPath` names one, and whether a file is executable, CJS |
 | `lib/repo.js` | What a repo is: its origin slug, the repo gh acts on from it, whether it is a git checkout of the kit (its top holds `KIT_FILE`, `workflow/workkit.js`), whether its `package.json` takes the kit's test runner, whether a file is that runner's own, CJS |
-| `lib/settings.js` | The settings loader bound to the disk for the kit's Node scripts, CJS, `repoOwnSettings(root)` (CI's read of a repo's own file), and `optedIn(root)`, whether a repo opted in, with `notParticipating` and `participatingRoot`, a verb's refusal where it has not; `rosterRoots` (the roster walk) and `ROSTER_UNPARSED` |
+| `lib/settings.js` | The settings loader bound to the disk for the kit's Node scripts, CJS, `repoOwnSettings(root)` (CI's read of a repo's own file), and `optedIn(root)`, whether a repo opted in, with `notParticipating` and `participatingRoot`, a verb's refusal where it has not, and `unreadableLine`; `rosterRoots` (the roster walk) and `ROSTER_UNPARSED` |
 | `lib/cloud.js` | A cloud session or a GitHub Actions run, CJS, requiring nothing: `isCloud(env)`, `CLAUDE_CODE_REMOTE` is `true`, read by `lib/hooks.js`, `ship/ship.js`, `identity/gate.js`, `identity/call.js` and `workkit/`'s `allow`, `doctor`, `doctor-machine`, `identity`, `install`, `update`; `inActions(env)`, `GITHUB_ACTIONS` is `true`, read by `lib/hooks.js` and `jobs/morning.js` |
 | `public/` | The public pairing's three verbs, each a Node script run from the private repo |
 | `issue/lib.js` | What the `workkit issue` verbs share, CJS: `issueVerb` on `verbMain` (`lib/verb.js`), its plan the fixed flags, the target and the words after it (`callOf`); its step the reach (`inReach`) of each repo named, then the plan's `gate` (`create`, `edit`), then the one `gh` run from the caller's root, or the plan's `own` run (`check`) |
@@ -572,11 +573,15 @@
   - The package record is its sibling: the packages a green `npm test` other than the bare root run proved.
     - It has its own file, `~/.workkit/markers/claude-package-marker/<sha1 of the repo root>` (`pkgRecordPath`), never the suite's.
     - It holds one line per package, `<id> <pkg>`: the package folder relative to the root (`.` for the root), after its own tree id hashed before the run.
-    - `writePkgRecord(root, tree, pkg)` works under the record's lock, `<record>.lock`, taken by `takeLock` in `lib/lock.js` (the folder, then its tagged `claim` create-only).
-    - It keeps every line whose package is not `<pkg>` and appends `<tree> <pkg>` (`pkgRecordText`), moved onto the record from `<record>.tmp.<pid>`, so overlapping package runs each keep their line.
+    - A narrowed run's line goes on with a tab and a path for each path it was given (`narrowedTo` in `lib/narrowed.js`), from the package's folder; a line with none is a whole run's.
+    - `writePkgRecord(root, tree, pkg, paths)` works under the record's lock, `<record>.lock`, taken by `takeLock` in `lib/lock.js` (the folder, then its tagged `claim` create-only).
+    - It keeps every line whose package is not `<pkg>` and appends the package's new one (`pkgRecordText`), moved onto the record from `<record>.tmp.<pid>`, so overlapping package runs each keep their line.
+      - On the tree its line already names, a second narrowed run adds its paths, and a whole run stays whole. On another tree the line starts over.
+    - A record that is there and cannot be read throws (`readIfThere`) and stays as it is, so the run says that it could not be written and exits 1.
   - Each write sweeps the markers folder, removing every regular file one folder under it older than 7 days (`sweepMarkers` in `lib/lock.js`); a lock folder there is left alone.
     - The package record sweeps before its write; the suite record after it, through `writeMarker`.
-  - `suiteHolds(root, tree)` and `pkgHolds(root, tree, pkg)` are the reads, through `suiteProved` and `pkgProved`; a record that cannot be read reads as no record.
+  - `suiteHolds(root, tree)` and `pkgHolds(root, tree, pkg, file)` are the reads, through `suiteProved` and `pkgProved`; a record that cannot be read reads as no record.
+    - `pkgProved` is whether `file`, from the package's folder, ran green: a whole run covers it, and so does a narrowed one's path that is the file or a folder above it. With no `file` it is whether the whole package did.
   - The suite record is the engine-agnostic contract between whatever runs a repo's root suite and the gate.
     - It has two writers. `script-shell.js` is npm's adapter, recording the working tree a root run started on.
     - `prove.js` records the index's tree, proved in a copy.
@@ -605,7 +610,8 @@
     - omega's: `<home>/.omega/brands.json`, when present, whatever `XDG_CONFIG_HOME` says. omega finds a brand's company by it, so a brand under a company would fail there without it. Nothing else of `~/.omega` is copied: it can hold keys.
       - It holds one absolute path per brand, so each line still points at the real folder. A company in the brand's own repo is read there too, never in the copy.
       - The brand under test has its line too: omega sees it in a second folder, says so on stderr and changes no line.
-    - On a Mac it makes `Library/Keychains/login.keychain-db` there, empty, with an empty password, and set never to lock itself. macOS takes it as the default keychain of that home, so an app under test that stores a key opens no "Keychain Not Found" window.
+    - On a Mac it makes `Library/Keychains/proof.keychain-db` there, empty, with an empty password, set never to lock itself and as the default keychain of that home, so an app under test that stores a key opens no "Keychain Not Found" window.
+      - It is never named `login.keychain-db`: macOS tries the password of a keychain with that name on the account of the person signed in. A wrong one counts as a failed sign-in, and turns their Touch ID off until they type their password.
       - `/usr/bin/security` makes it with `HOME` that home, so the caller's keychain, its list and its settings file are neither read nor changed. A keychain that cannot be made is a home that cannot be seeded.
   - `proofEnv(env, home)` is that command's environment, pure: `HOME` and `USERPROFILE` both `home` on every platform, `WORKKIT_USER_DIR` and `WORKKIT_CLAUDE_HOME` removed so each falls to its place under it, every other variable as `env` holds it.
     - Both callers drop git's repo variables from their own environment first (`dropRepoVars`, the `lib/git.js` entry), so git in the command reads the repo of the folder it runs in, never an index the caller names.
@@ -669,16 +675,23 @@
     - `workingPaths`, the working diff's list, has one caller beside the snapshot's own: `proof/red.js`.
     - `useSnapshot(root)` marks the snapshot used by this process while it reads it and answers the function that ends the use, or null with no snapshot there; `proof/red.js` calls it.
     - `sweepSnapshots(tell)` judges every snapshot on the machine and clears every copy nobody uses that is older than 10 minutes, one line each; the daily cleanup (`lib/leftovers.js`) calls it.
-  - `drop` removes the snapshot only when the judge finds no reason to keep it (`whyKept`, below) and nobody uses it; it answers 0 whether or not the snapshot went, a failed removal one stderr line.
+      - It alone hands the judge an age limit, `snapshot.keepDays` of each snapshot's repo (`snapshotDays` in `hooks/mods/settings.js`, over `settingsAt`). A bad value keeps that snapshot, said in its `could not remove` line, and the next one is judged.
+  - `take(root, issues, repo)` runs one at a time for a repo: its numbers on `<snapshot>.waiting`, its turn on the lock `<snapshot>.take`, then a join of the snapshot there or a fresh copy (`joinOrCopy`).
+    - Both record every waiting number, so claims made at one moment make one copy with each number on its list. A join answers 0 and prints nothing.
+    - Neither name ends in a dot and six characters, which is how a copy is told from the rest (`COPY`), so no sweep clears them.
+  - `drop` removes the snapshot only when the judge finds no reason to keep it (`snapshotVerdict`, below, with no age limit) and nobody uses it; it answers 0 whether or not the snapshot went, a failed removal one stderr line.
   - Its folder is `snapshotPath` in `hooks/mods/snapshot.js`, keyed by the root as git's top level spells it; what each mode does: `../docs/hooks.md` § `workflow:snapshot`.
   - Exit codes: the step's own; `stale` 0 stale, 1 live, 2 when `gh` cannot answer (`buildingList` in `hooks/mods/gh.js`); 64 with a `snapshot:` line for a usage fault; 129, 130 or 143 for a `take` ended by HUP, INT or TERM.
 - `lib/snapshot-judge.js`:
-  - `whyKept(dir, root)` is why the snapshot at `dir` stays, or null for a leftover: every issue it records is done, or its repo folder is gone while the folder above it stands and its last claim is over 7 days old (`MARKER_KEEP_DAYS`), the time of its `issues` file.
-    - Until those days are over the why is `its repo is gone`, since a moved folder may come back.
-    - The other whys: `#<N> is at <stage>` and `#<N> has no status label` (`unpassedOf`'s), `#<N> could not be read: <cause>`, `it names no issue`, and `its repo is not known`, for no root, one that cannot be read or one gone with the folder above it.
-  - `openAmong(numbers, root, repo)` is the issues among them not done or not answered, from one `ghIssues` read (`public/lib.js`): `{ number, stage, why }` each, `stage` null for one not read. A take asks it which of the old snapshot's issues the new one takes over.
-    - One claimed on the old snapshot since that read is taken over as well, and a claim made meanwhile hands on every issue the old one records (`swap` in `lib/snapshot.js`).
-  - `recordedIn(dir)` is the numbers in a snapshot's `issues` file, and `placeIn(dir)` the root and the repo in its `repo` file.
+  - `snapshotVerdict(dir, root, days?)` is `{ stays, why }`: whether the snapshot at `dir` stays, and why it stays or goes. `days` is an age limit; with none, as at a release, it goes for the first two of these alone:
+    - `its issues are done`: every issue it records is;
+    - `its repo is gone`: the repo's folder is gone while the folder above it stands, and the last claim is over 7 days old (`MARKER_KEEP_DAYS`). Until then it stays under the same why, since a moved folder may come back;
+    - `nobody claimed it for <days> days`: the last claim is older than that, no issue it records is at `status:building`, and GitHub answered for each. A list with no number goes by its age alone, one that cannot be read never.
+    - The other whys it stays for: `#<N> is at <stage>` and `#<N> has no status label` (`unpassedOf`'s), `#<N> could not be read: <cause>`, `it names no issue`, and `its repo is not known`, for no root, one that cannot be read or one gone with the folder above it.
+      - Past the age limit the issue named is one that still holds it: at `status:building`, or not read.
+  - `openAmong(numbers, root, repo)` is the issues among them not done or not answered, from one `ghIssues` read (`public/lib.js`): `{ number, stage, why }` each, `stage` null for one not read. A take asks it once, before it copies: one at `status:building` keeps the old snapshot, else a new one takes over the ones it names.
+    - A claim made on the old snapshot since that read keeps it: it takes every waiting number, and the copy is removed (`swap` in `lib/snapshot.js`).
+  - `recordedIn(dir)` is the numbers in a snapshot's `issues` file (`issuesFile`), `claimedAt(dir)` that file's time, its last claim, and `placeIn(dir)` the root and the repo in its `repo` file.
 - `lib/leftovers.js`:
   - `node leftovers.js start` is the session start's call (`../docs/hooks.md` § `workflow:standards`): it starts `node leftovers.js run` detached and answers at once, 0, or 1 when it could not start. Any other word is a usage line, 64.
     - It starts nothing while a run goes, or once one ended on `leftovers: exit 0` that day.
@@ -691,7 +704,7 @@
     - each opted-in roster repo's narrowed test runs left behind (`clearLeftSlots`), then the cut-off writes in its log folder, its `.workkit/state/` and each work folder there;
     - the markers not written for 7 days (`sweepMarkers`) and the lock folders nobody holds (`sweepLocks`);
     - and the session start's three day folders (`healDayDir` in `hooks/mods/standards.js`, `inboxCacheDir` and `lookDir` in `hooks/mods/state-check.js`), each file not written for 7 days (`removeOld`).
-  - Its lines: `leftovers: removed <path> (<why>)`, `leftovers: kept <path> (<why>)` for a snapshot (`whyKept`'s why, or `in use`) or a run folder holding live files, and `leftovers: could not remove <path>: <error>`, which waits for another day.
+  - Its lines: `leftovers: removed <path> (<why>)`, `leftovers: kept <path> (<why>)` for a snapshot (`snapshotVerdict`'s why, or `in use`) or a run folder holding live files, and `leftovers: could not remove <path>: <error>`, which waits for another day.
   - A step that throws is one line, `leftovers: could not sweep <what>: <error>`, and the next still runs. The log ends on `leftovers: exit 0`, or `exit 1` when a step threw.
     - A repo that cannot be swept is a line of its own and no failed step.
 - `lib/workspaces.js`:
@@ -943,6 +956,7 @@
     - The callers: the take's takeover and the owner's drop, a foreground run's too, `sweepSlots`, `sweepLocks`, and the plain mutex's `takeLock`; a signal before the pid and a failed launch retire by the run's own mark.
   - `takeLock(dir, { deadline })` and `dropLock(dir)` are the plain mutex: its parent made, then `claimDir(dir, lockTag())` tried 50 times 100 ms apart, or not taken at once when this process cannot write the parent, the caller going ahead either way. The package record's write and the heal's state step take their locks so.
     - So do the snapshot's steps (`<snapshot>.lock`, `lib/snapshot.js`) and the daily cleanup (`lib/leftovers.js`), neither of which clears a leftover without its lock.
+    - A snapshot's `take` asks for its turn (`<snapshot>.take`) again after each wait, 100 ms apart, and never goes ahead without it.
     - `deadline`, a `Date.now()` time, ends the wait sooner: no try waits past it, so one past already tries once. None by default; only the owner-pass program gives one, through `editMarker`.
     - The tag names its holder as a run lock's does: the folder holds `claim` and `id.<tag>`, and the process keeps the tag for its `dropLock`.
     - A try that finds the lock held asks `retireJudged` whether it is over: true when its mark's pid has ended (`markPid`, `pidAlive`). A lock whose holder ended is retired and claimed on the same try; one whose holder runs is never removed, and the taker answers false after the wait.
@@ -989,6 +1003,13 @@
   - `sh(args, onStart)` runs `sh <args>` with this process's streams, answering its code; one that cannot start is `script-shell: could not start sh: <error>` (`shUnstarted`) and 127.
   - `plain(args, onStart)` runs it in the stead of the shell's `exec sh`: a HUP, INT or TERM to this process is passed on to it.
   - `addedTo(script)` is what npm appended to the package's own script (`npm_lifecycle_script`), the call's own arguments, so a script's own flag for another tool is no flag of the run.
+- `lib/narrowed.js`:
+  - `narrowedTo(dir, script)` reads those arguments of a run that ended green, `dir` the package's folder: `{ paths }`, from `dir` with `/` between their parts, `[]` for a whole run and `.` for the folder itself, or `{ unread }`, the first word it cannot read.
+  - The words are split by `commandsIn` (`hooks/mods/shell.js`), so a name npm quoted reads as it is spelled.
+  - The path rules are the runner's own (`packages/core/test/lib/suite-path.js` and `pick.js`): `./` and `\` read as typed there, a folder steps aside for a path inside it, and a quoted pattern stands for the suites it matches (`patternSuites`).
+  - A word is read from the folder the package's own script leaves its last command in, its `cd`s walked from `dir` (`cd functions && node --test`); the answer still spells the path from `dir`.
+    - `startOf(dir, script)` is that folder, null for a `cd` that cannot be followed: a variable, no such folder, or any in a script holding a parenthesis, since a subshell's ends with it. Every word is then unread, and the script shell's line says that cause.
+  - `--` and `--pool=<n>` name nothing. Any other word that starts with `-`, one that names nothing in the package, and a path holding a tab or a line break are unread.
 - `lib/detach.js`:
   - `node detach.js <log> <done> [--root <root>] -- <cmd> [args...]`, which `lib/runs.js` runs as a process of its own.
   - `signalCode(signal)` is the one code a shell gives a command a signal ended (an unknown name throws).
@@ -1099,7 +1120,10 @@
   - `readOrNull(file)` is its text, or null when it cannot be read.
   - `isSameText(held, want)` is whether that text is the one the file should hold, whatever line ends git checked it out with; the heal's issue forms and its caller file ask it.
   - `readIfThere(file)` is its text, or null only when no file is there; one that is there but cannot be read throws, so a caller that writes it back never takes it for an absent one.
-    - Its callers: `editMarker` in `lib/lock.js` with `create`, and the batch plan's read and write (`batch/lib.js`).
+    - Its callers are the writers that read a file and write it back whole:
+      - `editMarker` in `lib/lock.js` with `create`, the package record (`lib/records.js`), the batch plan's read and write (`batch/lib.js`);
+      - the review marker (`review/mark.js`), the ship's progress (`ship/progress.js`), the repo's yes or no (`standards/state.js`) and the published list of repos (`publish/site-repos.js`).
+    - `deploy-event.js` reads the root's `package.json` through it too, and the hooks module's twin is `readIfThere` in `hooks/engine.js`: change both together.
   - `readJsonOrNull(file)` is its parsed JSON, or null when it cannot be read or does not parse.
   - `present(p)` is whether anything is there, a dangling link included, the shell's `-e || -L`; `lib/tree-copy.js`, `lib/remove-copy.js` and `proof/` read it, beside `isDir` in `lib/lock.js`.
   - The one listing rule, every folder listing's here: a folder that is not there, or is no folder, lists nothing; one that cannot be read throws its read error.
@@ -1117,7 +1141,7 @@
     - Its callers: home's seed and sync (`home/seed.js`), the export of a committed copy (`home/committed.js`) and the runner's sweep of `brief/` (`home/runner.js`).
   - Its callers each keep their own reaction to null:
     - `lib/settings.js` (the loader's read and `repoOwnSettings`), `lib/io.js` (the io's `read`);
-    - `identity/token.js` and `login.js`, `publish/site-repos.js`, `home/repo.js`, `lib/discussions.js`;
+    - `identity/token.js` and `login.js`, `home/repo.js`, `lib/discussions.js`;
     - `review/covers.js`, and `.github/scripts/ci-node-version.js` and `ci-test.js` (its `readJsonOrNull`);
     - and `tower/api/lib/repos.js`, `sessions.js`, `board.js` and `health.js`.
 - `lib/io.js`:
@@ -1137,10 +1161,15 @@
   - `siteOption(key, user)` is one `site.<key>` of the machine's merged settings as text: a string raw, any other value as JSON, `''` for null or none.
     - Its callers: the site options of `home/options.js` and the command's site step (`workkit/site.js`).
   - `optedIn(root)` is whether a repo root opted in, by its own `.workkit/settings.json` (`settingsOptedIn` in `hooks/mods/gate.js`).
-    - Its callers: the batch feed (`batch/feed.js`), the hook runner (`lib/hooks.js`) and `participatingRoot`.
-  - `repoOwnSettings(root)` is a repo's own `.workkit/settings.json` alone, as CI reads it on a runner with no machine file: `{ settings }` (`{}` for no file or a blank one) or `{ fault }`, `.workkit/settings.json is not valid JSON: <message>` or `.workkit/settings.json is not a JSON object`.
+    - Its callers: the batch feed (`batch/feed.js`), the hook runner (`lib/hooks.js`), the capture command (`note.js`) and `participatingRoot`.
+  - `repoOwnSettings(root)` is a repo's own `.workkit/settings.json` alone, as CI reads it on a runner with no machine file: `{ settings }` (`{}` for no file, a blank one or `null`) or `{ fault }`, `.workkit/settings.json` and `settingsFault`'s words (`hooks/mods/settings.js`).
     - Its caller: `.github/scripts/ci-os.js` (`ci.windows`). CI's hooks read the merged settings through `runHooks` instead.
+  - `fileFault(file)` is what is wrong with one settings file, after its full path in the same words: `<file> is not valid JSON: <the parser's words>`, `is not a JSON object` or `cannot be opened`; null with no such file, or a sound one.
+    - Its callers, over the machine's file: the heal's report (`standards/state.js`), setup's publish question (`workkit/site.js`), and the publish's preflight (`publish.js`) and the token client (`identity/token.js`), which refuse it; and `repoFault(root)`, over a repo's own.
+  - `unreadableLine(root)` is the one line for a repo in the state `unreadable`: `<repoFault>, so workkit is off in this repo; fix it or remove it`.
+    - Its callers: `standards.js` (`--announce`, which the session-start hook relays, and the heal by hand after `standards: `) and `workkit setup` and `doctor` after `repo: ` (`warnUnreadable` in `workkit/install.js`), where doctor counts it as one that needs attention.
   - `notParticipating(root, undone)` is the one line for a repo that has not opted in: `<root> is not a participating repo, so <undone>; \`workkit enable\` joins it`.
+    - Where its settings file has a fault it is `<repoFault>, so <undone>; fix it or remove it`.
   - `participatingRoot(root, undone, say)` is a verb's root when it opted in, else null, said: a null root is `<cwd> is not inside a git repo, so <undone>`, one not opted in `notParticipating`'s line.
     - Its callers: the batch verbs (`verbFolder` in `work/lib.js`), the work verbs, the ship (`ship/ship.js`) and `verbMain` (`lib/verb.js`), the opening of the `workkit issue` verbs (`issue/lib.js`).
   - `rosterRoots()` is the roster walk (`rosterRootsSync` in `hooks/mods/optin.js`): each enabled roster repo that opted in, in the roster's order; no roster file is none, and a roster that does not parse is null.
@@ -1186,14 +1215,13 @@
     - Before the rename the temp file is set to exactly that `mode`, so the umask cannot narrow it, a failed set leaves the file as it was, and no caller sets it again.
     - The rename goes through `whileHeld` (`lib/held.js`); a write or rename that still fails removes the temp file and throws its error.
     - The temp file is `tempOf(file)` (the `lib/temp.js` entry).
-  - `editJson(file, change, { create })` is a JSON file changed whole, the kit's one safe JSON edit.
-    - The value is read through every link to its target and handed to `change`.
+  - `editJson(file, change, { create })` is a JSON object's file changed whole, the kit's one safe JSON edit.
+    - The value is read through every link to its target and handed to `change`, `{}` for a file that is blank or holds `null`.
     - What `change` returns is written as two-space JSON and one newline, through `writeWhole` beside the target, the target's mode kept, so a link stays a link.
     - It answers true when written. A failure warns the shell's `settings:` line, leaves the file as it was and no temp file, and answers false.
+      - A file that cannot be read is refused by its fault, in `settingsFault`'s words (`hooks/mods/settings.js`): `settings: <file> is not valid JSON: <the parser's words>; fix or remove it, then try again`. That is what `workkit enable` and `workkit decline` print over one.
     - With `create: true` a missing file starts as `{}`, and a failed edit takes it away again.
     - Its callers: the heal's state step (`standards/state.js`), for the repo's yes or no and the roster; the home slug's write (`home/options.js`), the `file:` specs' repoint (`home/repo.js`), the Discussions cache (`lib/discussions.js`), and the command's allow rules and site answers (`workkit/allow.js`, `workkit/site.js`).
-  - `readJsonText(file)` is a JSON file's value as jq reads it: `{ value }`, null for a blank file, undefined when it cannot be read or does not parse.
-    - `editJson` reads the old value through it, and the publish's preflight (`publish.js`) refuses a settings file it answers undefined for.
 - `lib/temp.js`:
   - `tempOf(file)` is this process's temp file for a write of `file`, `<file>.tmp.<pid>` beside it: the form's one home.
     - The judge of a temp name, `isTempName(name, base)`, lives here, used by `leftTemps` and `leftTempsIn`.
@@ -1505,8 +1533,8 @@
     - Else it asks the service for one, with the user's sign-in as the bearer, at `tokenUrlOf(settings)`.
     - That is `identity.tokenUrl` of the machine's merged settings (`settingsAt` in `lib/settings.js`), the kit's default the hosted service.
   - A failure is an `IdentityError` whose `code` is `not_signed_in`, `not_installed`, `no_write_access`, `service_refused` or `settings`.
-    - `settings` is for a machine's settings file that is not a JSON object, or that holds an `identity` value that is no object (`faultsAt` in `lib/settings.js`).
-    - Its message is that fault line and `; fix or remove it`, thrown before any request.
+    - `settings` is for a machine's settings file that has a fault (`settingsFault`), or that holds an `identity` value that is no object (`faultsAt` in `lib/settings.js`).
+    - Its message is that fault, the file named, and `; fix or remove it`, thrown before any request.
     - Injected `settings` are never checked.
   - Before the ask it reads the repo's canonical owner (`repoOwner`).
     - It asks once, under the canonical `<login>/<name>` when GitHub named it, else under the slug as sent.
@@ -1858,12 +1886,14 @@
     - The rule: `docs/hooks.md` § `safety:proof-guard`, the package id bullet.
     - `<pkg>` is the package's folder relative to the root, `.` for the root and its whole tree.
     - It runs the script with `sh`, and on exit 0 hashes the same id again.
-    - An unchanged id writes the package's line `<id> <pkg>` to the package record (`writePkgRecord` in `lib/records.js`).
+    - An unchanged id writes the package's line to the package record (`writePkgRecord` in `lib/records.js`), a narrowed run's with the paths it was given (`narrowedTo` in `lib/narrowed.js`).
     - A changed one writes nothing, said in one `script-shell:` line.
-    - With `CI` set, or under the runner's `--filter=<text>`, a green run writes nothing and exits 0 (`docs/project-state.md` § The proof), on its one line:
+    - With `CI` set, under the runner's `--filter=<text>`, or given a word it cannot read, a green run writes nothing and exits 0 (`docs/project-state.md` § The proof), on its one line:
       - `script-shell: the run passed, but CI is set, so no record was written; run it again without CI`;
-      - `script-shell: the run passed, but --filter left cases out, so no record was written`.
-    - The `--filter` flag is read only in what npm appended after the package's own script text (`npm_lifecycle_script`), bare or quoted, so a script's own `--filter=` for another tool still records. Its line comes before the `CI` line.
+      - `script-shell: the run passed, but --filter left cases out, so no record was written`;
+      - `script-shell: the run passed, but <word> is no file or folder of this package and no flag the kit knows, so no record was written; run it again with files or folders alone`;
+      - `script-shell: the run passed, but the kit cannot follow the cd in this package's test script, so it cannot read <word>, and no record was written; run the package's tests whole`.
+    - The words, `--filter` among them, are read only in what npm appended after the package's own script text (`npm_lifecycle_script`), bare or quoted, so a script's own `--filter=` for another tool still records. Their lines come before the `CI` line, `--filter`'s first.
     - So a narrowed root run records `.` on the whole tree, and a `-w` or nested run records the package on its own id.
     - A package run skips the hold and the CHANGELOG lint. Both belong to the bare root run only.
   - That run is first judged by the full-suite hold with the working tree's id: the `lib/hold.js` entry.
@@ -2194,7 +2224,7 @@
     - It uses nothing up: git's hooks still take the words at each commit and push, and the deploy stage takes its own.
 - `ship/progress.js`:
   - `.workkit/state/ship.json` (`PROGRESS`): `{ inputs, steps: { <step>: <sha|version|true> }, hooks: { "<event>@<sha|version>": "done"|"failed" } }`, written whole at each change.
-  - A run whose inputs match the file's in all but the stage resumes it (`loadProgress`); any other run starts a fresh one.
+  - A run whose inputs match the file's in all but the stage resumes it (`loadProgress`); any other run starts a fresh one. A file that is there and cannot be read stops the ship, naming it, and stays as it is.
   - Where the file and the world disagree, the world wins: each stage asks the world first (a commit at HEAD, a branch origin holds, a release GitHub has, a version npm has).
   - `fire` runs an event's hooks (`runHooks`) and records the result; `failedBefore` and `doneBefore` read it. The commit leaves the file out (`ship/commit.js`).
 - `ship/merge.js`:
@@ -2398,6 +2428,7 @@
   - Then it prints `review-covers: covered` and exits 0, or `review-covers: stale: <why>` and exits 1.
   - A folder outside a repo, or a working diff that cannot be listed (`diskChange`'s null), exits 2 with one `review-covers:` line (`docs/hooks.md` § `safety:commit-gate`).
     - `workkit review mark full` over such a diff writes nothing and exits 1: `review-marker: could not list the working diff, so no full review was recorded; workkit review mark records the review alone`.
+    - A plain `workkit review mark` over a marker that is there and cannot be read leaves it as it is and exits 1: `review-marker: <file> is there but could not be read`.
   - It and `review/mark.js` key the marker in Node (`markerPath` in `hooks/mods/markers.js`), so neither needs `shasum` or `sha1sum`.
 - `proof/red.js`:
   - The command starts it as its child, with the Node it runs on; a Node below the floor gets the command's floor line, exit 2, since its 1 means green (§ The one command).
@@ -2689,7 +2720,8 @@ workkit note fix the tower poller
 - The bullet lands in the capture file of the repo the shell is standing in.
   - A walk UP from the current directory decides it, to the first ancestor that passes both tests:
     - it is a git repo root (a `.git` directory or file);
-    - its `.workkit/settings.json` says the repo participates (`settingsOptedIn` in `hooks/mods/gate.js`), and its `.workkit` is not the machine folder.
+    - its `.workkit/settings.json` says the repo participates (`optedIn` in `lib/settings.js`), and its `.workkit` is not the machine folder.
+  - A repo root whose settings file has a fault (`repoFault`), met before one that participates, ends the walk: nothing is noted there or on the home repo, and the call exits 1 with `notParticipating`'s line, `<file> <the fault>, so nothing was noted; fix it or remove it`.
 - Standing outside one, there is no capture file to write to.
   - The note is filed as a `status:inbox` issue on the home repo instead, its title and body built by `captured` of the issue format's definition (`docs/project-state.md` § Capture).
   - Where there is no clone yet (or no way to reach GitHub), it hands the note back on stderr and exits 1; a create gh refused names gh's reason before the note.
@@ -2804,6 +2836,8 @@ workkit note fix the tower poller
     - It is read over the global key of that name, and absent from both it reads as the kit defaults, 10 and 40.
     - `workkit batch add` refuses, before any GitHub read, an add past either; a value that is not a whole number above 0 refuses every add, naming the key (`docs/hooks.md` § `workflow:batch`).
     - A claim, an `agent:ok` one out of a waiting batch among them, joins a building batch only under `maxSize`; a value that is not a whole number above 0 fails the run placing it.
+  - An optional `"snapshot": { "keepDays": <days> }` is how long the daily cleanup keeps this repo's red-proof snapshot once nobody claims it, a number above 0, or `false` for no limit (`docs/hooks.md` § `workflow:snapshot`).
+    - It is read over the global key of that name, and absent from both it reads as the kit default, 7.
   - An optional `"public": "<owner>/<repo>"` pairs this private repo with the public one its users file issues on (`docs/project-state.md` § Capture).
     - The heal makes the `status:` labels there and mirrors each linked issue's status.
     - The `gh` shim posts there as the bot, and `workkit public` runs the intake and the close.
@@ -2961,8 +2995,8 @@ workkit note fix the tower poller
     - The answer is written to `site.publish` under the same state mutex every writer of that file takes.
     - It is asked ONCE: `true` and `false` are both answers and are never asked again.
       - Only the unanswered null (or no key at all) has a question left.
-    - No home repo, no terminal, no settings file, a kit with no `home.js`, or a settings file that does not parse: a named skip.
-      - It is a warn for the unparseable file, and an info line naming the hand edit without a terminal.
+    - No home repo, no terminal, no settings file, a kit with no `home.js`, or a settings file that has a fault (`fileFault`): a named skip.
+      - It is a warn naming the fault for that file, and an info line naming the hand edit without a terminal.
       - Either way it leaves the switch unanswered and the file untouched, so a later interactive setup asks.
 11. **The domain, on the fresh yes only**, and only while `site.url` is null: custom domain for the site? Enter for none.
     - Empty leaves `site.url` null, which is the plain github.io address and no CNAME.
@@ -3177,7 +3211,7 @@ workkit note fix the tower poller
 - **The token service**: the client asks `POST <tokenUrl>` with `Authorization: Bearer <sign-in token>` and `{ "repo": "owner/name" }`.
   - The URL is the `identity.tokenUrl` setting, set in `~/.workkit/settings.json`.
     - Else it is the kit's default in `defaults/settings.json`, `https://workkit.itwcreativeworks.com/token`.
-  - Every other reader takes a machine file that is not a JSON object as adding nothing; the client refuses it (`settings`).
+  - Most other readers take a machine file that has a fault as adding nothing; the client refuses it (`settings`).
     - It refuses an `identity` value the merge set aside the same way.
     - So a custom URL in a broken file never sends the sign-in to the hosted service instead.
   - The service checks, in order:
@@ -3362,7 +3396,7 @@ workkit note fix the tower poller
   - A rebase that lands while the stash it took conflicts on the way back exits 0 over a tree full of conflict markers.
   - So the surviving stash entry is checked for, and the tree is put back exactly as the run found it.
   - Nothing is built, committed or pushed.
-- A `~/.workkit/settings.json` that does not parse is refused the same way, rather than read as an absent one.
+- A `~/.workkit/settings.json` that has a fault (`fileFault`) is refused the same way, the fault named, rather than read as an absent one.
   - That check comes first, since the same file names the home repo.
 - Whether the remote already carries `gh-pages` is probed with `ls-remote --exit-code`.
   - Its three answers are kept apart: a branch, a remote that says there is none, and a remote that could not be reached at all.
@@ -3388,7 +3422,7 @@ workkit note fix the tower poller
     - `repos` is the union of every entry, so two machines sharing one home repo never overwrite each other.
   - A machine with the switch off, or without the tooling to build, still leaves the brief a current list.
   - A compose that FAILS is not a machine with no repos on it.
-    - An unreadable `.repos.json` raises instead of composing the empty list.
+    - An unreadable `.repos.json` raises instead of composing the empty list, and so does a published list that is there and cannot be read, since it holds the other machines' entries.
     - So the file already published stays exactly as it is, and the run warns and carries on.
     - A stale-but-good roster is the designed outcome, which is why it is a warn and not the exit code.
   - Whatever else the day changed in the clone rides in the same commit.
@@ -3411,7 +3445,7 @@ workkit note fix the tower poller
     - The page reads it at the branch the pointer names, and the cloud brief at the one GitHub reports as the repo's default.
     - Each reads it with a token it already holds.
   - It has no timestamp, so an unchanged roster is a byte-identical file and no commit at all.
-  - A list that cannot be composed is a warning naming both readers of the list that is now stale, and the publish carries on.
+  - A list that cannot be composed is a warning naming why, the file among it, and both readers of the list that is now stale, and the publish carries on.
   - `site.url` set writes the CNAME into the published branch.
 - The build is LOCAL: the app consumes its two `@omega.js` packages from npm at an exact version.
   - The publish checks only for `~/.workkit/tower/node_modules/.bin/omega`, never an install's exit status.
@@ -3430,7 +3464,7 @@ workkit note fix the tower poller
 |---|---|
 | committed `enabled: true` | heal |
 | committed `enabled: false` | nothing, silently |
-| committed text that does not parse | a warning naming the file (`unreadable`), heal nothing |
+| a file that cannot be read: not valid JSON, not a JSON object, or one that does not open | a warning naming the file and the fault (`unreadable`), heal nothing |
 | no committed file, or one with no `enabled` answer (empty, `{}`, a value that is not a boolean) | print one line offering to enable, and write **nothing** into the repo |
 | the same, with `autoEnable` on, in no other person's repo and none of the places left out (`setUpAnswer`) | write the committed yes, then heal; before its first file or while something is going in it, write nothing, say so and exit 1 |
 | the tower clone at `~/.workkit/tower` | nothing, it is engine territory: never offered, never healed, never on the roster, and `--enable` refuses it |
@@ -3441,7 +3475,7 @@ workkit note fix the tower poller
 workkit enable [repo]                                  # write the committed opt-in, then heal
 workkit decline [repo]                                 # write the committed no; never offered again, in any clone
 workkit state [repo]                                   # enabled | disabled | undecided | home | unreadable | nogit
-node ~/.claude/workkit/standards.js --announce [repo]  # the offer line, or the wait line (standards/own.js), for a hook to relay
+node ~/.claude/workkit/standards.js --announce [repo]  # the offer line, the wait line (standards/own.js) or an unreadable file's line, for a hook to relay
 node ~/.claude/workkit/standards.js --start <folder>   # make a plain folder a git repo, then heal it (standards/own.js)
 node ~/.claude/workkit/standards.js --engine-link       # maintain the engine's address, nothing else
 node ~/.claude/workkit/standards.js --command-link      # make ~/.local/bin/workkit, nothing else; no repo, no prompt

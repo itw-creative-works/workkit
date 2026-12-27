@@ -1,7 +1,8 @@
 // Tests for safety:proof-guard's flip to status:qa over packages (proofVerdict's
 // `packages`, `pkgTree` and `rootOnly` facts): each package owning a touched test
 // file needs its own package-record line on its own id, the root's `.` on the
-// whole tree's, and a proof.rootOnly package is proved by the root run alone.
+// whole tree's, a narrowed run's line covers the files it names alone, and a
+// proof.rootOnly package is proved by the root run alone.
 
 const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
@@ -52,6 +53,28 @@ describe('proof-guard: every touched package needs its own record on the tree', 
   test('a touched file whose path holds a space: listed as is, never quoted', async () => {
     assertBlocks(await flip([`${CLIENT}/test/a b.test.js`, `${CLIENT}/test/c.test.js`], [CLIENT]),
       QA_BLOCK(2, `${CLIENT}: test/a b.test.js test/c.test.js`), 'both paths as they are');
+  });
+});
+
+describe('proof-guard: a narrowed run\'s line covers the files it names alone', () => {
+  const [A, B] = ['test/a.test.js', 'test/b.test.js'];
+  const flipBoth = (packageRecord) => flip([`${CLIENT}/${A}`, `${CLIENT}/${B}`], [CLIENT], { packageRecord });
+
+  test('case 7: two changed test files, the record naming one: the block counts 1 and lists the other alone', async () => {
+    assertBlocks(await flipBoth(`${TREE} ${CLIENT}\t${A}\n`), QA_BLOCK(1, `${CLIENT}: ${B}`), 'the file with no green run');
+  });
+
+  test('case 7: the record naming both, their folder, or a whole run: the flip passes', async () => {
+    for (const [what, line] of [['both files', `${TREE} ${CLIENT}\t${A}\t${B}\n`], ['their folder', `${TREE} ${CLIENT}\ttest\n`], ['a whole run', `${TREE} ${CLIENT}\n`]]) {
+      const msg = passText(await flipBoth(line), what);
+      assert.ok(msg.includes(`${CLIENT} (2 file(s))`), `${what}: both files are counted as proved, got: ${msg}`);
+    }
+  });
+
+  test('case 9: a record of other text: the flip blocks on both files, and nothing throws', async () => {
+    for (const record of ['not a record\n', '\t\n\n \t.\n', `${TREE}\n`, `{"tree":"${TREE}","pkg":"${CLIENT}"}`, `${TREE}\t${CLIENT}\t${A}\n`]) {
+      assertBlocks(await flipBoth(record), QA_BLOCK(2, `${CLIENT}: ${A} ${B}`), `the record ${JSON.stringify(record)}`);
+    }
   });
 });
 

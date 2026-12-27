@@ -63,7 +63,7 @@ flowchart TB
   - A workhorse session consults it for plans and hard calls.
 - Test scope is doctrine for every class, the manager included: each runs only the narrowest test that proves the change (`project-state.md` § The proof).
 - The full suite runs once per tree, as `npm test` at the repo root before the commit, recorded by npm's script shell (`workflow/script-shell.js`) and held by the full-suite hold (`project-state.md` § The proof).
-- At the flip to `status:qa`, `safety:proof-guard` runs nothing and blocks until each package owning a touched test file has a green `npm test` recorded on its own id of the tree (`project-state.md` § The proof).
+- At the flip to `status:qa`, `safety:proof-guard` runs nothing and blocks until each touched test file has run in a green `npm test` recorded on its package's own id of the tree (`project-state.md` § The proof).
 - Drift is verifier doctrine: every blind verification also asks the three DRIFT questions past its brief.
   - Parity siblings on the other surfaces.
   - Duplicates of anything hand-typed the diff adds (found by grep).
@@ -146,7 +146,7 @@ flowchart TB
     - It points at the same path inside the copy.
   - A scope folder and `.bin` are filled one level down, so a bin that runs a workspace package runs the copy's.
 - The copy's command runs with a home of its own in the run folder, holding only a copy of git's user config, a copy of omega's list of brands, the browsers Puppeteer and Playwright downloaded and, on a Mac, an empty keychain; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry. `--live` keeps the real home.
-- A repo with no snapshot exits 2 with `red-proof: not runnable: no snapshot for this repo (the claim to status:building takes it)`; the `--head` form reads none (below).
+- A repo with no snapshot exits 2 with `red-proof: not runnable: no snapshot for this repo (the claim to status:building takes it); --head proves red against the last commit`; the `--head` form reads none (below).
 - A snapshot whose `head` or `paths` cannot be read exits 2 with `red-proof: the snapshot at <snap> records no head or no paths`, with `--live` too.
 - A run marks the snapshot it reads as used until its copy is filled or, with `--live`, its versions are swapped in, so no claim or cleanup takes the snapshot away meanwhile (`hooks.md` § `workflow:snapshot`, the use marks).
 - A claim over work already in the tree snapshots that work (`hooks.md` § `workflow:snapshot`), so a green from a run that reads the snapshot (the copy mode or `--live`) names each source path already changed against HEAD at the take.
@@ -160,7 +160,8 @@ flowchart TB
     - `red-proof: the snapshot was taken before a commit changed <paths>, so it may lack work already committed; --head proves red against the last commit`
   - The exit code stays the verdict's. A stop never carries the line, nor does a run whose snapshot sits at HEAD or whose later commits changed no source path.
 - `workkit proof red --head <source paths> -- <command>` proves red against the last commit: each source path as HEAD has it, absent where HEAD lacks it.
-  - The verifier runs it after a green that carries the late-claim line, or a verdict that carries the old-snapshot line, but not when that commit holds the build (`../agents/verifier.md`).
+  - The verifier runs it after the `no snapshot` stop.
+  - It also runs it after a green that carries the late-claim line, or a verdict that carries the old-snapshot line, but not when that commit holds the build (`../agents/verifier.md`).
   - It needs no snapshot and reads none: no `no snapshot` stop, neither of those two lines, and the check that each source path is in the repo asks HEAD and the working diff alone.
   - Its copy is the same worktree of HEAD in the run's own folder, filled in this order:
     - HEAD checked out as the floor;
@@ -227,7 +228,7 @@ flowchart TB
     - a child process started with inherited stdio.
 - The accepted limits:
   - a build folder already stale when the snapshot was taken can still mislead a test;
-  - work never claimed (an edit outside the feature flow) has no snapshot, so it exits 2 without `--head` and proves red against the last commit with it;
+  - work never claimed (an edit outside the feature flow) has no snapshot, nor has work whose snapshot the daily cleanup took by its age (`hooks.md` § `workflow:snapshot`), so it exits 2 without `--head` and proves red against the last commit with it;
   - under `--head` the gitignored files are the live tree's, so a build folder holds the current build;
     - a test that reads built output, not source, needs a command that builds first, run in the copy (`sh -c '<build> && <tests>'`);
   - a test that needs the changed code's own new build output exits 2 through the load check;

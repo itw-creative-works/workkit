@@ -80,6 +80,19 @@ const snapshotOf = (w, root, { issues = '5\n', repo = `${root}\n\n` } = {}) => {
   return dir;
 };
 
+/** `snapshot.keepDays` set in the settings file of `dir`: the machine's folder, or a repo's `.workkit`. */
+const keepFor = (dir, keepDays) => {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'settings.json'), `${JSON.stringify({ snapshot: { keepDays } })}\n`);
+};
+
+/** The snapshot of a repo folder of its own, last claimed `days` days ago; `keepDays` in that repo's settings, when given. */
+const claimedAgo = (w, days, { issues, keepDays } = {}) => {
+  const root = mkTmp('leftovers-claimed-');
+  if (keepDays !== undefined) keepFor(path.join(root, '.workkit'), keepDays);
+  return aged(snapshotOf(w, root, { issues }), days);
+};
+
 /** A process that lives until the case ends it. */
 const living = (t) => {
   const child = start(process.execPath, ['-e', STAYS]);
@@ -105,16 +118,17 @@ describe('leftovers: snapshots', () => {
     assert.deepStrictEqual(left(snap), [], 'nobody uses it now');
   });
 
-  test('a snapshot with no repo file: one the roster knows by its name is judged by its issue, one it does not stays', () => {
+  test('a snapshot with no repo file: one the roster knows by its name is judged by its issue, one it does not stays, however old', () => {
     const w = mkWorld();
     const known = snapshotOf(w, w.root, { repo: null });
-    const unknown = snapshotOf(w, '/a/repo/off/the/roster', { repo: null });
+    const unknown = aged(snapshotOf(w, '/a/repo/off/the/roster', { repo: null }), 8);
     cleaned(w);
     assert.deepStrictEqual(left(known, unknown), [unknown], 'the known one is done; nobody can ask about the other');
   });
 
-  test('a snapshot whose repo folder is gone while the folder above stands goes a week after its last claim, kept and named until then; with the folder above gone too it stays', () => {
+  test('a snapshot whose repo folder is gone while the folder above stands goes a week after its last claim, with no age limit set too, kept and named until then; with the folder above gone too it stays', () => {
     const w = mkWorld({ 5: at('qa') });
+    keepFor(w.workflowHome, false);
     const above = mkTmp('leftovers-above-');
     const of = (rel, days) => aged(snapshotOf(w, path.join(above, rel)), days);
     const gone = of('repo', 8);
@@ -143,21 +157,23 @@ describe('leftovers: snapshots', () => {
     assert.deepStrictEqual(left(...aside), [], 'the rest went');
   });
 
-  test('a claim made while the cleanup reads GitHub for that snapshot: it stays', async (t) => {
-    const w = mkWorld();
-    const snap = snapshotOf(w, w.root);
-    aged(snap, 1);
-    const gh = heldGh({ 5: at('complete') });
-    t.after(() => gh.release());
-    const call = start(process.execPath, [LEFTOVERS, 'run'], { env: { ...w.env, PATH: joinPath(gh.binDir, w.env.PATH) } });
-    t.after(() => call.end('SIGKILL'));
-    await t.waitFor(() => assert.ok(gh.asked(), `the cleanup never asked GitHub: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
-    const claimed = run(process.execPath, [SNAPSHOT, 'add', w.root, '5'], { env: w.env });
-    assert.strictEqual(claimed.status, 0, `the claim: ${claimed.output}`);
-    gh.release();
-    await call.done;
-    assert.deepStrictEqual(left(snap), [snap], 'the answer was about the work before the claim');
-  });
+  for (const [what, stage, days] of [['done', 'complete', 1], ['nobody claimed for 8 days', 'qa', 8]]) {
+    test(`a claim made while the cleanup reads GitHub for that snapshot, one ${what}: it stays`, async (t) => {
+      const w = mkWorld();
+      const snap = snapshotOf(w, w.root);
+      aged(snap, days);
+      const gh = heldGh({ 5: at(stage) });
+      t.after(() => gh.release());
+      const call = start(process.execPath, [LEFTOVERS, 'run'], { env: { ...w.env, PATH: joinPath(gh.binDir, w.env.PATH) } });
+      t.after(() => call.end('SIGKILL'));
+      await t.waitFor(() => assert.ok(gh.asked(), `the cleanup never asked GitHub: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
+      const claimed = run(process.execPath, [SNAPSHOT, 'add', w.root, '5'], { env: w.env });
+      assert.strictEqual(claimed.status, 0, `the claim: ${claimed.output}`);
+      gh.release();
+      await call.done;
+      assert.deepStrictEqual(left(snap), [snap], 'the answer was about the work before the claim');
+    });
+  }
 
   test('a half-made copy 20 minutes old: one a running process is named in stays, one with none goes; one 5 minutes old stays', () => {
     const w = mkWorld();
@@ -180,12 +196,12 @@ describe('leftovers: snapshots', () => {
     assert.deepStrictEqual(treeOf(path.join(target, 'tree')), { 'left.js': 'file ' }, 'the cleanup never went through the link');
   });
 
-  test('a repo that stands under a folder that cannot be read: its snapshot stays', { skip: skipWithoutModes('a folder with mode 0 still reads') }, (t) => {
+  test('a repo that stands under a folder that cannot be read: its snapshot stays, however old', { skip: skipWithoutModes('a folder with mode 0 still reads') }, (t) => {
     const w = mkWorld();
     const above = path.join(mkTmp('leftovers-above-'), 'locked');
     const root = path.join(above, 'repo');
     fs.mkdirSync(root, { recursive: true });
-    const snap = snapshotOf(w, root);
+    const snap = aged(snapshotOf(w, root), 8);
     fs.chmodSync(above, 0o000);
     t.after(() => fs.chmodSync(above, 0o755));
     cleaned(w);
@@ -232,6 +248,69 @@ describe('leftovers: snapshots', () => {
     const { status } = await drop.done;
     assert.strictEqual(status, 0, `the drop ends well: ${drop.output()}`);
     assert.deepStrictEqual(left(snap, aside), [], 'and its remover took it whole');
+  });
+});
+
+describe('leftovers: a snapshot nobody claimed for days', () => {
+  test('its issue at qa: gone 8 days after the last claim, at 6 days kept, the log saying why for both', () => {
+    const w = mkWorld({ 5: at('qa') });
+    const [old, newer] = [8, 6].map((days) => claimedAgo(w, days));
+    const said = cleaned(w);
+    assert.deepStrictEqual(left(old, newer), [newer], 'a week is over for one alone');
+    assert.ok(said.includes(`leftovers: removed ${gitPath(old)} (nobody claimed it for 7 days)`), `why the one went: ${said}`);
+    assert.ok(said.includes(`leftovers: kept ${gitPath(newer)} (#5 is at status:qa)`), `why the other stays: ${said}`);
+  });
+
+  for (const [what, second] of [['a second issue of it at building', 6], ['a second issue of it GitHub gives no answer for', 7]]) {
+    test(`at 8 days, ${what}: it stays, the log naming that issue, where the one of the first issue alone goes`, () => {
+      const w = mkWorld({ 5: at('qa'), 6: at('building') });
+      const [alone, held] = [claimedAgo(w, 8), claimedAgo(w, 8, { issues: `5\n${second}\n` })];
+      const said = cleaned(w);
+      assert.deepStrictEqual(left(alone, held), [held], 'its work may still prove against it');
+      assert.ok(said.some((line) => line.startsWith(`leftovers: kept ${gitPath(held)} (#${second} `)), `the issue that holds it: ${said}`);
+    });
+  }
+
+  test('snapshot.keepDays 30 on the machine: kept at 8 days; a repo of 3 wins over it, gone at 4 days', () => {
+    const w = mkWorld({ 5: at('qa') });
+    keepFor(w.workflowHome, 30);
+    const [machine, repo] = [claimedAgo(w, 8), claimedAgo(w, 4, { keepDays: 3 })];
+    cleaned(w);
+    assert.deepStrictEqual(left(machine, repo), [machine], 'each by the days that count for it');
+  });
+
+  test('snapshot.keepDays false in a repo: kept at 400 days, where one of a repo that sets nothing goes', () => {
+    const w = mkWorld({ 5: at('qa') });
+    const [unset, off] = [claimedAgo(w, 400), claimedAgo(w, 400, { keepDays: false })];
+    cleaned(w);
+    assert.deepStrictEqual(left(unset, off), [off], 'age removes none there');
+  });
+
+  test('a word for snapshot.keepDays in a repo: that one is kept, the fault said once, and the next one is still judged', () => {
+    const w = mkWorld({ 5: at('qa') });
+    // Met first in name order.
+    const faulty = path.join(snapshotBase(w.home), '0'.repeat(40));
+    fs.renameSync(claimedAgo(w, 8, { keepDays: 'soon' }), faulty);
+    const next = claimedAgo(w, 8);
+    const said = cleaned(w).filter((line) => line.includes('snapshot.keepDays must be a number of days above 0, or false (got "soon")'));
+    assert.deepStrictEqual(left(faulty, next), [faulty], 'the next one went');
+    assert.strictEqual(said.length, 1, `one line: ${said}`);
+    assert.ok(said[0].includes(gitPath(faulty)), `it names the snapshot: ${said}`);
+  });
+
+  test('a list with no number: gone at 8 days, at 6 days kept', () => {
+    const w = mkWorld();
+    const [old, newer] = [8, 6].map((days) => claimedAgo(w, days, { issues: '' }));
+    cleaned(w);
+    assert.deepStrictEqual(left(old, newer), [newer], 'no issue can hold the old one');
+  });
+
+  test('a list that cannot be read: kept at 8 days', { skip: skipWithoutModes('a file with mode 0 still reads') }, () => {
+    const w = mkWorld();
+    const snap = claimedAgo(w, 8);
+    fs.chmodSync(path.join(snap, 'issues'), 0o000);
+    cleaned(w);
+    assert.deepStrictEqual(left(snap), [snap], 'it may name an issue being built');
   });
 });
 

@@ -32,11 +32,10 @@ const { onPath } = require('./lib/run');
 const { StuckLink, removeCopy } = require('./lib/remove-copy');
 const { removeRun } = require('./lib/tree-copy');
 const { writeErr } = require('./lib/say');
-const { settingsAt } = require('./lib/settings');
+const { fileFault, settingsAt } = require('./lib/settings');
 const { spin } = require('./lib/spin');
 const { withScratch } = require('./lib/scratch');
 const { ownedFolder } = require('./lib/owned-temp');
-const { readJsonText } = require('./lib/write');
 const { today } = require('./lib/day');
 const {
   ok, skip, info, warn, setQuiet,
@@ -185,16 +184,16 @@ const siteTeardown = async (run) => {
 // ── The three things a publish needs ──────────────────────────────────────────
 
 /**
- * An unparseable settings file is refused, never read as defaults (every
- * switch off, no CNAME), asked first, since the same file names the home
+ * A settings file with a fault (fileFault) is refused, never read as defaults
+ * (every switch off, no CNAME), asked first, since the same file names the home
  * repo; then the switch is read, and the clone asked after.
  * @param {object} run
  * @returns {Promise<number|undefined>} the code to stop with, or nothing to go on
  */
 const publishPreflight = async (run) => {
-  // jq's read: a blank file holds no value and passes; only a failed read or parse refuses.
-  if (isFile(run.settings) && readJsonText(run.settings) === undefined) {
-    warn(`publish: ${nativePath(run.settings)} does not parse as JSON; the site options (\`site.publish\`, \`site.url\`) cannot be read, so nothing was published; fix the file and run it again`);
+  const fault = fileFault(run.settings);
+  if (fault !== null) {
+    warn(`publish: ${fault}; the site options (\`site.publish\`, \`site.url\`) cannot be read, so nothing was published; fix the file and run it again`);
     return 0;
   }
 
@@ -261,8 +260,9 @@ const publishRoster = (run) => {
     // Loaded here, so a kit whose tower reads are broken still publishes.
     const { writeSlugs } = require('./publish/site-repos');
     writeSlugs(path.join(run.home, 'data', 'repos.json'), { workflowHome: userDir() });
-  } catch {
-    warn('publish: the repo list could not be composed; the published dashboard and the cloud brief both read it, so both carry on with whatever list is already there, and a machine that has never composed one finds no repos to sweep');
+  } catch (err) {
+    // The first line alone: a module that did not load brings its require stack.
+    warn(`publish: the repo list could not be composed: ${err.message.split('\n')[0]}; the published dashboard and the cloud brief both read it, so both carry on with whatever list is already there, and a machine that has never composed one finds no repos to sweep`);
     return undefined;
   }
   info(`publish: the repo list is on ${slug()}'s default branch at data/repos.json`);

@@ -31,7 +31,7 @@ const {
 
 // The kit's own runner, the one that writes the summary file a proof run reads.
 const RUNNER = path.join(__dirname, '..', '..', 'packages', 'core', 'test', 'run.js');
-const NO_SNAPSHOT = 'red-proof: not runnable: no snapshot for this repo (the claim to status:building takes it)';
+const NO_SNAPSHOT = 'red-proof: not runnable: no snapshot for this repo (the claim to status:building takes it); --head proves red against the last commit';
 
 // The same check as one node:test case, so `node --test` prints its summary.
 const NODE_TEST_OF = (value) => [
@@ -1526,7 +1526,7 @@ describe('proof red: the run folder', () => {
     ].join(' ');
     const { out, err } = runScript(w, ['src/x.js', '--', 'node', '-e', reads]);
     const rel = path.relative(fs.realpathSync(proofBase(homeOf(w))), field(out, 'keychain'));
-    assert.match(rel, /^[^/]{6}\/home\/Library\/Keychains\/login\.keychain-db$/, `the run's own keychain: ${out}${err}`);
+    assert.match(rel, /^[^/]{6}\/home\/Library\/Keychains\/proof\.keychain-db$/, `the run's own keychain: ${out}${err}`);
     cleanup(w.dir);
   });
 

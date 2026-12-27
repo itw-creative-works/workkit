@@ -59,6 +59,22 @@ describe('agent.spawn: the Contract cases', () => {
   })
 })
 
+describe('agent.spawn: the debug log of WORKKIT_MANAGER_DEBUG=1', () => {
+  test('case 18: a log that can be read keeps its line and gains one; one that cannot is not written, and the model is picked all the same', async ($, on) => {
+    const log = '/w/tmp/claude-manager-resolver.log'
+    const w = mkWorld(on, { env: { WORKKIT_MANAGER_DEBUG: '1', TMPDIR: '/w/tmp' }, files: { [log]: 'an older decision\n' } })
+    await spawn($, 'workkit:worker')
+    const kept = w.files.get(log) as string
+    expect(kept.split('\n').slice(0, -1)).toEqual(['an older decision', expect.stringContaining('worker')])
+    w.unreadable.add(log)
+    w.fsOps.length = 0
+    await spawn($, 'workkit:worker', { tool_use_id: 'toolu_2' })
+    expect(w.fsOps.filter((o: any) => o.op === 'write' && o.path === log)).toEqual([])
+    expect(w.files.get(log)).toBe(kept)
+    expect(w.spawned.map((s: any) => s.model)).toEqual(['opus', 'opus'])
+  })
+})
+
 describe('agent.spawn: pass-through (manager-resolver suite)', () => {
   test('updatedInput preserves prompt and subagent_type, and allows', async ($, on) => {
     const w = mkWorld(on)

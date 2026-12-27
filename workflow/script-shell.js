@@ -169,6 +169,7 @@ const { ROOT_PACKAGE } = require('./lib/expand-workspaces');
 const { treeId } = require('./lib/tree-hash');
 const { relIn } = require('./lib/tree-copy');
 const { writeSuiteRecord, writePkgRecord } = require('./lib/records');
+const { narrowedTo, startOf } = require('./lib/narrowed');
 const { suiteHold } = require('./lib/hold');
 const { sayAs } = require('./lib/say');
 const {
@@ -279,6 +280,14 @@ const recordedRun = async (root, pkg, args, stop, script = sh) => {
     say('the run passed, but --filter left cases out, so no record was written');
     return 0;
   }
+  const ran = [path.join(root, pkg), args[1] ?? ''];
+  const { paths, unread } = narrowedTo(...ran);
+  if (unread !== undefined) {
+    passed(startOf(...ran) === null
+      ? `the kit cannot follow the cd in this package's test script, so it cannot read ${unread}, and no record was written; run the package's tests whole`
+      : `${unread} is no file or folder of this package and no flag the kit knows, so no record was written; run it again with files or folders alone`);
+    return 0;
+  }
   // CI set records nothing whatever the hashes say, so its line comes first.
   if (process.env.CI) {
     passed(words.ci);
@@ -295,7 +304,7 @@ const recordedRun = async (root, pkg, args, stop, script = sh) => {
   }
   let written = false;
   try {
-    written = pkg === '' ? await writeSuiteRecord(root, before, ms) : await writePkgRecord(root, before, pkg);
+    written = pkg === '' ? await writeSuiteRecord(root, before, ms) : await writePkgRecord(root, before, pkg, paths);
   } catch (err) {
     console.error(`records: ${err.message}`);
   }

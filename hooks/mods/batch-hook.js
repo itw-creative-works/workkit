@@ -140,15 +140,15 @@ async function withRepos(facts, roster) {
     if (!asked.has(dir)) asked.set(dir, ghRepoSlug(dir, facts));
     return asked.get(dir);
   };
-  return Promise.all(facts.lines.map(async (line) => {
+  return Promise.all(facts.allLines.map(async (line) => {
     const placed = await placeLine({ dir: line.cwd || facts.cwd, repo: line.repo }, { ...facts, roster });
     return placed.repo || !placed.dir ? line : { ...line, repo: await ghSlugOf(placed.dir) };
   }));
 }
 
 /**
- * The journal feed, a guard on POST_BASH_GUARDS: the call's journal lines
- * turned into events (journalEvents), each under the session that ran its gh
+ * The journal feed, a guard on POST_BASH_GUARDS: the call's journal lines, every
+ * chat's (`facts.allLines`), turned into events (journalEvents), each under the session that ran its gh
  * call, and handed once to the feed program's `events` with the chain's
  * session and the work folder the chat holds (workFolderAt), whatever the cwd; the program moves that folder's plan
  * (planAfterEvents) and, for a park or a claim of a listed issue, catches it up. A chat holding no folder has no plan to move.
@@ -158,7 +158,7 @@ async function withRepos(facts, roster) {
  */
 export async function batchGuard(facts) {
   const { env, read, session } = facts;
-  if (facts.lines.length === 0) return null;
+  if (facts.allLines.length === 0) return null;
   const { folder } = await workFolderAt(facts, env, session);
   if (!folder) return null;
   const events = journalEvents(await withRepos(facts, await rosterOf(env, read)));

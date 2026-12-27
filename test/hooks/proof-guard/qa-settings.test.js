@@ -8,6 +8,7 @@ const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
 const { mkRepo } = require('../../lib/script-shell');
+const { parserSays } = require('../../lib/json-words');
 const {
   ROOT, packagesOf, pkgRecord, judge, denyOf, QA, QA_BLOCK, assertBlocks, passText, flip: realFlip, sessionOf,
 } = require('./helpers');
@@ -71,7 +72,7 @@ describe('proof-guard: a repo file the merge set aside, through the real facts',
   test('a repo file that does not parse: the blocked flip says it adds nothing, a sentence beside the block', async () => {
     const { dir, env, root } = settingsWorld('qa-settings-broken-', '{ not json');
     assertBlocks(await realFlip(dir, env),
-      QA_BLOCK(1, 'the repo root: test/a.test.js', `${root}/.workkit/settings.json is not a JSON object, so it adds nothing.`),
+      QA_BLOCK(1, 'the repo root: test/a.test.js', `${root}/.workkit/settings.json is not valid JSON: ${parserSays('{ not json')}, so it adds nothing.`),
       'the broken file rides the deny');
   });
 });

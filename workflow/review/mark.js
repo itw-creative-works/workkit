@@ -8,7 +8,8 @@
 const { repoRoot } = require('../lib/git');
 const { sayAs } = require('../lib/say');
 const { writeMarker } = require('../lib/lock');
-const { readOrNull } = require('../lib/read');
+const { readIfThere } = require('../lib/read');
+const { errorStop } = require('../lib/platform');
 const { home } = require('../lib/records');
 const { diskChange } = require('../lib/tree-hash');
 const { reviewMarkerPath } = require('../../hooks/mods/markers.js');
@@ -30,6 +31,7 @@ const fullText = (root) => {
  * the text it already holds, and print its path once written.
  * @param {string[]} argv the verb's arguments
  * @returns {Promise<number>} the exit code
+ * @throws {Error} a marker that is there but cannot be read, left as it is
  */
 const main = async ([arg = '']) => {
   const root = repoRoot(process.cwd());
@@ -42,7 +44,7 @@ const main = async ([arg = '']) => {
     return 1;
   }
   const marker = await reviewMarkerPath(root, home());
-  const text = arg === 'full' ? fullText(root) : readOrNull(marker) ?? '';
+  const text = arg === 'full' ? fullText(root) : readIfThere(marker) ?? '';
   if (text === null) {
     say('could not list the working diff, so no full review was recorded; workkit review mark records the review alone');
     return 1;
@@ -53,5 +55,7 @@ const main = async ([arg = '']) => {
 };
 
 if (require.main === module) {
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => {
+    process.exitCode = errorStop(err, (e) => `review-marker: ${e.message}`);
+  });
 }

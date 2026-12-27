@@ -2,7 +2,7 @@
 // (procStart: /proc on Linux, ps on macOS), whether the run an id names still goes (runAlive): that process id alive and,
 // for an id with a start, the same start, so a later process that takes the id is never the old run; and the runs a
 // program stands in, read off WORKKIT_RUN (runsOf).
-// The start on Windows, read through script-shell.exe, and the id a deploy event forms: script-shell.test.js.
+// The start on Windows, read through script-shell.exe, and the id a deploy event forms: script-shell-deploy.test.js.
 
 const path = require('path');
 const assert = require('node:assert/strict');
@@ -14,8 +14,8 @@ const {
   runId, procStart, runAlive, runsOf,
 } = require(path.join(__dirname, '..', '..', 'workflow', 'lib', 'run-id.js'));
 
-// On Windows a start is read through script-shell.exe, which only npm's script shell suite builds.
-const NO_EXE = IS_WINDOWS && 'Windows reads a start through script-shell.exe; its cases are test/scripts/script-shell.test.js\'s';
+// On Windows a start is read through script-shell.exe, which only npm's script shell suites build.
+const NO_EXE = IS_WINDOWS && 'Windows reads a start through script-shell.exe; its cases are test/scripts/script-shell-deploy.test.js\'s';
 
 describe('run-id: runId', () => {
   test('a process id and its start make <pid>-<start>, one word whatever spaces the start holds; with no start the id is the process id alone', () => {

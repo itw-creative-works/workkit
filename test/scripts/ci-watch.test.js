@@ -39,13 +39,13 @@ const runRow = (id, name) => ({
  * way an unreachable GitHub does; `listFails` a `gh run list` that fails (a string: its stderr), and `listRaw` one that answers that
  * text instead of a list. `watches` gives a run id one exit code per watch, the last repeated, a failing one
  * with GitHub's 502 on stderr; `viewFails` the run ids whose `--json` view fails with it. `prs` is what
- * `gh pr list` answers, `prFails` one that fails, `prRaw` one that answers that text instead. `watchSleep`
- * ms hang every `gh run watch` before it answers, and each watch writes its pid to `watch-<id>.pid`
- * first. The repo gitignores `.workkit/*`, so the watch log is `.workkit/logs/ci.log`.
+ * `gh pr list` answers, `prFails` one that fails, `prRaw` one that answers that text instead. `held`
+ * hangs every `gh run watch` until the case lets it answer (`letGo`), and each watch writes its pid to
+ * `watch-<id>.pid` first. The repo gitignores `.workkit/*`, so the watch log is `.workkit/logs/ci.log`.
  */
 const makeWorld = ({
   runs = [], empty = 0, red = [], views = {}, logs = {}, down = [], listFails = false, listRaw = null, workflows = null,
-  watchSleep = null, prs = [], prFails = false, prRaw = null, watches = {}, viewFails = [],
+  held = false, prs = [], prFails = false, prRaw = null, watches = {}, viewFails = [],
 } = {}) => {
   const dir = mkTmp('ci-watch-');
   const repo = path.join(dir, 'repo');
@@ -66,7 +66,7 @@ const makeWorld = ({
   if (listFails) fs.writeFileSync(path.join(fx, 'list.fail'), listFails === true ? 'HTTP 401: Bad credentials\n' : listFails);
   fs.writeFileSync(path.join(fx, 'pr.json'), prRaw === null ? JSON.stringify(prs) : prRaw);
   if (prFails) fs.writeFileSync(path.join(fx, 'pr.fail'), '');
-  if (watchSleep !== null) fs.writeFileSync(path.join(fx, 'watch-sleep'), String(watchSleep));
+  if (held) fs.writeFileSync(path.join(fx, 'watch-held'), '');
   for (const r of runs) {
     fs.writeFileSync(path.join(fx, `watch-${r.databaseId}.exit`), red.includes(r.databaseId) || down.includes(r.databaseId) ? '1' : '0');
   }
@@ -108,8 +108,9 @@ const makeWorld = ({
     "} else if (command === 'run watch') {",
     '  drain();',
     '  fs.writeFileSync(at(`watch-${argv[2]}.pid`), String(process.pid));',
-    "  if (fs.existsSync(at('watch-sleep'))) {",
-    `    require(${JSON.stringify(PAUSE)}).pause(Number(fs.readFileSync(at('watch-sleep'), 'utf8')));`,
+    // The bound ends a stub whose case went without letting it go.
+    "  for (let left = 120000; left > 0 && fs.existsSync(at('watch-held')); left -= 50) {",
+    `    require(${JSON.stringify(PAUSE)}).pause(50);`,
     '  }',
     '  process.stdout.write(`watching ${argv[2]}\\n`);',
     "  if (fs.existsSync(at(`down-${argv[2]}`))) process.stderr.write('error connecting to api.github.com\\n');",
@@ -138,6 +139,7 @@ const makeWorld = ({
     dir, repo, sub: path.join(repo, 'sub'), bin, fx, home: path.join(dir, 'home'), tmp: path.join(dir, 'tmp'),
     ciLog: path.join(repo, '.workkit', 'logs', 'ci.log'),
     calls: () => readArgv(logFile),
+    letGo: () => fs.rmSync(path.join(fx, 'watch-held')),
   };
 };
 
@@ -671,7 +673,7 @@ describe('ship watch: the detached watch', () => {
   test('a TERM to the invoking shell\'s group leaves the watch to write its exit line to the log', {
     skip: IS_WINDOWS && 'Node cannot deliver TERM or INT to a Git Bash process on Windows',
   }, async (t) => {
-    const w = makeWorld({ runs: [runRow(82, 'Checks')], watchSleep: 2000 });
+    const w = makeWorld({ runs: [runRow(82, 'Checks')], held: true });
     // The invoking shell leads its own group and the TERM goes to the whole
     // group, the call's node included, the way a tool's cut ends a call.
     const [flag, source] = shipCallArgv('watch.js', watching(SHA), 'exit');
@@ -683,13 +685,14 @@ describe('ship watch: the detached watch', () => {
     process.kill(-shell.child.pid, 'SIGTERM');
     await t.waitFor(() => assert.ok(shell.child.signalCode !== null || shell.child.exitCode !== null, 'the invoking shell never ended'), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(shell.child.signalCode, 'SIGTERM', 'the invoking shell died of the TERM, not of the watch ending');
+    w.letGo();
     await t.waitFor(() => assert.ok((readLog(w) || '').endsWith('ci-watch: exit 0\n'), `the log never ended with the exit line, got: ${JSON.stringify(readLog(w))}`), { timeout: SPAWN_TIMEOUT });
     await shell.done;
     cleanup(w.dir);
   });
 
   test('a second watch while one is in flight refuses, exit 5, naming the watched sha and the log', async (t) => {
-    const w = makeWorld({ runs: [runRow(83, 'Checks')], watchSleep: 2000 });
+    const w = makeWorld({ runs: [runRow(83, 'Checks')], held: true });
     const first = startWatch(w);
     t.after(() => first.end('SIGKILL'));
     await t.waitFor(() => assert.strictEqual(watchCalls(w).length, 1, 'the first watch never reached gh'), { timeout: SPAWN_TIMEOUT });
@@ -702,6 +705,7 @@ describe('ship watch: the detached watch', () => {
       assert.strictEqual(line[1], SHA, `asked for ${sha}, it names the watched sha`);
       assert.ok([w.ciLog, shellPath(w.ciLog), gitPath(w.ciLog)].includes(line[3]), `it names the log ${w.ciLog}, got: ${line[3]}`);
     }
+    w.letGo();
     const r = await first.result();
     assert.notStrictEqual(r, null, 'the first watch never answered');
     assert.strictEqual(r.code, 0, `the first watch still answers green (stderr: ${r.err})`);
@@ -712,8 +716,8 @@ describe('ship watch: the detached watch', () => {
   test('an INT to the foreground ends the watch, exit 130', {
     skip: IS_WINDOWS && 'Node cannot deliver TERM or INT to a Git Bash process on Windows',
   }, async (t) => {
-    // The watch outsleeps the poll's bound, so only the INT can end it in time.
-    const w = makeWorld({ runs: [runRow(84, 'Checks')], watchSleep: 120000 });
+    // Nothing lets the watch go, so only the INT can end it.
+    const w = makeWorld({ runs: [runRow(84, 'Checks')], held: true });
     const fg = startWatch(w);
     const pidFile = path.join(w.fx, 'watch-84.pid');
     let stub = null;

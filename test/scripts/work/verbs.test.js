@@ -1,8 +1,8 @@
 // Tests for `workkit work show`, `workkit work new <work>` and `workkit work take <work>`, run whole from the repo with the chat's
 // session id: `show` lists each work folder with its holder and first Active line, a hold over a day old released; `new` seeds the
 // folder's session.md from the template and the chat holds it, refusing a folder whose session.md is there or a name off the rule;
-// `take` moves a folder another chat holds to this one; either releases the
-// chat's own folder first, deleting it when empty. A batch verb of a chat holding none says how to hold one, and that
+// `take` moves a folder another chat holds to this one; either releases the chat's own folder first, deleting it when empty. A repo
+// whose settings file does not parse is refused with its fault. A batch verb of a chat holding none says how to hold one, and that
 // way works. The rule's own table: test/hooks/work.test.js.
 
 const fs = require('fs');
@@ -77,6 +77,17 @@ describe('workkit work show', () => {
       assert.match(res.err, /is not a participating repo, so no work folder was made or listed here;/, `${args[0]} says what it left undone (${said(res)})`);
     }
     assert.deepStrictEqual(stateTree(w), tree, 'nothing made or removed under .workkit/state/');
+  });
+});
+
+describe('workkit work in a repo whose settings file does not parse', () => {
+  test('case 14: show exits 1, its refusal naming the file and the fault, and never says that workkit enable joins the repo', () => {
+    const w = mkWorkWorld({ folders: { docs: {} } });
+    fs.writeFileSync(path.join(w.root, '.workkit', 'settings.json'), '{ "enabled": true, }\n');
+    const res = w.work(['show'], { session: A });
+    assert.strictEqual(res.code, 1, `show exits 1 (${said(res)})`);
+    assert.match(res.err, /settings\.json is not valid JSON: .+, so no work folder was made or listed here; fix it or remove it$/m, `the fault, and what it left undone (${said(res)})`);
+    assert.doesNotMatch(`${res.out}${res.err}`, /workkit enable/, `a repo that may have said yes is not told to join (${said(res)})`);
   });
 });
 

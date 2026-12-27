@@ -3,7 +3,7 @@
  * status:building takes the repo snapshot `workkit proof red` runs against,
  * or adds its number to the live one (replacing it once stale); a release (a
  * complete flip, or a close) drops it once every issue it was taken for is done,
- * each read off the gh journal lines the Bash call wrote. The copy, the judge and
+ * each read off the chat's own gh journal lines after a Bash call. The copy, the judge and
  * the sweep are the engine's workflow/lib/snapshot.js, run as a command;
  * a notice at most, never a block (docs/hooks.md § workflow:snapshot).
  */
@@ -45,7 +45,7 @@ const releases = (line) => onIssue(line)
  * the repo), drop (every release, the engine judging whether the snapshot
  * goes), or a note for a line naming a repo off the roster.
  * @param {{lines: object[], cwd: string, roster: object|null, run: function, read: function, env: object, pluginRoot: string}} facts
- *   the journal lines the call wrote (journalLines in markers.js), the session's folder, the parsed .repos.json
+ *   the chat's own journal lines (`facts.lines` in facts.js), the session's folder, the parsed .repos.json
  *   and the reads placeLine takes (`run` and `read(path)`, a file's text or null, async)
  * @returns {Promise<Array<{take: string, issues: string[], repo: string}|{drop: string, repo: string}|{note: string}>>}
  */
@@ -97,7 +97,7 @@ async function runStep(step, facts, snapOf) {
 
 /**
  * The hook's run over the Bash facts after the command ran: the plan over the
- * journal lines the call wrote, then each step in order through `node
+ * chat's own journal lines, then each step in order through `node
  * <engine>/lib/snapshot.js take|add|stale|drop <root>` in the repo it names, the
  * notes joined into one notice. A claim on a live snapshot adds its numbers
  * unless none of the recorded issues is still building, or the add fails, which takes it afresh.

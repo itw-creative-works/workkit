@@ -13,10 +13,11 @@ const {
   describe, test, mkTmp, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const {
-  IS_WINDOWS, NODE_DIR, shellPath, gitPath,
+  IS_WINDOWS, NODE_DIR, shellPath, gitPath, skipWithoutModes,
 } = require('../../lib/platform');
 const { underEnv } = require('../../lib/under-env');
 const { linesOf } = require('../../lib/run-lists');
+const { parserSays } = require('../../lib/json-words');
 const {
   INSTALL_FIX, PRESELECTED, BOT_HINT, UNREADABLE, deviceFlowRoutes, repoRoute, userRoute, writeLogin, readWrittenLogin, useTokenService, collector, json, startServer,
   startService, scratchKit, scratchEnv, hostsOf, PTY, atTerminal,
@@ -396,9 +397,9 @@ describe('identity/token: a machine settings file the merge sets aside', () => {
    * file under a scratch WORKKIT_USER_DIR holding `text`: `{ file, service, run }`, `run` the
    * promise, settled before the env is put back.
    */
-  const withMachineFile = (text) => underEnv({ WORKKIT_USER_DIR: mkTmp('wk-identity-workflow-home-') }, async () => {
+  const withMachineFile = (text, mode = 0o644) => underEnv({ WORKKIT_USER_DIR: mkTmp('wk-identity-workflow-home-') }, async () => {
     const file = path.join(process.env.WORKKIT_USER_DIR, 'settings.json');
-    fs.writeFileSync(file, text);
+    fs.writeFileSync(file, text, { mode });
     const service = fakeService([['ghs_minted', '2099-01-01T00:00:00Z']]);
     const run = load().tokenFor(REPO, {
       fetch: service.fetch, now: NOW, cacheDir: mkTmp('wk-identity-cache-'), loginFile: signedIn(),
@@ -415,7 +416,14 @@ describe('identity/token: a machine settings file the merge sets aside', () => {
 
   test('fault case 11: a machine file that does not parse: refused as settings, naming the file, with nothing fetched', async () => {
     const run = await withMachineFile('{ not json');
-    await assertSettingsRefusal(run, `${run.file} is not a JSON object, so it adds nothing; fix or remove it`);
+    await assertSettingsRefusal(run, `${run.file} is not valid JSON: ${parserSays('{ not json')}; fix or remove it`);
+  });
+
+  test('fault case 11: a machine file that does not open: refused as settings, naming the file, with nothing fetched', {
+    skip: skipWithoutModes('a mode-000 file is still readable'),
+  }, async () => {
+    const run = await withMachineFile(JSON.stringify({ identity: { tokenUrl: TOKEN_URL } }), 0o000);
+    await assertSettingsRefusal(run, `${run.file} cannot be opened; fix or remove it`);
   });
 
   test('fault case 12: a machine identity that is a string: refused as settings, naming identity, with nothing fetched', async () => {

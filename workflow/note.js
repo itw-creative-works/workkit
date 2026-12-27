@@ -15,11 +15,9 @@ const { writeErr } = require('./lib/say');
 const { spin } = require('./lib/spin');
 const { nativePath, physicalDir, unreadPathStop } = require('./lib/platform');
 const { isFile } = require('./lib/lock');
-const { readOrNull } = require('./lib/read');
 const { onPath, spawnSync } = require('./lib/run');
+const { optedIn, repoFault, notParticipating } = require('./lib/settings');
 const { towerDir, WORKKIT_DIR } = require('./user-dir');
-const { settingsOptedIn } = require('../hooks/mods/gate.js');
-const { repoSettingsFile } = require('../hooks/mods/settings.js');
 const { CAPTURE_PATH } = require('../hooks/mods/changed.js');
 const { chomp } = require('../hooks/mods/text.js');
 const { GH_MISSING, readWhy } = require('../hooks/mods/gh.js');
@@ -38,30 +36,30 @@ const usage = () => {
 };
 
 /**
- * The hooks' participation test, counted only at a repo root, so the machine's
- * own folder on the way up never reads as an opt-in; the configured machine
- * folder is refused even at a repo root (a home tracked in git).
+ * Whether a folder's settings file is a repo's answer: only at a repo root, so
+ * the machine's own folder on the way up never reads as one; the configured
+ * machine folder is refused even at a repo root (a home tracked in git).
  * @param {object} kit
  * @param {string} dir
  * @returns {boolean}
  */
-const participating = (kit, dir) => {
+const answersAt = (kit, dir) => {
   if (!fs.existsSync(path.join(dir, '.git'))) return false;
   const stateDir = physicalDir(path.join(dir, WORKKIT_DIR));
-  if (stateDir !== null && stateDir === physicalDir(kit.userDir)) return false;
-  return settingsOptedIn(readOrNull(repoSettingsFile(dir)));
+  return stateDir === null || stateDir !== physicalDir(kit.userDir);
 };
 
 /**
- * The participating repo root at or above this folder, walked folder by
- * folder rather than asked of git, since a nested checkout or a worktree makes
- * git's answer and the settings file's differ.
+ * The repo root at or above this folder that participates, or whose settings
+ * file cannot be read to tell, walked folder by folder rather than asked of
+ * git, since a nested checkout or a worktree makes git's answer and the
+ * settings file's differ.
  * @param {object} kit
  * @returns {string|null}
  */
 const findRepoRoot = (kit) => {
   for (let dir = process.cwd(); ; dir = path.dirname(dir)) {
-    if (participating(kit, dir)) return dir;
+    if (answersAt(kit, dir) && (optedIn(dir) || repoFault(dir) !== null)) return dir;
     if (path.dirname(dir) === dir) return null;
   }
 };
@@ -145,8 +143,9 @@ const homeIssue = (kit, note) => {
 
 /**
  * `workkit note <text...>`: the words joined with spaces and trimmed, then
- * the repo's capture file, else the home repo's issue, else a refusal; this
- * command creates nothing global.
+ * the repo's capture file, else the home repo's issue, else a refusal; a repo
+ * whose settings file cannot be read is one (notParticipating). This command
+ * creates nothing global.
  * @param {object} kit
  * @param {...string} words
  * @returns {number} 0 noted; 1 for an empty note or one with nowhere to go
@@ -158,6 +157,10 @@ const note = (kit, ...words) => {
     return 1;
   }
   const root = findRepoRoot(kit);
+  if (root !== null && !optedIn(root)) {
+    error(notParticipating(root, 'nothing was noted'));
+    return 1;
+  }
   if (root !== null) {
     const file = path.join(root, CAPTURE_PATH);
     if (appendNote(kit, file, text) !== 0) return 1;
@@ -184,5 +187,5 @@ if (require.main === module) {
 }
 
 module.exports = {
-  note, participating, findRepoRoot, appendNote, homeIssue, titleOf,
+  note, findRepoRoot, appendNote, homeIssue, titleOf,
 };

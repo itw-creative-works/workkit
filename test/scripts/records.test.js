@@ -70,6 +70,28 @@ describe('records.js: the package record', () => {
     assert.deepStrictEqual(ask(w, 'pkgHolds', [T2, 'packages/p1'], [T1, 'packages/p1'], [T1, 'packages/p2']), [true, false, true], 'p1 is proved on its new tree and no longer on its old one; p2 still is on its own');
   });
 
+  test('case 5: a second narrowed run on one tree adds its file; a whole run stays whole under a later narrowed one and takes an earlier one in; on a new tree the second\'s file stands alone', () => {
+    const w = recWorld();
+    const [a, b] = ['test/a.test.js', 'test/b.test.js'];
+    assert.deepStrictEqual(ask(w, 'writePkgRecord',
+      [T1, 'packages/two', [a]], [T1, 'packages/two', [b]],
+      [T1, 'packages/whole'], [T1, 'packages/whole', [a]],
+      [T1, 'packages/grown', [a]], [T1, 'packages/grown'],
+      [T1, 'packages/edited', [a]], [T2, 'packages/edited', [b]]), Array(8).fill(true), 'every write answers true');
+    const lines = Object.fromEntries(pkgRecord(w.workflowHome, w.repo).map((line) => {
+      const [head, ...paths] = line.split('\t');
+      const [tree, pkg] = head.split(' ');
+      return [pkg, [tree, ...paths.sort()]];
+    }));
+    assert.deepStrictEqual(lines, {
+      'packages/two': [T1, a, b], 'packages/whole': [T1], 'packages/grown': [T1], 'packages/edited': [T2, b],
+    }, 'one line per package: its tree, then the files it ran, none for a whole run');
+    assert.deepStrictEqual(ask(w, 'pkgHolds',
+      [T1, 'packages/two', a], [T1, 'packages/two', b], [T1, 'packages/two'],
+      [T1, 'packages/whole', b], [T1, 'packages/whole'],
+      [T2, 'packages/edited', b], [T2, 'packages/edited', a]), [true, true, false, true, true, true, false], 'each file that ran is proved, and the whole package by a whole run alone');
+  });
+
   test('a writePkgRecord that cannot land: it throws, and no temp file or lock folder is left beside the record', () => {
     const w = recWorld();
     const marker = pkgMarkerPath(w.workflowHome, w.repo);

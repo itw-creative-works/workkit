@@ -34,7 +34,7 @@ const { snapshotPath } = require('../../hooks/mods/snapshot.js');
 const { shellDirOf, shellEnvOf } = require('../../hooks/mods/markers.js');
 
 const USAGE = 'usage: workkit proof red [--live] [--head] <path>... -- <command>...';
-const NO_SNAPSHOT = 'not runnable: no snapshot for this repo (the claim to status:building takes it)';
+const NO_SNAPSHOT = 'not runnable: no snapshot for this repo (the claim to status:building takes it); --head proves red against the last commit';
 const HELD_AT_TAKE = 'the snapshot was taken on a tree that already held changes to <paths>, so it may hold the build; --head proves red against the last commit';
 const COMMITTED_SINCE = 'the snapshot was taken before a commit changed <paths>, so it may lack work already committed; --head proves red against the last commit';
 

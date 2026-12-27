@@ -14,9 +14,8 @@ const {
 const { writeErr, writeOut } = require('../lib/say');
 const { nativePath } = require('../lib/platform');
 const { editJson } = require('../lib/write');
-const { readJsonOrNull } = require('../lib/read');
 const { isFile, takeLock, dropLock, stateLockPath } = require('../lib/lock');
-const { siteOption } = require('../lib/settings');
+const { fileFault, siteOption } = require('../lib/settings');
 const { isPlain } = require('../../hooks/mods/settings.js');
 const { chomp } = require('../../hooks/mods/text.js');
 
@@ -55,9 +54,7 @@ const homeSlug = (kit) => {
 const writeSiteOption = async (kit, key, value) => {
   const lock = stateLockPath(kit.userDir);
   const locked = await takeLock(lock);
-  const written = editJson(settingsOf(kit), (old) => {
-    if (old !== null && !isPlain(old)) throw new Error('site: the settings are not an object');
-    const top = old ?? {};
+  const written = editJson(settingsOf(kit), (top) => {
     const site = top.site === null || top.site === false || top.site === undefined ? {} : top.site;
     if (!isPlain(site)) throw new Error('site: site is not an object');
     return { ...top, site: { ...site, [key]: value } };
@@ -122,9 +119,10 @@ const current = (kit) => {
     skip(`site: ${nativePath(file)} does not exist yet; the first heal seeds it, and the next setup asks`);
     return { done: 0 };
   }
-  // The file is asked to hold an object first: the merged read takes a broken layer as unanswered.
-  if (!isPlain(readJsonOrNull(file))) {
-    warn(`site: ${nativePath(file)} does not parse as JSON; the publish question was not asked; fix the file, then re-run \`workkit setup\``);
+  // The file's own fault is asked first: the merged read takes a broken layer as unanswered.
+  const fault = fileFault(file);
+  if (fault !== null) {
+    warn(`site: ${fault}; the publish question was not asked; fix the file, then re-run \`workkit setup\``);
     return { done: 0 };
   }
   const publish = siteText(kit, 'publish');

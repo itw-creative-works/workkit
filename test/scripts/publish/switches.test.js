@@ -7,7 +7,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
-const { gitPath } = require('../../lib/platform');
+const { gitPath, skipWithoutModes } = require('../../lib/platform');
 const { OPT_IN_SHAPES } = require('../../lib/git-repo');
 const { eqArgv, fmtCalls } = require('../../lib/argv-log');
 const {
@@ -102,6 +102,23 @@ describe('workflow/publish: the owner’s switches', () => {
     assert.match(out, /repo list could not be composed/, `and the run says so, got: ${out}`);
     assert.strictEqual(fs.readFileSync(path.join(onMain(world), 'data', 'repos.json'), 'utf8'), before, 'the list on the default branch is byte for byte what it was');
     assert.ok(fs.existsSync(path.join(fromPages(world), 'index.html')), 'and the site published anyway');
+    cleanup(world.root);
+  });
+
+  test('case 35: a published list that is there and cannot be read: the publish warns naming it, and it is left as it was', {
+    skip: skipWithoutModes('a write-only file is still readable'),
+  }, () => {
+    const world = mkWorld({ publish: false, roster: ['workkit', 'omega'] });
+    publish(world);
+    const file = path.join(world.tower, 'data', 'repos.json');
+    const before = fs.readFileSync(file, 'utf8');
+    // Write-only, so the read alone fails: a write over it would land.
+    fs.chmodSync(file, 0o200);
+    const { out } = publish(world);
+    fs.chmodSync(file, 0o644);
+    const warned = out.split('\n').find((line) => line.includes('repo list could not be composed')) || '';
+    assert.match(warned, /data[\\/]repos\.json/, `the warning names the file, got: ${out}`);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'the list as it was');
     cleanup(world.root);
   });
 

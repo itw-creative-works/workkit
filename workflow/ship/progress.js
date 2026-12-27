@@ -7,9 +7,9 @@
 const fs = require('fs');
 const path = require('path');
 const { runHooks } = require('../lib/hooks');
-const { readJsonOrNull } = require('../lib/read');
+const { readIfThere } = require('../lib/read');
 const { writeWhole } = require('../lib/write');
-const { isPlain, STATE_DIR } = require('../../hooks/mods/settings.js');
+const { isPlain, parseJson, STATE_DIR } = require('../../hooks/mods/settings.js');
 
 const PROGRESS = `${STATE_DIR}/ship.json`;
 
@@ -26,10 +26,11 @@ const sameShip = (a, b) => {
  * @param {string} root - the repo root
  * @param {object} inputs - the run's inputs (ship.js's parse)
  * @returns {{file: string, inputs: object, steps: object, hooks: object, resumed: boolean}}
+ * @throws {Error} a file that is there but cannot be read, named and left as it is
  */
 const loadProgress = (root, inputs) => {
   const file = path.join(root, PROGRESS);
-  const held = readJsonOrNull(file);
+  const held = parseJson(readIfThere(file));
   const resumed = isPlain(held) && isPlain(held.inputs) && isPlain(held.steps) && isPlain(held.hooks) && sameShip(held.inputs, inputs);
   const progress = {
     file, inputs, steps: resumed ? held.steps : {}, hooks: resumed ? held.hooks : {}, resumed,

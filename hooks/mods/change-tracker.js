@@ -27,7 +27,7 @@ const endsWork = (line) => onIssue(line)
 /**
  * Whether a Bash call reached an endpoint: one of its gh journal lines is a
  * `close`, or an `edit` adding status:qa or status:blocked, of an issue.
- * @param {object[]} lines the call's journal lines (the chain's `facts.lines`)
+ * @param {object[]} lines the chat's own journal lines of the call (the chain's `facts.lines`)
  * @returns {boolean}
  */
 export function endpointCall(lines) {

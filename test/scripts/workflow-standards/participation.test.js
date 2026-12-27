@@ -148,24 +148,25 @@ describe('standards.js: participation', () => {
     cleanup(repo); cleanup(home);
   });
 
-  test('a heal warns while the machine settings file is no JSON object, and is silent once it is one', () => {
+  test('case 36: a heal warns while the machine settings file has a fault, in settingsFault\'s words, and is silent once it has none: empty, {} or null', () => {
     const repo = makeRepo();
     const home = mkTmp('wf-std-');
     const file = path.join(home, 'settings.json');
-    const warning = /settings: (.+) is not a JSON object/;
-    for (const broken of ['{ not json', '[]']) {
+    const warning = /settings: (.+) (is not valid JSON: |is not a JSON object)/;
+    for (const [broken, fault] of [['{ "site": {}, }', 'is not valid JSON: '], ['[]', 'is not a JSON object']]) {
       fs.writeFileSync(file, broken);
       const { code, output } = runScript(repo, { workflowHome: home });
       assert.strictEqual(code, 0, `${broken}: a broken machine file never fails a heal`);
-      const named = (output.match(warning) || [])[1];
-      assert.notStrictEqual(named, undefined, `${broken}: it warns, got: ${output}`);
+      const [, named, words] = output.match(warning) || [];
+      assert.strictEqual(words, fault, `${broken}: it warns in those words, got: ${output}`);
+      assert.doesNotMatch(output, /unreadable or not valid JSON/, `${broken}: and in no others, got: ${output}`);
       assert.ok(samePath(named, file, process.platform), `${broken}: it names ${file}, got: ${named}`);
       // samePath reads a drive mount as its drive, so the spelling is its own check:
       // a person on Windows reads `D:/...`, never Git Bash's `/d/...`.
       assert.strictEqual(/^[A-Za-z]:/.test(named), IS_WINDOWS, `${broken}: the native spelling, got: ${named}`);
       assert.strictEqual(fs.readFileSync(file, 'utf8'), broken, `${broken}: the file is left as typed`);
     }
-    for (const fine of ['', '{}']) {
+    for (const fine of ['', '{}', 'null']) {
       fs.writeFileSync(file, fine);
       const { output } = runScript(repo, { workflowHome: home });
       assert.doesNotMatch(output, warning, `${JSON.stringify(fine)}: no warning, got: ${output}`);
@@ -222,10 +223,52 @@ describe('standards.js: participation', () => {
     fs.chmodSync(file, 0o000);
     const { stdout, stderr } = runScript(repo, { args: ['--state'] });
     assert.strictEqual(stdout.trim(), 'unreadable', `never a decline or a yes, stderr: ${stderr}`);
+    assert.match(runScript(repo, { args: ['--announce'] }).stdout, /settings\.json cannot be opened, so workkit is off in this repo; fix it or remove it$/m, 'said as a file that is there, never as none');
     const { code } = runScript(repo);
     assert.strictEqual(code, 0, 'exit 0');
     assert.ok(!fs.existsSync(path.join(repo, '.github')), 'healing nothing until it can be read');
     fs.chmodSync(file, 0o600);
+    cleanup(repo);
+  });
+
+  test('case 19: --enable and --decline on a settings file that is there and cannot be read: each fails naming the file, and leaves it as it was', {
+    skip: skipWithoutModes('a write-only file is still readable'),
+  }, () => {
+    const text = '{ "enabled": false, "keep": "me" }\n';
+    for (const flag of ['--enable', '--decline']) {
+      const repo = makeRepo({ settings: text });
+      const file = path.join(repo, W, 'settings.json');
+      // Write-only, so the read alone fails: a write over it would land.
+      fs.chmodSync(file, 0o200);
+      const { code, output } = runScript(repo, { args: [flag] });
+      fs.chmodSync(file, 0o600);
+      assert.notStrictEqual(code, 0, `${flag}: no answer was written, so it fails, got: ${output}`);
+      assert.match(output, /\.workkit[\\/]settings\.json/, `${flag}: it names the file`);
+      assert.strictEqual(fs.readFileSync(file, 'utf8'), text, `${flag}: the file as it was, its other key too`);
+      cleanup(repo);
+    }
+  });
+
+  test('case 13: a settings file that does not parse: --state prints unreadable, --announce its line, and the heal prints that line, writes nothing in the repo and exits 0', () => {
+    const broken = '{ "enabled": true, }\n';
+    const repo = makeRepo({ settings: broken });
+    const file = path.join(fs.realpathSync(repo), W, 'settings.json');
+    // Every path in the repo but git's own folder.
+    const held = () => fs.readdirSync(repo, { recursive: true }).filter((rel) => rel.split(path.sep)[0] !== '.git').sort();
+    const before = held();
+    assert.strictEqual(stateOf(repo), 'unreadable', 'the state');
+
+    const line = runScript(repo, { args: ['--announce'] }).stdout.trim();
+    const [, named, words] = line.match(/^(.+) is not valid JSON: (.+), so workkit is off in this repo; fix it or remove it$/) || [];
+    assert.notStrictEqual(named, undefined, `the one line, its fault and its end, got: ${line}`);
+    assert.ok(samePath(named, file, process.platform), `it names ${file}, got: ${named}`);
+    assert.match(words, /JSON at position/, `the parser's words say where, got: ${words}`);
+
+    const { code, output } = runScript(repo);
+    assert.strictEqual(code, 0, `the heal exits 0, got: ${output}`);
+    assert.ok(output.includes(`standards: ${line}`), `the heal says the same line, got: ${output}`);
+    assert.deepStrictEqual(held(), before, 'no file made in the repo');
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), broken, 'the settings file is left as typed');
     cleanup(repo);
   });
 

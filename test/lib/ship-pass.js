@@ -3,7 +3,7 @@
 // words, one per line, and a run's record, one form for every act (`usedLine`, `keptLine`, `recordOf`); a pass file made
 // readable and not writable; and the words of a refusal: a grant that could not be recorded (`isUnrecorded`), one another
 // call used first (`USED_FIRST`), and the sentence that ends every refusal for want of an owner word (`OPENS`).
-// Consumers: test/lib/ship-world.js, the suites githooks, script-shell, ship-deploy, ship, batch/go, identity/gh-shim,
+// Consumers: test/lib/ship-world.js, the suites githooks, script-shell-deploy, ship-deploy, ship, batch/go, identity/gh-shim,
 // identity/gate and identity/pass-write of test/scripts/, and ship-guard, findings-guard, owner-pass, reach-guard and
 // spec-guard of test/hooks/.
 

@@ -169,14 +169,16 @@ describe('proofHome: the keychain', { skip: process.platform !== 'darwin' && 'a 
   const assertOwnDefault = (w) => {
     const { said, err } = security(w.runEnv, 'default-keychain');
     assert.notStrictEqual(said, '', `a default keychain: ${err}`);
-    assert.strictEqual(path.relative(fs.realpathSync(w.home), fs.realpathSync(said)), 'Library/Keychains/login.keychain-db', 'the keychain in the run\'s home');
+    assert.strictEqual(path.relative(fs.realpathSync(w.home), fs.realpathSync(said)), 'Library/Keychains/proof.keychain-db', 'the keychain in the run\'s home');
   };
 
-  test('the default keychain under proofEnv is <home>/Library/Keychains/login.keychain-db, which never locks itself', () => {
+  test('the default keychain under proofEnv is <home>/Library/Keychains/proof.keychain-db, which never locks itself, and none there is named login', () => {
     const w = keychainWorld();
     assertOwnDefault(w);
+    const dir = path.join(w.home, 'Library', 'Keychains');
     // `security` says a keychain's settings on stderr.
-    assert.match(security(w.runEnv, 'show-keychain-info', path.join(w.home, 'Library', 'Keychains', 'login.keychain-db')).err, /no-timeout/, 'no time limit');
+    assert.match(security(w.runEnv, 'show-keychain-info', path.join(dir, 'proof.keychain-db')).err, /no-timeout/, 'no time limit');
+    assert.deepStrictEqual(fs.readdirSync(dir).filter((name) => name.startsWith('login')), [], 'macOS takes one named login for the person\'s own');
   });
 
   test('a password stored under proofEnv with no keychain named reads back there, and the caller\'s keychain does not hold it', () => {

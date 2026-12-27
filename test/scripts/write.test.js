@@ -87,6 +87,16 @@ describe('lib/write: editJson', () => {
     assert.deepStrictEqual(fs.readdirSync(dir), ['settings.json'], 'no temp file left beside it');
   });
 
+  for (const [name, text] of [['blank', '\n'], ['null', 'null\n']]) {
+    test(`a file that holds nothing (${name}) is edited from {}`, () => {
+      const { editJson } = require(WRITE);
+      const file = path.join(mkTmp('wk-edit-json-'), 'settings.json');
+      fs.writeFileSync(file, text);
+      assert.strictEqual(editJson(file, (value) => ({ ...value, held: Object.keys(value) })), true, 'the edit reports it wrote');
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { held: [] }, 'the change applied to {}');
+    });
+  }
+
   test('create: a missing file is made, holding what the change returned from {}', () => {
     const { editJson } = require(WRITE);
     const dir = mkTmp('wk-edit-json-');

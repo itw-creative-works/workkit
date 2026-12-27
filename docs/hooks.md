@@ -25,7 +25,7 @@
   - `WORKKIT_USER_DIR` moves it.
   - `hooksLogOf(env)` in `hooks/mods/log.js` is the path's one home, `hooks.log` in `userDirOf`'s folder: the module's writer (`logFires` in `hooks/engine.js`) asks it, and `workkit log` (`workflow/workkit/log.js`), its one reader, reads `kit.hooksLog`, which `kitOf` builds through it over the native machine folder.
 - It has one writer: the hooks module writes every fire of a dispatch through `logFires` in `hooks/engine.js`.
-  - That is one read and one whole-file write with `$.fs` per dispatch.
+  - That is one rewrite of the log with `$.fs` per dispatch (`rewriteLog`, below).
   - The line and the cap are `hooks/mods/log.js`'s.
 - The line is tab-separated: `<iso>\t<hook>\t<event>\t<session_id>\t<cwd>\t<verdict>`.
   - The time is in UTC.
@@ -50,7 +50,13 @@
 - `WORKKIT_HOOKS_OFF=1` leaves no line.
 - A log past 10,000 lines is cut to its last 5,000 before the next line is added.
 - A write that fails never stops the hook.
-- The module's write is a read and a whole-file write, since `$.fs` has no append.
+- The module's write is a read and a whole-file write, since `$.fs` has no append. The write empties the file before it fills it, so a read in between finds it empty or cut short.
+  - `rewriteLog($, path, change)` in `hooks/engine.js` is that write, with two rules for a bad read:
+    - a read the engine refuses, but for a file that is not there, leads to no write (`readIfThere` beside it);
+    - a text that is empty, or ends in the middle of a line, is read again, each time after a short wait (`pause` beside it), so another session's write can end: `REWRITE_READS` (5) reads in all.
+      - A log that reads whole at once waits for nothing.
+      - A text still empty or cut after the last read is taken as it stands, a cut last line given its line end. So a log another session was still writing by then starts over.
+  - The model picker's debug log (§ `manager:resolver`) is written through it too.
   - Fires of one session are written in order, one at a time, so none loses a line; fires of two sessions in the same instant may lose one, which the log accepts.
 - `workkit log` prints the last 40 lines, `-n <N>` that many, and `--follow` keeps printing new ones.
 
@@ -332,7 +338,7 @@
     - It holds the crew record's folder and path (`crewRecordDir`, `crewRecordPath`).
     - It holds the marker write that says its own failure (`writeOrSay`), one owner line naming the hook and the path, which `workflow:batch` and `workflow:crew` write through.
   - `text.js`: the small text rules, `chomp` (the text without its trailing newlines, as a shell's `$(...)` takes a program's output), `slashed` (a path's text with each `\` made `/`) and `lowered` (ASCII letters lowered, as `LC_ALL=C tr` folds them, which `safety:findings-guard` and every owner-word pattern `wordsIn` matches read through, § Owner words).
-    - Beside them `goneError(message)`: whether a `$.fs` rejection says the path is not there or is no folder, `: ENOENT` or `: ENOTDIR` in its message, the one place the engine puts the cause's code. `entriesIn` in `hooks/engine.js` and the noun's `gone` read it.
+    - Beside them `goneError(message)`: whether a `$.fs` rejection says the path is not there or is no folder, `: ENOENT` or `: ENOTDIR` in its message, the one place the engine puts the cause's code. `entriesIn` and `readIfThere` in `hooks/engine.js` and the noun's `gone` read it.
     - `wordsOf` is the whitespace word split a batch's name and description, the CHANGELOG lint's word cap, the version stamp's folders and the tower's port list read.
     - `outputCut` is the stderr line of a run failed for output past the cap, which `runRead` in `runs.js` (the engine's `run`, and the noun's `runRead`) and `workflow/lib/io.js`'s `run` share.
     - `firstErrLine(stderr, fallback)` is a failed program's cause, its first stderr line trimmed, else the fallback: `ghSaid`, `errLine` (`workflow/lib/say.js`), the reach-guard's node read and the release-taken lookups read it.
@@ -372,10 +378,15 @@
   - Missing or unparsable defaults throw an error naming the file.
   - A sync `read` answers the view, an async one a promise of it.
 - `settingsFaults(read, { kit, root, user })` sits beside it, from the same walk and with the same call shape.
-  - It answers one `{ file, key, line }` for each layer file whose text is neither empty nor a JSON object (`key` null).
+  - It answers one `{ file, key, line }` for each layer file whose text has a fault, in `settingsFault`'s words (`key` null).
   - It answers one for each value set aside over an object (`key` its dotted path).
   - `line` is the sentence naming it.
   - `faultsUnder(faults, prefix)` keeps the faults whose key is `prefix` or under it.
+- `settingsFault(text)` beside them is why one settings file cannot be read, the words that follow its name in a line, and their one home.
+  - They are `cannot be opened`, `is not valid JSON: <the parser's words, on one line>` or `is not a JSON object`; null for a text that is blank, `null` or a JSON object.
+  - `repoFlag` in `hooks/mods/gate.js` asks it for `unreadable`.
+  - These put the file's name before its words: `settingsFaults`, `fileFault` and `repoOwnSettings` in `workflow/lib/settings.js`, and the refusal of `editJson` in `workflow/lib/write.js`.
+  - Through `fileFault` go the lines on a repo's file (`repoFault`), and the machine's file at the heal's report, setup's publish question, the publish and the token client.
 - Five readers act on the faults:
   - `docs:session` names every one at session start, a `settings: <line>` line each, through `rootFaults`.
   - `safety:proof-guard` adds the lines to the qa flip's notes: the repo file's faults and those under `proof`, through `rootFaults`.
@@ -391,6 +402,7 @@
   - `tests.budget` (the commit gate);
   - `tests.check` (`workflow/lib/detach.js`, the minutes between the supervisor's checks of a run, default 5);
   - `batch.maxBatches` and `batch.maxSize` (`workflow/batch/add.js`, and `maxSize` alone for a claim, `claimCap` in `workflow/batch/lib.js`, both through `batchCap` in `hooks/mods/settings.js`, the most batches not complete the plan holds and the most issues one batch holds);
+  - `snapshot.keepDays` (`sweepSnapshots` in `workflow/lib/snapshot.js`, through `snapshotDays` in `hooks/mods/settings.js`, the days the daily cleanup keeps a snapshot nobody claimed, default 7: § `workflow:snapshot`);
   - `logs.dir`, the folder a repo's logs go to, default `.workkit/logs`: [`project-state.md`](project-state.md) § The model, its logs bullet;
     - Its one reader is `logDirOf` in `hooks/mods/settings.js`. The commit gate's `logPlaceOf` places every repo log through it, `workflow/lib/run-paths.js` included.
     - `safety:workkit-guard` and `safety:script-write` read it for the repo's own log folder.
@@ -404,7 +416,7 @@
   - `site.repo` (`docs:session`, `tower/api/lib/repos.js` and `summaries.js`, `workflow/publish/site-repos.js`, `jobs/morning/brief/cc-news.js`).
     - Each reads it through `homeSlugOf` in `hooks/mods/settings.js`, the scripts by way of `homeSlug` in `workflow/lib/settings.js`.
 - No reader parses a settings file outside the loader but one, `repoOwnSettings(root)` in `workflow/lib/settings.js`, for `ci.windows`.
-  - It reads the repo's own file alone, on a CI runner, which has no machine file: `{ settings }`, `{}` for no file or a blank one, or `{ fault }`, `.workkit/settings.json is not valid JSON: <message>` or `.workkit/settings.json is not a JSON object`.
+  - It reads the repo's own file alone, on a CI runner, which has no machine file: `{ settings }`, `{}` for no file, a blank one or `null`, or `{ fault }`, `.workkit/settings.json` and `settingsFault`'s words.
   - `.github/scripts/ci-os.js` reads `ci.windows` through it (`true` or `false`, default `false`, the runners the suite fans out on).
   - `.github/scripts/ci-hooks.js` reads CI's `beforeInstall` and `afterInstall` through the loader instead, as `runHooks` reads every event, each entry passing the one check (`commandsOf` in `workflow/lib/hook-entries.js`).
   - Both run on the kit's Node (`WORKKIT_NODE`, which `.github/scripts/ci-env.js node` writes), and each hook command on the repo's.
@@ -656,7 +668,7 @@
     - It is no answer with an asked `deploy` left out or anything else, with a list that is no list, or, with anything open, with an `asks` left out or that is no object of `yes`, `no` and null. A key left out of `asks` is an ask he did not answer.
 - The kit waits for the reader (`askUntilRead`, both readers' one loop): one try has 60 seconds (`TRY_LIMIT_MS`), and a try that is no answer is made again after a pause, until the read has taken two minutes (`READ_LIMIT_MS`). An answer ends it at once.
   - The pauses grow: 1, 2, 4 and 8 seconds, then 15 each (`RETRY_PAUSES`), so an API that refuses every call at once gets eleven tries. A pause that would pass the two minutes ends the read instead, and the last try gets only what is left of them.
-  - Claude Code stops a hook's own 10 seconds while a call of the engine runs, but not through a `$.clock` wait. So a pause is a run of `node` that only waits (`clockOf` in `hooks/register.js`).
+  - Claude Code stops a hook's own 10 seconds while a call of the engine runs, but not through a `$.clock` wait. So a pause is a run of `node` that only waits (`pause` in `hooks/engine.js`, which `clockOf` in `hooks/register.js` hands the readers).
     - One that cannot start is no pause, so the list of pauses bounds the tries too: eleven at most.
   - His interrupt ends the read at once, a pause with it (the event's `next.signal`): it is a read with no answer. Claude Code starts no program after it, so nothing of that message is recorded, and one owner line says so.
 - The prompt waits for a stop still running and for each message of his before it (`duringPrompt` in `hooks/mods/stops.js`), before anything of the owner's message is read. So it finds every question of that reply recorded, and carries the stop's notes.
@@ -724,7 +736,7 @@
 
 | Hook | Event | What it does |
 |---|---|---|
-| `workflow:standards` | `classic.SessionStart`, and after a Bash call, an Edit or a Write | The daily heal in a participating repo, `workkit update --auto`, the start of the machine's daily cleanup of the kit's own leftovers, and the setup pester above every gate; with `autoEnable` on, workkit set up in the repo worked in, and in the plain folder a chat started in at its first file |
+| `workflow:standards` | `classic.SessionStart`, and after a Bash call, an Edit or a Write | The daily heal in a participating repo, `workkit update --auto`, the start of the machine's daily cleanup, a line on an unreadable settings file, and the setup pester above every gate; with `autoEnable` on, workkit set up in the repo worked in, and in the plain folder a chat started in at its first file |
 | `docs:state-check` | `classic.SessionStart`, and after a Bash call | Announces open `status:inbox` issues, open issues out of the issue format for the chat to rewrite, a non-empty `.workkit/capture.md`, a repo `CLAUDE.md` to delete, rename or merge, an AGENTS.md over its line or density budget; empties the cached inbox counts after a gh call that changes one |
 | `workflow:reload-guard` | `classic.SessionStart` + `classic.UserPromptSubmit` | Nags once when a surface that loads at session start has changed: the case `/reload-plugins` exists for; tells once, in chat, each plugin in use whose version or release changed since the session started |
 | `manager:resolver` | `agent.spawn` | Supplies each crew spawn's model from `manager/resources/ladder.json` and the session's own model |
@@ -752,7 +764,7 @@
 | `safety:script-write` | `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) | After a Bash call, runs the five write checks an Edit gets on each file the call changed on disk, a failed check a notice, and names an entry changed at the top of `.workkit/` outside its closed list, never blocking |
 | `safety:issue-guard` | the `gh` shim | Blocks a `gh` call whose outbound text carries a local `.env` value or a token-shaped string |
 | `safety:reach-guard` | the `gh` shim | Blocks a new issue or pull request (graphql: by its Repository ids) on a repo not the session's own (or its public pair) until the owner approves the ask or names the repo, one creation each, or his message says a step's word that writes there (`triage`, a checkpoint, a ship); the home repo only on his yes to an ask; other writes run |
-| `safety:proof-guard` | the `gh` shim | Blocks the flip to `status:complete` and the `gh issue close` of an issue carrying no `Proof:` comment, and the flip to `status:qa` while a package owning a touched test file has no green `npm test` recorded on its own id, the code it can see (§ `safety:proof-guard`, the package id bullet), a package the settings list under `proof.rootOnly` excepted |
+| `safety:proof-guard` | the `gh` shim | Blocks the flip to `status:complete` and the `gh issue close` of an issue carrying no `Proof:` comment, and the flip to `status:qa` while a touched test file ran in no green `npm test` recorded on its package's own id, the code it can see (§ `safety:proof-guard`, the package id bullet), a package the settings list under `proof.rootOnly` excepted |
 | `safety:spec-guard` | the `gh` shim, and `tool.call` (a GitHub tool) | Blocks the filing of an issue that is not in the issue format, the edit that would leave one out of it, and the flip that starts work on one that is not, naming each miss, on a repo that takes part; sends an issue written through graphql or a GitHub tool of the agent's own back to `gh` |
 | `safety:capture-guard` | `tool.call` (Bash, Edit/Write, Read/Grep) | Gates `.workkit/capture.md` in both directions: the owner's surface, whose one sanctioned touch is the triage drain |
 | `safety:background-guard` | `tool.call` (Bash), `classic.SubagentStop` and `classic.Stop` | Refuses a subagent's background Bash call, sends a subagent's stop back once while a command it started still runs, and names in a note at the manager's stop each command a subagent left behind |
@@ -761,7 +773,7 @@
 | `safety:workkit-guard` | `tool.call` (Edit/Write) | Blocks a write making an entry at the top of `.workkit/` outside its closed list, one in `.workkit/agents/` but a kit agent's `<name>.md`, one of the flat `.workkit/state/session.md` or `.workkit/state/batch.json` or a `session.md` the chat does not hold, and one of a work folder's batch plan or a `workkit-*` workflow |
 | `safety:work-guard` | `tool.call` (Edit/Write), the `gh` shim, the kit's creates | Blocks a chat's first work step while it holds no work folder: a write in an opted-in repo outside its own `.workkit/`, a `gh issue create` or `gh pr create`, and the kit's own (`issue create`, `public intake`, the ship's merge); the fix is show, take or start a folder, say which (a subagent: report) |
 | `workflow:snapshot` | `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) | Copies the repo folder when an issue moves to `status:building`: the snapshot `workkit proof red` runs against |
-| `workflow:public-mirror` | `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) | After a `gh issue edit` the gh journal shows adding a `status:` label in a repo paired with a public one, copies that status onto each named issue's public issue, never blocking |
+| `workflow:public-mirror` | `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) | After a `gh issue edit` of this chat's own that the gh journal shows adding a `status:` label in a repo paired with a public one, copies that status onto each named issue's public issue, never blocking |
 | `workflow:work` | `classic.SessionStart`, `classic.UserPromptSubmit` and `session.end` | Gives each chat one work folder, `.workkit/state/<work>/`, holding its `session.md`, its batch plan and a plugin's per-work file: takes one at session start before any other read, says at each prompt while the chat holds none, releases it at the end, deleting it when empty |
 | `workflow:batch` | `classic.UserPromptSubmit`, `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash), and `classic.Stop` | Keeps the batch plan of the chat's work folder, the owner's display and the manager's work order, read by no gate: sets each batch's status, drops a shipped one, gives each prompt the batch line led by its work folder's name, notes a reply lacking it |
 | `workflow:crew` | `classic.SessionStart`, `classic.UserPromptSubmit`, `classic.Stop` and `session.end` | Keeps the session's crew record in the machine folder, its project root, transcript, model and effort, which the tower lists the machine's live sessions from; in every folder, never a context or a note |
@@ -769,7 +781,7 @@
 
 - **`workflow:snapshot`**, the row's detail:
   - The copy includes gitignored files, and leaves out each package's `node_modules` and the kit home's markers and ignored paths.
-  - It copies when the gh journal shows an issue moved to `status:building`.
+  - It copies when the gh journal shows this chat moved an issue to `status:building`.
   - It removes the copy at a release (a complete flip, or a close) that leaves none of the issues it was taken for unfinished.
   - A block or a qa flip keeps it, and so does a proof still reading it.
 
@@ -862,7 +874,12 @@
     - A guard's verdict may carry `say` beside `context`: the owner line is each verdict's `say`, or its `context` when it gives none (`runChain`'s `say`), and Claude still gets every `context` whole.
     - `docs:change-tracker` alone gives one, its reason line; every other guard's owner line is its context.
   - A Bash call that exited non-zero fires only `PostToolUseFailure`.
-  - The facts carry `lines`, `since`, `roots` and `session`, and no command text (`bashFacts`). The opt-in is § Where every hook stands down's.
+  - The facts carry `lines`, `allLines`, `since`, `roots` and `session`, and no command text (`bashFacts`). The opt-in is § Where every hook stands down's.
+    - `lines` is the chat's own `gh` writes, the ones a guard acts on, so each write is acted on by one chat.
+      - A line is another chat's only when it and the chain both name a session and the two differ. In doubt it is the chat's own.
+      - A chat's agents run in its session, so their writes are its own. A `claude -p` it starts has a session and hooks of its own.
+      - A write made in a background command is read only when the chat that made it runs another Bash call at that moment.
+    - `allLines` is every line read, whoever wrote it. `workflow:batch` alone reads it, since another chat can move an issue its plan lists.
     - `session` is the chain's own session id, null for none; `workflow:batch` hands it to its program, which reads it only to decide who places a claim no plan lists.
     - It hands the io's `write` too (in the module the engine's quiet write before a call and `ioLoud`'s, which rejects, after one; the Node io's in the shims): `docs:change-tracker` writes its fingerprint marker through it. A marker's locked edit goes through `editMarker`.
   - `callSince` in `hooks/mods/guards.js` reads the call's record from the event's session's store and drops its name before any journal is read. No record (none stored, or one already read): no lines, no `since` and no roots.
@@ -900,7 +917,8 @@
     - For `agent.spawn` and the Agent tool's `classic.PreToolUse` it is the session's folder.
   - It opted in when `<root>/.workkit/settings.json` exists, parses, and its top-level `enabled` is `true` (`settingsOptedIn` in `hooks/mods/gate.js`).
     - `settingsOptedIn` is `repoFlag(text) === 'true'`. `repoFlag`, beside it, is the repo flag's one rule: `true`, `false`, `absent` or `unreadable`, the heal's state answer read off it.
-    - It parses the whole text once, so a whole object before a broken tail does not parse.
+    - It parses the whole text, so a whole object before a broken tail does not parse.
+    - `unreadable` is a text `settingsFault` names a fault of (§ Platforms).
     - A nested `enabled` changes nothing.
     - An empty file, a file with no key and text that does not parse are all off.
   - `workflow:standards` and `workflow:reload-guard` are exempt.
@@ -1064,7 +1082,7 @@
   - A failure of any of it goes to the debug log, and never blocks a call, a write or a session start.
 - Runs the engine's heal in a participating repo, once per repo per day.
   - The call is `node workflow/standards.js <root>` under `WORKKIT_QUIET=1` and `WORKKIT_AUTO_HEAL=1`, through `$.process.run`; the hook starts no `bash`.
-    - The participation read before it is `node workflow/standards.js --state <root>`, and an undecided repo's offer `--announce <root>`; the setup pester's plugin cache read is `--in-cache` (below).
+    - The participation read before it is `node workflow/standards.js --state <root>`, and `--announce <root>` prints an undecided repo's offer, or an unreadable one's line; the setup pester's plugin cache read is `--in-cache` (below).
       - `--announce` runs under `WORKKIT_AUTO_HEAL=1` too, so each GitHub read of the wait line ends within `GH_TIMEOUT_MS`, and a `gh` that hangs never holds a session start.
   - It runs under that call's ten-minute ceiling, past the heal's worst case.
   - What the heal writes: `workflow/README.md`. The standard it heals to: the spec § Enforcement.
@@ -1080,6 +1098,11 @@
   - Their indent and glyph are stripped before the report goes into the session's context (`engineLines` in `hooks/mods/standards.js`).
   - A heal that exits non-zero is reported as unfinished and retries next session. Only a clean one writes the day's mark.
   - An undecided repo hears one offer and is never written to, but for the setup `autoEnable` turns on (above).
+- In a repo whose `.workkit/settings.json` is there and cannot be read, workkit is off, whatever the file held, and each session start says so in one line. Nothing in the repo is written.
+  - The line names the file and its fault: `<file> is not valid JSON: <the parser's words>, so workkit is off in this repo; fix it or remove it` (`unreadableLine` in `workflow/lib/settings.js`).
+  - The owner gets it on screen after `workflow:standards: `, since nothing else would tell him, and the agent gets the line itself.
+  - A chat that moves into such a repo later gets both too, after its first call there (`afterCallStandards`), once per repo and chat; a repo a session start named is not named again after a call. That call starts no heal.
+  - Every other hook, the shims and git's hooks stay off there and say nothing.
 - The same daily run calls `workkit update --auto`, the machine-side upkeep, under the same ceiling: `node <engine>/workkit.js update --auto`, once, when that file exists.
   - It updates a schedule a human already installed, and installs no schedule fresh.
   - It links the `workkit` command and the `gh` shim into an existing `~/.local/bin`.
@@ -1136,7 +1159,8 @@
   - A `gh` that is missing, fails or runs out of time is a silent skip.
   - The count is cached about 30 minutes per repo (`inboxCacheDir`, one file per session folder), silence and a non-empty count alike, so a session inside the window makes no `gh` call.
 - A gh call that changes an inbox count empties every cached count, so the next session start asks GitHub again.
-  - It is the hook's guard on the chain after a Bash call (`inboxGuard` on `POST_BASH_GUARDS`, after `workflow:batch`), reading the call's gh journal lines: an edit adding or removing `status:inbox`, or a close, reopen, transfer or delete.
+  - It is the hook's guard on the chain after a Bash call (`inboxGuard` on `POST_BASH_GUARDS`, after `workflow:batch`), reading the chat's own gh journal lines (`facts.lines`): an edit adding or removing `status:inbox`, or a close, reopen, transfer or delete.
+    - Another chat's write needs nothing here: that chat empties the same counts.
   - Every count, not one repo's: a count is kept per session folder, which a journal line's folder need not be, and an emptied count costs one `gh` read at the next session start.
   - A count that cannot be emptied keeps its window. The guard never blocks and adds no context.
 - **The look** finds the open issues out of the issue format, one written on GitHub's own page above all, and hands them to the chat that starts, with no word of the owner's.
@@ -2462,9 +2486,11 @@
   - A file in no such folder is the root's, `.`.
 - The flip passes when either of these holds:
   - the suite record holds this tree, since a green whole root run covers every package (`suiteProved`);
-  - the package record holds a line `<id> <pkg>` for every package that owns a touched test file, each on that package's own id (`pkgProved`).
+  - the package record covers every touched test file, each by a line of its own package on that package's own id (`pkgProved`):
+    - `<id> <pkg>`, a whole run's, covers every file of the package;
+    - the same with a tab and a path after it for each path of a narrowed run covers those files, and every file below a folder among them.
 - Each package must hold its own line: the root's `.` never covers a nested package's file, nor a nested package's line the root's.
-- A package with no line blocks the flip, listing each such package with its touched files as a hint, never a ready command.
+- A touched test file with no green run blocks the flip. The block counts and lists those files alone, under their package, as a hint, never a ready command.
   - The block asks for that package's own tests: `npm test -- <files>` run from its folder, with the paths in the form its runner takes.
 - A repo can declare the packages whose proof is the root run alone: `.workkit/settings.json` takes `"proof": { "rootOnly": ["packages/backend"] }`.
   - The values are folders relative to the repo root, `.` for the root.
@@ -2474,7 +2500,9 @@
   - A repo settings file that adds nothing, or a value of its own or under `proof` that the merge set aside, is named the same way (`settingsFaults`).
   - The declared package's proof is still the root `npm test` before the commit.
   - The full-suite hold on that run (`suiteHold` in `workflow/lib/hold.js`) is unchanged.
-- The guard writes no record: npm's script shell (`workflow/script-shell.js`) writes the package record for every green `test` event but the bare root run, on the package's own id, unless `CI` is set or the runner's `--filter` left cases out (spec § The proof; the record's lines, its lock and its writer `writePkgRecord`: `workflow/README.md`, the `lib/records.js` entry).
+- The guard writes no record: npm's script shell (`workflow/script-shell.js`) writes the package record for every green `test` event but the bare root run, on the package's own id.
+  - It writes none with `CI` set, under the runner's `--filter`, or for a run given a word that names no file or folder of the package (spec § The proof).
+  - The record's lines, its lock and its writer `writePkgRecord`: `workflow/README.md`, the `lib/records.js` entry.
   - The guard reads it at `pkgMarkerPath` in `hooks/mods/markers.js`.
 - A package's id is the working tree less the workspace packages it neither is, holds, sits in, nor depends on, directly or through other workspace packages.
   - A workspace package whose folder holds a kept one's folder is kept too.
@@ -2491,7 +2519,7 @@
   - It runs with the variables the gate read (HOME, PATH and TMPDIR among them), under the gate's own Node (`workflow/lib/io.js`), whatever node PATH holds.
   - An edit voids only the records of the packages that can see it. An edit undone byte for byte is the recorded id again.
   - A tree that cannot be hashed blocks the flip, naming the cause.
-- A package with no line whose own id the child still keyed to the whole tree gets one sentence after the block's head.
+- A blocked package whose own id the child still keyed to the whole tree gets one sentence after the block's head.
   - That sentence is its `workspaces:` stderr lines, in order, as they are (`note` of `treeHash` in `hooks/mods/suite.js`).
 - A file under a `test`, `tests` or `__tests__` folder that is not test-shaped (a helper such as `test/lib/harness.js`, a data file) is never required.
 - Nor is a test file the root owns while the root has no test script, since no `npm test` there can record a run.
@@ -2615,37 +2643,52 @@
   - A green proof from that snapshot says so in one line before its verdict, naming each named path the snapshot's `paths` held.
   - `workkit proof red --head` proves red against the last commit and reads no snapshot ([`agents.md`](agents.md) § Crew sizing).
 - It reads the gh journal lines the call left, each `{ ms, verb, sub, repo, numbers, add, remove, cwd, session }`, never the command text. The post-call row states the read. On the opt-in, it follows § Where every hook stands down, the Bash call that already ran. So a claim in another opted-in repo is read, whatever `cd`, subshell or script led there.
-- The read crosses sessions: a line another session's `gh` write left during the call is read too.
-  - Two sessions in one repo already read each other's lines this way.
-  - `workflow:batch` reads them too, each under the session that made its `gh` call, the line's `session` (§ `workflow:batch`, feed one).
-  - A repeat mirror sets the same label.
-  - A repeat claim after the first take finished keeps the snapshot (the re-claim rule below).
-  - One that lands while the first take still copies starts a second take.
-  - The take's race rule decides which copy stays: the second to move in records its numbers on the winner and removes its own copy (`swap` in `workflow/lib/snapshot.js`).
+- It acts on the chat's own claims and releases (`facts.lines`, § The hooks module, the post-call row's detail): with several chats open, one claim is one take.
+- One take of a repo runs at a time (`take` in `workflow/lib/snapshot.js`), so claims made at one moment make one copy:
+  1. It writes its numbers to `<dir>.waiting`, one a line, `<dir>` the repo's snapshot folder.
+  2. It waits for the lock `<dir>.take`, held to the take's end. Each ask waits up to five seconds (`takeLock`) and takes over a lock whose process is gone.
+     - The wait has no limit but the hook's 600 seconds.
+  3. With the lock it looks before it copies, and joins the snapshot there, copying nothing, in two cases:
+     - it is another one than when the take started, so the take it waited for made it;
+     - GitHub shows one of its issues still at `status:building`.
+  4. Else it copies, and moves the copy into place.
+     - When an issue was claimed on the old snapshot since the look, that one stays instead: it takes every number, and the copy is removed (`swap`). The chat of that claim may have edited meanwhile, so the copy can hold its work.
+  - A join, and a copy moved into place, record every waiting number on the snapshot's `issues` list and remove `<dir>.waiting`.
+  - A take that fails or is ended leaves its numbers there. The take under way records them, else the next one of the repo.
+  - A take ended by a `SIGKILL` off Windows leaves its copying program running to its end, so the next take copies beside it.
+  - A lock names its holder by process number. When a killed take's number goes to another program, the lock reads as held until that program ends, and a claim meanwhile ends at the 600 seconds with the notice.
 - Beside the copy it records `head` (the HEAD it was taken at, one sha line), `paths` (the working-change list at that moment, NUL-separated, as `workingPaths` reads it) and `issues` (the claimed issue numbers, one a line).
   - And `repo`: the repo's root on line one, and on line two the `owner/name` the claim named, empty for the folder's own repo.
 - One snapshot per repo. A claim while it is live adds its issue numbers and leaves the copy alone.
   - An add that fails, as when the snapshot went at that moment, falls through to a take, so a claim never ends with no snapshot unless the take fails too.
-- A snapshot whose recorded issues have all left `status:building` is stale, and a claim of a number it does not record replaces it; a claim of a number it already records keeps it, stale or not, so a re-claim after a block never swaps in a tree that already carries the edits.
+- A snapshot whose recorded issues have all left `status:building` is stale, and a claim of a number it does not record replaces it; a claim of a number it already records keeps it, stale or not, so a re-claim after a block never swaps in a tree that already carries the edits. That holds while another claim's copy runs too (step 4 above).
+  - Once the age limit (below) took it, a re-claim takes a new one of the tree as it stands, edits included. The proof then names those paths before a green, and `workkit proof red --head` proves red against the last commit.
 - A release is the flip that ends the work: an add of `status:complete`, or a `gh issue close`.
-  - On one, while a snapshot is there, the engine judges that snapshot by the issues it was taken for, all read in one issues read (`whyKept` in `workflow/lib/snapshot-judge.js`).
+  - On one, while a snapshot is there, the engine judges that snapshot by the issues it was taken for, all read in one issues read (`snapshotVerdict` in `workflow/lib/snapshot-judge.js`).
   - It goes once every one of them is closed or at `status:complete`. Another issue of the repo does not hold it.
   - It stays when it cannot be sure: GitHub gives no answer for one of them, the `issues` list is empty or unreadable, or its repo is not known.
   - It stays while a proof reads it (the use marks, below), and when an issue was claimed on it while GitHub was asked.
   - The daily cleanup asks the same judge about every snapshot on the machine (§ `workflow:standards`).
-    - There a snapshot whose repo folder is gone goes too, once its last claim is over 7 days old, since a moved folder may come back. Until then the log names it, kept, `its repo is gone`.
+    - It alone also goes by age: `snapshot.keepDays` of the snapshot's repo, 7 days unless a settings file says otherwise (`snapshotDays` in `hooks/mods/settings.js`), counted from the last claim, the time of the `issues` file.
+      - Past it a snapshot goes though its issues are still open, as at `status:qa`. The log says `nobody claimed it for <n> days`, `<n>` the setting.
+      - It stays while one of them is at `status:building`, since that work still proves against it, or while GitHub gives no answer for one.
+      - One whose `issues` list is empty goes by its age alone; one whose list cannot be read stays.
+      - `false` is no age limit. Any other value that is no number above 0 keeps that snapshot, and its line in the log is the fault.
+      - Once it is gone, the next claim in that repo takes a new one, and `workkit proof red --head` needs none.
+    - There a snapshot whose repo folder is gone goes too, once its last claim is over 7 days old whatever that setting says, since a moved folder may come back. Until then the log names it, kept, `its repo is gone`.
     - With the folder above the repo gone as well (a disk not mounted), it stays.
     - A snapshot with no `repo` file is matched to the roster repo whose SHA-1 is its name.
 - An add of `status:qa` is not a release.
   - A failed check sends the work back while the label stays at `status:qa`.
-  - The fix round's verifier proves red against the same snapshot.
+  - The fix round's verifier proves red against the same snapshot, or against the last commit once the age limit took it.
 - Nor is a `--remove-label status:building` that adds neither (a block, a re-spec).
 - Each leaves the snapshot alone and calls no `gh`, as does every call that is neither a claim nor a release.
 - A snapshot stays while any issue it was taken for is open short of `status:complete`: at `status:qa` for a fix round, or blocked or sent back for its next claim.
+  - Only the daily cleanup's age limit (above) takes one sooner.
   - One whose work ended with no journaled complete flip or close (a close on the web, a close by a commit's trailer) goes at the daily cleanup.
 - The stale check reads `status:building` alone. So a claim made while the work waits at qa replaces the snapshot.
   - The new one records the old one's unfinished issues beside the claimed ones, any GitHub gave no answer for among them, so it stays until they are done too.
-  - When the old one was claimed again while GitHub was asked, the new one takes every issue it records, since the answer was about the work before that claim.
+  - GitHub is asked about them once, before the copy. A claim made on the old one since then keeps it, and no new one takes its place.
   - A later fix round at qa proves red against that newer one, which holds the first round's edits and not the fix.
 - Only a claim of a new number replaces a stale snapshot; a re-claim of a recorded number keeps it.
 - The repo is the one the journal line names:
@@ -2669,11 +2712,12 @@
 - Every other `node_modules` is data inside an ignored folder and is copied as it is, bytes and links alike.
   - So a code-signed app bundle in a download cache stays sealed.
 - The take builds the whole snapshot (`head`, `repo`, `paths`, `tree/`, then `issues`) in a sibling folder `<dir>.XXXXXX` and moves it into place last.
-  - So two claims racing on one repo never leave a half tree under the final name.
+  - So a take cut off never leaves a half tree under the final name.
   - A failed take removes the sibling, keeps any snapshot already there, and is a notice naming the error.
+    - One that cannot write its numbers copies nothing: `could not write beside <dir>`.
   - An old snapshot is renamed to a `<dir>.XXXXXX` sibling first and removed once the new one stands. One that cannot be removed stays there, named in a notice.
   - While a proof still reads the old one, the take waits for it up to two minutes, then keeps the old one with the notice `could not replace the snapshot at <dir>`.
-  - A take ended by `TERM`, `INT` or `HUP` exits 143, 130 or 129 once its current step is done, its sibling gone.
+  - A take ended by `TERM`, `INT` or `HUP` exits 143, 130 or 129 once its current step is done, its sibling gone. One that waits for its turn ends at its next ask, within about five seconds.
   - A sibling older than 10 minutes that nobody uses, left by a take ended without a signal it can catch (a `SIGKILL`) or by a removal cut off, goes at the repo's next take or the daily cleanup.
     - A link standing where one would be is left alone.
 - Whoever uses a snapshot, its sibling or a proof run folder leaves an empty file in it, `used.<pid>`, while it does (`markUse` in `workflow/lib/in-use.js`), and no drop, claim or sweep takes a folder in use:
@@ -2683,7 +2727,8 @@
   - and every proof run, in its own run folder.
   - The file counts while its process runs, so a killed one uses nothing. A pid another program took over since reads as in use, and so does a folder that cannot be read: the folder stays for another day.
 - A lock keeps a use and a removal from crossing: the mark of a snapshot's use, and the last check ahead of a snapshot's or a sibling's removal, are each made under `<dir>.lock` (`locked` in `workflow/lib/snapshot.js`, over `takeLock`).
-  - The one exception: a proof that cannot get the lock in five seconds (`takeLock`'s wait) marks its use without it. A removal never goes ahead without the lock.
+  - Each write to an `issues` list and to `<dir>.waiting` is made under it too. It is held for moments, where `<dir>.take` is held through a copy.
+  - Two go ahead when they cannot get it in five seconds (`takeLock`'s wait): a proof marking its use, and a claim writing its numbers. A removal never goes ahead without the lock.
   - A snapshot is renamed aside under it, and the long delete runs after, so one cut off halfway never leaves half a snapshot under the final name.
 - The fill that turns a folder into a runnable copy is `fillCopy(src, root, dest, only)` in `workflow/lib/tree-copy.js`.
   - `dest` is filled from the folder `src`, only the named paths when any are given.
@@ -2699,7 +2744,7 @@
 - A failed Bash call (exit non-zero) fires `classic.PostToolUseFailure` and no `classic.PostToolUse`, so the hook runs on both, reading the journal alike: a `gh` write that landed has its line whatever the call's exit, and one that failed has none.
 - Never blocks: neither Bash chain refuses, a failed copy or GitHub read included.
 - The logic is `snapshotPlan({ lines, cwd, roster, run, read, env, pluginRoot })` in `hooks/mods/snapshot.js`.
-  - `lines` is the journal lines past the lengths the call's record holds (§ The hooks module, `callSince`).
+  - `lines` is the chat's own journal lines past the lengths the call's record holds (§ The hooks module, `callSince` and `bashFacts`).
   - It answers a list of steps, one per line that claims or releases: `{ take, issues, repo }`, `{ drop, repo }` or `{ note }`.
   - The list is empty for a call that does neither.
   - It asks GitHub nothing: every release is a drop step, and the engine judges whether the snapshot goes.
@@ -2709,7 +2754,7 @@
 ### `workflow:public-mirror`: classic.PostToolUse and classic.PostToolUseFailure (Bash)
 
 - Keeps a paired public issue's label in step with its private issue (`docs/project-state.md` § Capture).
-  - It acts after a Bash call whose gh journal lines (read as `workflow:snapshot` reads them) record an issue `edit` adding any `status:` label.
+  - It acts after a Bash call whose gh journal lines, the chat's own as `workflow:snapshot` reads them, record an issue `edit` adding any `status:` label. So one status move is one mirror, however many chats are open.
   - It runs the engine's `public/mirror.js` with the issues that line named, from the root of the repo the line acts on.
   - The script reads each private issue's `Public:` line and makes the public issue's `status:` label the private one's, posting nothing.
 - The repo is the one the line names, as `workflow:snapshot` finds it: the cwd's when the line's repo is its origin or the repo gh acts on from it, another repo's folder on this machine's roster (`rosterPath` in `hooks/mods/optin.js`) otherwise. A repo off the roster (the public repo itself among them) is no mirror.
@@ -2717,7 +2762,7 @@
 - A `gh` edit that failed leaves no journal line, so it mirrors nothing; the daily heal's `mirror.js --all` sweep catches a miss.
 - A mirror that fails, or a `public` key that is no slug, is one notice carrying the script's stderr, to Claude as context and to the owner as one `$.ui.log` line; never a block. A mirror that worked says nothing.
 - The logic is `publicMirrorPlan({ lines, cwd })` in `hooks/mods/public-mirror.js`.
-  - `lines` is the journal lines past the lengths the call's record holds, read as `workflow:snapshot` reads them.
+  - `lines` is the chat's own journal lines past the lengths the call's record holds, read as `workflow:snapshot` reads them.
   - It answers `[{ dir, repo, issues }]`, one per line that mirrors, `dir` the line's cwd (the session's when the line has none).
   - `publicMirrorGuard` places each step's repo (`placeLine` in `hooks/mods/optin.js`) and reads its `public` key.
   - It then runs `node <engine>/public/mirror.js <N>...` for each, with a 600-second `timeoutMs`. The engine is `WORKKIT_ENGINE_DIR` or the plugin's own `workflow/`.
@@ -2903,7 +2948,7 @@
   - A leave takes the issue out, and a batch left empty goes with it.
   - A park changes no batch: it is what makes the program run a catch-up.
 - **Feed one, the journal**: the guard on the chain after a Bash call (`batchGuard` on `POST_BASH_GUARDS`), after `safety:script-write` and before `docs:state-check`.
-  - Its events are the call's gh journal lines (`journalEvents(lines)`), by an `edit`'s first added `status:` label: `status:building` a claim; `status:backlog` or `status:blocked` a leave; `status:qa` or `status:complete` a park.
+  - Its events are the gh journal lines written since the call began, every chat's (`facts.allLines`, through `journalEvents(lines)`), by an `edit`'s first added `status:` label: `status:building` a claim; `status:backlog` or `status:blocked` a leave; `status:qa` or `status:complete` a park.
   - A `close` is a park too. Any other line is no event, a `status:inbox` or `status:specced` one among them.
   - A line naming no repo is placed as its siblings place one (`placeLine` in `hooks/mods/optin.js`), its folder the call's when it names none, and takes the repo gh acts on from that folder (`ghRepoSlug`, § Platforms).
   - The guard hands the call's events to the program's `events` once, with the chain's session and the work folder the chat holds; the program moves that folder's plan under the lock. A chat holding none runs nothing.
@@ -3032,7 +3077,7 @@
     - Refused too: `--batch <n>` for a complete batch (`<name> is complete`), and `--name` with `--batch` (`--name names a new batch; <name> keeps its own`), since a batch keeps its own name.
       - So is `--description` with `--batch` (`--description describes a new batch; <name> keeps its own`), after the `--name` line when both are given; `workkit batch edit` renames a batch.
     - Refused before the caps are read and GitHub is asked: in any layer, a settings file adding nothing or a value under `batch` the merge set aside (`faultsAt(root)`, kept by `faultsUnder`).
-      - Each fault's line, as `<file> is not a JSON object, so it adds nothing` or `<file>: batch is not an object, so the value below it stands`.
+      - Each fault's line, as `<file> is not valid JSON: <the parser's words>, so it adds nothing` or `<file>: batch is not an object, so the value below it stands`.
       - Then `nothing was added`, exit 1, the plan file as it was.
     - Refused before GitHub is asked: an add past a cap, `batch.maxBatches` or `batch.maxSize` ([`project-state.md`](project-state.md) § The model), read by `batchCaps` in `hooks/mods/settings.js`.
       - It is judged by `capRefusal` on the plan as read, before the catch-up, and the named issues, each time GitHub is about to be asked, through `planCall`'s `refuse`; never under the lock on the caught-up plan.
@@ -3374,7 +3419,8 @@
 ### `docs:change-tracker`: classic.PostToolUse and classic.PostToolUseFailure (Bash)
 
 - Runs last on the chain after a Bash call (`POST_BASH_GUARDS`, after `docs:state-check`), so its bookkeeping lands before the final reply of the agent that made the call.
-- Fires only at an endpoint call: one whose gh journal lines (`facts.lines`, § The hooks module, the Bash `classic.PostToolUse` row's detail) record an issue `close`, or an `edit` adding `status:qa` or `status:blocked`.
+- Fires only at an endpoint call: one whose gh journal lines, the chat's own (`facts.lines`, § The hooks module, the Bash `classic.PostToolUse` row's detail), record an issue `close`, or an `edit` adding `status:qa` or `status:blocked`.
+  - Another chat's park draws no note, so the chat that did park always gets the one note a change has.
   - The test is `endpointCall(lines)` in `hooks/mods/change-tracker.js`.
   - A call that failed after its journal line (`classic.PostToolUseFailure`) fires the same.
 - The journal is the shim's (`workflow/README.md`, the `identity/call.js` entry).
@@ -3408,5 +3454,5 @@
 - The logic is `changeTrackerVerdict({ porcelain, diff, untracked, capture, previous, prompt })` in `hooks/mods/change-tracker.js`, async for the SHA-1.
   - It answers `{ reason, context, fingerprint }` or null.
   - `cwd`, `findings` and `surfaces` (capture.md's text) shape the lines after the prompt and the fingerprint.
-  - `changeTrackerGuard(facts)` asks `endpointCall` over the call's journal lines first, then the gate.
+  - `changeTrackerGuard(facts)` asks `endpointCall` over the chat's own journal lines of the call first, then the gate.
   - Then it gathers the tree, writes the marker and answers `{ context: '<reason>\n\n<nag>', say: '<reason>' }`.

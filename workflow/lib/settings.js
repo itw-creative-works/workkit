@@ -1,18 +1,18 @@
 // workflow/lib/settings.js: the settings loader (hooks/mods/settings.js) bound
-// to the disk, for the kit's Node scripts: the kit's defaults, the machine's
-// file, then the repo's, merged, read with fs; what that merge set aside; the
-// home slug and the site options read through it; whether a repo opted in,
-// with the refusal a verb gives where it has not; a repo's own file alone, as
-// CI reads it; and the roster walk, the enabled roster repos that opted in.
-// Usage: const { settingsAt, faultsAt, homeSlug, siteOption, optedIn, repoOwnSettings, notParticipating,
-//   participatingRoot, rosterRoots, ROSTER_UNPARSED } = require('../lib/settings');
+// to the disk, for the kit's Node scripts: the kit's defaults, the machine's file, then the repo's, merged, read with
+// fs; what that merge set aside; the home slug and the site options read through it; whether a repo opted in, with the
+// refusal a verb gives where it has not; a repo's own file alone, as CI reads it, and the line for one that cannot be
+// read; and the roster walk, the enabled roster repos that opted in.
+// Usage: const { settingsAt, faultsAt, homeSlug, siteOption, optedIn, fileFault, repoOwnSettings, repoFault, unreadableLine,
+//   notParticipating, participatingRoot, rosterRoots, ROSTER_UNPARSED } = require('../lib/settings');
 
 const path = require('path');
 const {
-  homeSlugOf, loadSettings, settingsFaults, repoSettingsFile, isPlain,
+  homeSlugOf, loadSettings, parseJson, settingsFault, settingsFaults, repoSettingsFile,
 } = require('../../hooks/mods/settings.js');
 const { settingsOptedIn } = require('../../hooks/mods/gate.js');
 const { userDir } = require('../user-dir');
+const { isFile } = require('./lock');
 const { readOrNull } = require('./read');
 const { nativePath } = require('./platform');
 
@@ -67,32 +67,55 @@ const siteOption = (key, user) => {
  */
 const optedIn = (root) => settingsOptedIn(readOrNull(repoSettingsFile(root)));
 
+// Why a settings file cannot be read (settingsFault), null with no file there, as the heal reads a repo's state.
+const faultOf = (file) => (isFile(file) ? settingsFault(readOrNull(file)) : null);
+
+/**
+ * What is wrong with one settings file, the machine's or a repo's, after its full path.
+ * @param {string} file
+ * @returns {string|null} null with no such file, or a sound one
+ */
+const fileFault = (file) => {
+  const fault = faultOf(file);
+  return fault === null ? null : `${nativePath(file)} ${fault}`;
+};
+
 /**
  * A repo's own `.workkit/settings.json` alone, as CI reads it on a runner, which
- * has no machine file: no file or a blank one is no settings.
+ * has no machine file: no file, a blank one or `null` is no settings.
  * @param {string} root the repo root
  * @returns {{settings: object}|{fault: string}} the fault names the file
  */
 const repoOwnSettings = (root) => {
-  const text = readOrNull(repoSettingsFile(root));
-  if (text === null || text.trim() === '') return { settings: {} };
-  let settings;
-  try {
-    settings = JSON.parse(text);
-  } catch (err) {
-    return { fault: `.workkit/settings.json is not valid JSON: ${err.message}` };
-  }
-  if (!isPlain(settings)) return { fault: '.workkit/settings.json is not a JSON object' };
-  return { settings };
+  const file = repoSettingsFile(root);
+  const fault = faultOf(file);
+  if (fault !== null) return { fault: `.workkit/settings.json ${fault}` };
+  return { settings: parseJson(readOrNull(file)) ?? {} };
 };
 
+/** fileFault of a repo's own settings file, by its root. */
+const repoFault = (root) => fileFault(repoSettingsFile(root));
+
 /**
- * The line for a repo root that has not opted in, ending on what was not done.
+ * The line for a repo whose state is `unreadable`, its own settings file having a fault (repoFault).
+ * @param {string} root the repo root
+ * @returns {string}
+ */
+const unreadableLine = (root) => `${repoFault(root)}, so workkit is off in this repo; fix it or remove it`;
+
+/**
+ * The line for a repo root that has not opted in, or whose settings file cannot
+ * be read to tell (repoFault), saying what was not done.
  * @param {string} root the repo root
  * @param {string} undone `nothing was committed`, `there is no batch plan here`
  * @returns {string}
  */
-const notParticipating = (root, undone) => `${nativePath(root)} is not a participating repo, so ${undone}; \`workkit enable\` joins it`;
+const notParticipating = (root, undone) => {
+  const fault = repoFault(root);
+  return fault === null
+    ? `${nativePath(root)} is not a participating repo, so ${undone}; \`workkit enable\` joins it`
+    : `${fault}, so ${undone}; fix it or remove it`;
+};
 
 /**
  * A verb's repo root when it opted in, else null, said through <say>: no root is
@@ -128,5 +151,6 @@ const rosterRoots = () => {
 };
 
 module.exports = {
-  settingsAt, faultsAt, homeSlug, siteOption, optedIn, repoOwnSettings, notParticipating, participatingRoot, rosterRoots, ROSTER_UNPARSED,
+  settingsAt, faultsAt, homeSlug, siteOption, optedIn, fileFault, repoOwnSettings, repoFault, unreadableLine, notParticipating,
+  participatingRoot, rosterRoots, ROSTER_UNPARSED,
 };

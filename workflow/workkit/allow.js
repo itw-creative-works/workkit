@@ -99,9 +99,7 @@ const allowFix = (kit) => (isCloud(kit.env) ? 'workkit setup --cloud' : 'workkit
  * @throws {Error} a value the edit cannot index
  */
 const withRules = (value, { missing, asks, retired }) => {
-  if (value !== null && !isPlain(value)) throw new Error('allow: the settings are not an object');
-  const top = value ?? {};
-  const old = top.permissions ?? null;
+  const old = value.permissions ?? null;
   if (old !== null && !isPlain(old)) throw new Error('allow: permissions is not an object');
   const allow = orEmpty(old?.allow);
   if (!Array.isArray(allow)) throw new Error('allow: permissions.allow is not a list');
@@ -111,7 +109,7 @@ const withRules = (value, { missing, asks, retired }) => {
     if (!Array.isArray(ask)) throw new Error('allow: permissions.ask is not a list');
     permissions.ask = [...ask.filter((rule) => !retired.includes(rule)), ...asks];
   }
-  return { ...top, permissions };
+  return { ...value, permissions };
 };
 
 /**

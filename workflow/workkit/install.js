@@ -2,7 +2,7 @@
  * workflow/workkit/install.js: setup's steps that check before they act on
  * this machine and this repo: the plugin, the gh login and its account, the
  * tower pointer, and the repo the command stands in.
- * Usage: const { installPlugin, pluginInstalled, ghAccount, checkGh, towerPointer, repoState, offerRepo } = require('./install');
+ * Usage: const { installPlugin, pluginInstalled, ghAccount, checkGh, towerPointer, repoState, warnUnreadable, offerRepo } = require('./install');
  */
 
 const { nodeRead, nodeRun } = require('./kit');
@@ -13,6 +13,8 @@ const {
   ok, skip, info, warn,
 } = require('../lib/voice');
 const { nativePath } = require('../lib/platform');
+const { repoRoot } = require('../lib/git');
+const { unreadableLine } = require('../lib/settings');
 const { isCloud } = require('../lib/cloud');
 const { parseJson } = require('../../hooks/mods/settings.js');
 const { GH_MISSING, ghSaid, readWhy } = require('../../hooks/mods/gh.js');
@@ -135,6 +137,15 @@ const repoState = (kit) => {
 };
 
 /**
+ * The warning on a repo in the state `unreadable` (unreadableLine), setup's and doctor's.
+ * @returns {number} 1, which doctor counts
+ */
+const warnUnreadable = () => {
+  warn(`repo: ${unreadableLine(repoRoot(process.cwd()))}`);
+  return 1;
+};
+
+/**
  * With `autoEnable` on, the heal of a repo that has not answered, which sets it
  * up by the rule: quiet, so a repo it leaves out hears the question alone.
  * @param {object} kit
@@ -163,6 +174,7 @@ const offerRepo = async (kit) => {
   if (state === 'enabled') skip(`repo: ${here} is in the workflow`);
   else if (state === 'disabled') skip(`repo: ${here} has a committed no; leaving it alone`);
   else if (state === 'nogit') skip(`repo: ${here} is not a git repo; nothing to enable`);
+  else if (state === 'unreadable') warnUnreadable();
   else if (state !== 'undecided') skip(`repo: ${here} reports state '${state}'; nothing to do`);
   else if (!kit.interactive) info(`repo: ${here} is not in the workflow; \`workkit enable\` joins it`);
   else if (await askYes(`Add ${here} to the issue workflow?`, 'n')) return nodeRun(kit, kit.files.standards, ['--enable', process.cwd()]);
@@ -171,5 +183,5 @@ const offerRepo = async (kit) => {
 };
 
 module.exports = {
-  installPlugin, pluginInstalled, ghAccount, checkGh, towerPointer, repoState, offerRepo,
+  installPlugin, pluginInstalled, ghAccount, checkGh, towerPointer, repoState, warnUnreadable, offerRepo,
 };

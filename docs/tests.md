@@ -392,7 +392,7 @@
   - The serial tail runs one at a time after the wave, whatever the width, and each file still runs in its own worker, with its timeout, its block printed whole in sorted order.
   - From a monorepo root it sets the width of the root's own wave and of its package pool (below). A root never hands it to a package: each package's width is the one its own `test` script sets.
     - So a root pooling 4 packages, each on the default width, can run up to 4 times `POOL` suite workers at once; a package that needs fewer sets its own `--pool`.
-  - A `--pool` run leaves no case out, so a green one records as any other run does. Typed after `--` at the repo root it is no bare root run: it writes the package record, as every argument npm appends does (`docs/project-state.md` § The proof).
+  - A `--pool` run leaves no case out, so a green one records as any other run does. Typed after `--` at the repo root it is no bare root run: it writes the package record (`docs/project-state.md` § The proof).
 - Each suite file has a timeout, in milliseconds, most specific first: the file's own `suiteTimeout(<ms>)`, else `WORKKIT_SUITE_TIMEOUT=<ms>` in the run's environment, else `SUITE_TIMEOUT`, 600000 ms.
   - The `suiteTimeout(<ms>)` form, the value rule, the runner's read of the call before any worker starts, and every line a bad call or value stops with: `packages/core/README.md` § The run, its timeout bullet.
   - A worker not closed when its timeout passes, and with no result sent, has its process group ended.

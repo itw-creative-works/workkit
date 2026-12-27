@@ -10,6 +10,7 @@
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
   mkWorld, hooksLog, contextOf, GH_JOURNAL as JOURNAL, REPO, REPO_SHA1, HOME, SID, OPTED_IN, OPTED_OUT, heals, starts, SET_UP, SWITCH_ON, setUpLine, madeLine,
+  HEAL, BROKEN, faultLine,
 } from '../lib/mod-world.ts'
 import { ghEntry, journalText } from '../lib/mod-fixtures.mjs'
 
@@ -258,6 +259,42 @@ describe('classic.PostToolUse Bash: workflow:public-mirror', () => {
   })
 })
 
+describe('classic.PostToolUse Bash: a write journaled during the call, by the session that made it', () => {
+  // The session of another chat, which writes to the same journal while this chat's call runs.
+  const THEIRS = { session: 'sess-2' }
+
+  for (const [what, entry, files] of [
+    ['a claim of #5', { ...CLAIM(5), ...THEIRS }, {}],
+    ['a close of #5, a snapshot of #5 standing', ghEntry({ sub: 'close', numbers: [5], ...THEIRS }), LIVE],
+  ] as const) {
+    test(`${what}, by another chat: snapshot.js does not run`, async ($, on) => {
+      const w = world(on, { files, gh: { issues: [issue(5, 'status:building')] } })
+      await ran($, w, SCRIPTED, entry)
+      expect(takes(w)).toEqual([])
+    })
+  }
+
+  test('a claim of #5 that names no session: the take runs, as for the chat\'s own', async ($, on) => {
+    const w = world(on, { gh: { issues: [issue(5, 'status:building')] } })
+    await ran($, w, SCRIPTED, { ...CLAIM(5), session: '' })
+    expect(takes(w)).toEqual([['take', REPO, '5']])
+  })
+
+  test('a claim of #5 by an agent of the chat, under the chat\'s session: the take runs', async ($, on) => {
+    const w = world(on, { gh: { issues: [issue(5, 'status:building')] } })
+    await $.tool.call({ tool: 'Bash', command: SCRIPTED, description: 'x', tool_use_id: 'toolu_1', agentId: 'agent-1' })
+    journaled(w, CLAIM(5))
+    await after($, SCRIPTED, { agent_id: 'agent-1', agent_type: 'workkit:worker' })
+    expect(takes(w)).toEqual([['take', REPO, '5']])
+  })
+
+  test('an edit adding status:qa to #12 by another chat, the repo paired: public/mirror.js does not run', async ($, on) => {
+    const w = world(on, { repos: PAIRED })
+    await ran($, w, SCRIPTED, ghEntry({ numbers: [12], add: ['status:qa'], ...THEIRS }))
+    expect(mirrorRuns(w)).toEqual([])
+  })
+})
+
 describe('classic.PostToolUse Bash: workflow:snapshot, the claim and the release', () => {
   test('a claim on a fork clone\'s upstream, the repo gh acts on there: the take names that repo, so its issues are read there', async ($, on) => {
     const w = world(on, { remotes: { [REPO]: 'remote.upstream.url https://github.com/acme/upstream.git\n' } })
@@ -371,6 +408,44 @@ describe('classic.PostToolUse Bash: workkit sets itself up in the owner\'s repo 
     await inOther($)
     await inOther($)
     expect(healedRoots(w)).toEqual([[OTHER]])
+  })
+
+  // OTHER's settings file does not parse, `autoEnable` on or off; the fault line a result carries, and those on screen.
+  const brokenOther = (on: any, files: any, state = 'unreadable') => world(on, { repos: { [REPO]: OPTED_IN, [OTHER]: BROKEN }, files, standards: { state, heal: HEAL } })
+  const onScreen = (w: any) => w.logs.filter((l: string) => l.includes(`${OTHER}/.workkit/settings.json`))
+
+  for (const [name, files] of [['on', SWITCH_ON], ['off', {}]] as const) {
+    test(`case 37: a chat that moves into a repo whose settings file does not parse, the switch ${name}: its line once on screen and once for Claude, none from a second call or a write there, and nothing written`, async ($, on) => {
+      const w = brokenOther(on, files)
+      w.cwd = OTHER
+      expect(reports(await inOther($), 'settings.json')).toEqual([faultLine(OTHER)])
+      expect(onScreen(w)).toEqual([`workflow:standards: ${faultLine(OTHER)}`])
+      expect(reports(await inOther($), 'settings.json')).toEqual([])
+      const wrote = await $.classic.PostToolUse({
+        tool_name: 'Write', tool_input: { file_path: `${OTHER}/a.js`, content: '' }, tool_response: {}, tool_use_id: 'toolu_2', session_id: SID, cwd: OTHER,
+      } as any)
+      expect(reports(wrote, 'settings.json')).toEqual([])
+      expect(onScreen(w)).toHaveLength(1)
+      expect(healedRoots(w)).toEqual([])
+      expect(w.fsOps.filter((o: any) => o.op === 'write' && o.path.startsWith(`${OTHER}/`))).toEqual([])
+    })
+  }
+
+  test('case 37: the home clone with a broken settings file: no line on screen, none for Claude, no offer, and the engine asked once', async ($, on) => {
+    const w = brokenOther(on, SWITCH_ON, 'home')
+    w.cwd = OTHER
+    for (const _ of [1, 2]) expect((await inOther($)).additionalContext ?? []).toEqual([])
+    expect(w.logs.filter((l: string) => l.startsWith('workflow:standards:'))).toEqual([])
+    expect(w.calls.filter((c: any) => c.argv.includes(OTHER) && c.argv.some((a: string) => a.endsWith('standards.js'))).map((c: any) => c.argv.at(-2))).toEqual(['--state'])
+  })
+
+  test('case 37: a session start in that repo said the line: the first call there adds none', async ($, on) => {
+    const w = brokenOther(on, SWITCH_ON)
+    w.cwd = OTHER
+    const started = await $.classic.SessionStart({ source: 'startup', session_id: SID, cwd: OTHER } as any)
+    expect(reports(started, 'settings.json')).toEqual([faultLine(OTHER)])
+    expect(reports(await inOther($), 'settings.json')).toEqual([])
+    expect(onScreen(w)).toHaveLength(1)
   })
 
   test('case 22: a second call ending in the same repo while the heal runs: one heal, and the second says nothing', async ($, on) => {

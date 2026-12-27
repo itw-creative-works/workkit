@@ -85,7 +85,6 @@ const homeBranch = () => currentBranch(towerDir()) ?? 'main';
 
 /** The settings' value with `site.repo` set, as jq's `.site = ((.site // {}) + { repo: $s })`. */
 const withRepo = (value, repo) => {
-  if (!isPlain(value)) throw new TypeError('settings: the file is not an object');
   const site = value.site === null || value.site === undefined || value.site === false ? {} : value.site;
   if (!isPlain(site)) throw new TypeError('settings: site is not an object');
   return { ...value, site: { ...site, repo } };

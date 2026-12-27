@@ -65,6 +65,7 @@
 |---|---|
 | Committed `.workkit/settings.json` with `"enabled": true` | Healed as usual. This is the only yes: `enabled` defaults to `false` and is read from the repo's own file alone, never from `~/.workkit/settings.json` |
 | Committed `.workkit/settings.json` with `"enabled": false` | Silent, and never asked again |
+| A `.workkit/settings.json` that cannot be read: not valid JSON, not a JSON object, or a file that does not open | Off, whatever it held, and one line per session, to the owner on screen and to the agent, naming the file and the fault. A chat that moves into such a repo later gets it too, once. Nothing is written into the repo until it is fixed or removed |
 | No committed file, or one with no `enabled` answer (empty, `{}`, a value that is not a boolean) | Off, and one line per session offering to enable. **Nothing is written into the repo**: no stub settings.json, no `.gitignore` line, no templates. The one exception: with `autoEnable` on, workkit sets itself up instead (below) |
 | The tower clone at `~/.workkit/tower` | Silent, always. It is engine territory: never offered, never healed, never registered, and `--enable` refuses it |
 
@@ -144,11 +145,11 @@
   - A `null` in a higher layer leaves the lower layer's value.
     - So does a value that is no object where the lower layer holds an object.
   - An array replaces rather than appends.
-  - A layer that is absent or does not parse adds nothing to the view, the standards heal warning while either file is broken.
+  - A layer that is absent or cannot be read adds nothing to the view. The standards heal warns while either file has a fault, naming it: not valid JSON, not a JSON object, or a file that does not open. A blank file, or one that holds `null`, has none.
   - Most readers then skip the broken layer; five do not:
     - the session start names every fault, one `settings:` line each, so the manager tells the owner;
     - the qa flip names every fault in the repo's own file and under `proof`;
-    - the token client refuses a machine file that is no JSON object, or whose `identity` is set aside, rather than fall back to the hosted service;
+    - the token client refuses a machine file that has a fault, or whose `identity` is set aside, rather than fall back to the hosted service;
     - the hooks run nothing from a repo file that is no JSON object, and a `hooks` set aside in any layer fails the event;
     - `workkit batch add` adds nothing under a settings file that is no JSON object, or a `batch` set aside, in any layer.
   - `enabled` alone is the repo file's (the table above), and `autoEnable` alone is never the repo file's.
@@ -200,6 +201,7 @@
   - `ci`, its `windows`: `false` by default, and `true` runs the repo's CI suite on `windows-latest` beside `ubuntu-latest`, read off the repo's own file alone (§ The system works without the harness).
   - `batch`, the batch plan's two caps: `maxBatches`, the most batches not complete a plan holds (10 by default), and `maxSize`, the most issues one batch holds (40 by default).
     - `workkit batch add` refuses, each time before it asks GitHub, an add that would pass either ([`hooks.md`](hooks.md) § `workflow:batch`). Each is a whole number above 0; a larger one raises its cap, and there is no off switch.
+  - `snapshot`, its `keepDays`: the days the daily cleanup keeps a red-proof snapshot nobody claimed, a number above 0 (7 by default), or `false` for no age limit ([`hooks.md`](hooks.md) § `workflow:snapshot`).
   - A separate system claims a separate key and leaves them alone.
   - The one in use today is `manager`: the manager system's `mode`, model `tiers` and an `enabled` of its own, defaults in the same file.
     - It is a Claude-harness concern documented in [`hooks.md`](hooks.md) § `manager:resolver`, with no effect on the issue workflow.
@@ -218,6 +220,8 @@
 3. **Content beside an `AGENTS.md`**: merge it into `AGENTS.md` by hand, then delete it. Never merged automatically.
 
 - The user-level `~/.claude/CLAUDE.md` is out of scope: it is no repo file, and Claude Code documents no global `AGENTS.md`, so that pointer stays.
+  - Claude Code reads that file in every folder, and in a repo below the home folder it reads `~/.claude/AGENTS.md` by itself too, so a pointer between the two loads the rules twice there.
+  - The user's `claudeMdExcludes` setting leaves the second load out, with a pattern that fits that `AGENTS.md` by its full path: `**/<homes>/*/.claude/AGENTS.md`, where `<homes>` is `Users` on a Mac and on Windows, and `home` on Linux. `~` in it is not read.
 - `docs:state-check` names the fix at session start; making it stays the agent's.
 
 - A line lives in one of three homes, by how far it reaches: a work folder's `.workkit/state/<work>/session.md` holds that piece of work only; the repo's `AGENTS.md` and its `docs/<topic>.md` hold this repo, in every chat; the user's `~/.claude/AGENTS.md` holds every repo of that user.
@@ -370,6 +374,12 @@ flowchart TB
       - On the kit's runner a bare root run starts each workspace package's own `npm test` after the root's suites (`docs/tests.md` § The kit's runner); the records each writes are below.
     - A run under the runner's `--filter=<text>` left cases out, so it writes no record: a green one says so in one `script-shell:` line and exits 0.
       - Only a `--filter=` npm appended to the package's own script counts, so a script's own `--filter=` for another tool still records.
+    - A narrowed run proves the files it was given alone, on any runner: its record names each file and folder typed after `--`, and each suite a quoted pattern matches.
+      - A folder covers every file below it. Beside a file inside it, the file counts alone, as the kit's runner reads the two.
+      - `--` and `--pool=<n>` leave a run whole.
+      - In a package whose own script changes its folder first (`cd functions && node --test`), each word is read from the folder that `cd` leads to, and the record spells the path from the package's folder.
+        - Where the kit cannot follow the `cd` (a variable, no such folder, a script with a bracket), a run given files writes no record, since it cannot tell which files ran. The line says so, and that package is proved by its whole run.
+      - Any other flag (`-t <name>`), or a word that names no file or folder of the package, may leave cases out, so that run writes no record: a green one names the word in one `script-shell:` line and exits 0.
   - A tree is proved by running `npm test` at the repo root, by anyone (the owner in a terminal, the agent, a background run), with `CI` unset or empty.
     - npm's script shell records the tree it proved, and the gate checks the record.
     - A run with `CI` set to any other value (`false` and `0` included) writes no record: a repo's root script may run only part of its suite under `CI`, so such a run cannot stand for the whole.
@@ -423,10 +433,11 @@ flowchart TB
       - Those are its importers, found by one grep of the package's source per changed file for its basename.
     - A verifier runs the narrowest command that checks the claim.
   - `safety:proof-guard` owns the per-feature check at the park, and it runs nothing.
-    - At the flip to `status:qa`, each package that owns a touched test file must have a green `npm test` run recorded on its own id (below), whole or narrowed.
+    - At the flip to `status:qa`, each touched test file must have run in a green `npm test` recorded on its package's own id (below): a whole run, or one narrowed to that file or to a folder above it.
+      - Several narrowed runs on one tree add up, so each file may come from a run of its own.
       - The package that owns a file is the nearest folder at or above the file with a test script of its own, else the root.
     - A green whole root run on this exact tree covers every package.
-    - A missing record blocks the park, listing each such package with its touched files as a hint.
+    - A touched test file with no green run blocks the park, which lists those files alone, under their package, as a hint.
       - It asks for that package's own tests, run from its folder and narrowed to those files in the path form its runner takes.
       - That run is the test worker's: `agents.md` § File-handoff convention, its handoff table.
     - A touched test file whose package has no test script (the root included) is named as not provable and never required. The other packages are still checked.
@@ -437,10 +448,10 @@ flowchart TB
       - The park needs no record for it, and the root run before the commit is its proof.
     - npm's script shell is the one writer of the package record. The suite record keeps its two writers, the script shell and `workkit prove`.
       - A green bare root run writes the suite record, which stands for the root's suites and every workspace package it started.
-      - Every other green `test` run (narrowed anywhere, or a nested package's bare run, each workspace package a root run starts included) writes the package record, unless it ran under the runner's `--filter` or with `CI` set.
-      - That is one line per package folder, on that package's own id: the code it can see.
+      - Every other green `test` run (narrowed anywhere, or a nested package's bare run, each workspace package a root run starts included) writes the package record, unless it is one of those that record nothing (below).
+      - That is one line per package folder, on that package's own id, the code it can see, with the paths of a narrowed run after it.
       - The rule: [`hooks.md`](hooks.md) § `safety:proof-guard`, the package id bullet.
-    - A run that changed its id, one with `CI` set, or one under the runner's `--filter`, records nothing.
+    - A run that changed its id, one with `CI` set, one under the runner's `--filter`, or one given another flag or a word that names nothing there, records nothing.
       - So the packages a batch touched are run on the tree it parks, and an edit reruns only the packages that can see it.
 - **The drift questions**. The blind verification that precedes the park asks three questions past the brief it verified:
   - parity: the changed files' siblings on the other surfaces;
@@ -1158,6 +1169,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - A snapshot goes at the flip to `status:complete` or the close that ends the last issue it was taken for ([`hooks.md`](hooks.md) § `workflow:snapshot`).
   - Once a day, the first session start in any opted-in repo starts a cleanup of the whole machine in the background ([`hooks.md`](hooks.md) § `workflow:standards`).
     - It takes what a killed or finished run left: snapshots and their half-made copies, proof run folders, temp folders, old markers, lock folders, test run logs and cut-off writes.
+    - A snapshot nobody claimed for `snapshot.keepDays` days goes too (§ The model), unless an issue it was taken for is at `status:building`.
   - It never takes what a running process uses, nor a thing it cannot be sure about: that stays for another day.
   - It leaves what only a person can judge: a work folder that holds something, and a proof run folder still holding live files.
 - **1. `~/.workkit`**: workkit's user-level home on any machine (`$WORKKIT_USER_DIR` overrides it).
@@ -1305,7 +1317,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - The daily job publishes after the brief, and `workkit publish` does it on demand.
     - A machine without the build tooling, or a clone that has diverged, skips cleanly and forces nothing.
   - `settings.json`'s `site.url` becomes the CNAME.
-    - A settings file that does not parse publishes nothing and says so rather than defaulting.
+    - A settings file that cannot be read publishes nothing and names the fault rather than defaulting.
 
 ## The system works without the harness
 
@@ -1423,7 +1435,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
       - those are `.DS_Store` and `.env`, appended only when nothing already covers them;
     - and names any open issue missing a required `status:`/`type:` label or carrying two from an exclusive group.
       - Exactly one status, always: a violation flags the run, so the heal re-reports it every session until triage routes them.
-  - **Participation gate**: the engine owns the tri-state above and the hook only routes it: heal, stay silent, or offer once.
+  - **Participation gate**: the engine owns the tri-state above and the hook only routes it: heal, stay silent, offer once, or name an unreadable settings file's fault.
     - Joining is a deliberate `--enable`, or the machine's own setup while `autoEnable` is on (§ The model). With the switch off, opening a session never joins a repo.
     - A repo that has not answered is never written to, but for that setup.
   - Safe idempotent heals are silent; only real fixes are announced.

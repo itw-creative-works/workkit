@@ -8,7 +8,7 @@ const { execFileSync, spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const { describe, test, mkTmp } = require('../lib/harness');
 const {
-  IS_WINDOWS, NODE_DIR, gitPath, shellPath,
+  IS_WINDOWS, NODE_DIR, gitPath, shellPath, skipWithoutModes,
 } = require('../lib/platform');
 const { OPT_IN_SHAPES } = require('../lib/git-repo');
 
@@ -115,6 +115,27 @@ describe('workflow/site-repos: an empty machine and a roster that will not read'
     assert.strictEqual(res.stdout, '', 'nothing on stdout');
     assert.match(res.stderr, /^site-repos: [^\n]*could not be read[^\n]*; nothing was written\n$/, `the one line, got: ${res.stderr}`);
     assert.strictEqual(fs.existsSync(outfile), false, 'and nothing was written where the list goes');
+    cleanup(tmp);
+  });
+
+  test('case 19: a published list that is there and cannot be read: exit 1, one line naming it, and it is left as it was, the other machine\'s entry in it', {
+    skip: skipWithoutModes('a write-only file is still readable'),
+  }, () => {
+    const tmp = mkTmp('workkit-site-repos-');
+    const outfile = path.join(tmp, 'data', 'repos.json');
+    const workflowHome = mkWorkflowHome(tmp, ['omega']);
+    const published = `${JSON.stringify({ home: 'owner/workkit', machines: { [machineKey(WIN)]: ['owner/dotfiles'] }, repos: ['owner/dotfiles', 'owner/workkit'] }, null, 2)}\n`;
+    fs.mkdirSync(path.dirname(outfile));
+    fs.writeFileSync(outfile, published);
+    // Write-only, so the read alone fails: a write over it would land.
+    fs.chmodSync(outfile, 0o200);
+    const script = path.join(__dirname, '..', '..', 'workflow', 'publish', 'site-repos.js');
+    const res = spawnSync(process.execPath, [script, outfile, workflowHome], { encoding: 'utf8' });
+    fs.chmodSync(outfile, 0o600);
+    assert.strictEqual(res.status, 1, `exit 1, got: ${res.stdout}${res.stderr}`);
+    assert.match(res.stderr, /^site-repos: [^\n]*; nothing was written\n$/, `the one line, got: ${res.stderr}`);
+    assert.ok(res.stderr.includes(outfile), `it names ${outfile}, got: ${res.stderr}`);
+    assert.strictEqual(fs.readFileSync(outfile, 'utf8'), published, 'the file as it was');
     cleanup(tmp);
   });
 

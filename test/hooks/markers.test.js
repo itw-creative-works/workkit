@@ -1,6 +1,6 @@
 // Tests for the pure helpers in hooks/mods/markers.js: the gh journal folder's sized listing (journalSizes),
 // journalsGrown, the pick of the journals a Bash call's Post hook reads, and journalLines, their lines read; the
-// call's record in the session's store over the real journal files (markCall, callSince and journalSize in
+// chat's own lines among them (bashFacts in hooks/mods/facts.js); the call's record in the session's store over the real journal files (markCall, callSince and journalSize in
 // hooks/mods/guards.js); the marker paths and fullReviewOf, the full review a review marker records; the folders
 // Git Bash means by a path, the home variables only Git Bash can read, and sessionPath, the session's PATH with the
 // git shim's folder first. editPass, promptEdits and endRun: ./owner-pass.test.js. The record kept through the hooks
@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
-const { mods } = require('../lib/mods-inputs');
+const { mods, ghEntry } = require('../lib/mods-inputs');
 const { OPT_IN_SHAPES, mkRepo } = require('../lib/git-repo');
 const { samePath } = require('../lib/platform');
 const { ioIn } = require('../../workflow/lib/io');
@@ -63,6 +63,22 @@ describe('markers: journalLines, the gh journal\'s lines read', () => {
     const eight = `1700000000003\tissue\tedit\tacme/repo\t3\tstatus:building\tstatus:specced\t/w/repo`;
     const text = `${line(1, 'sess-2')}\n${eight}\n${line(2, '')}\n`;
     assert.deepStrictEqual(markers().journalLines(text), [read(1, 'sess-2'), read(2, '')]);
+  });
+});
+
+describe('facts: bashFacts, whose write each journal line is', () => {
+  const claimBy = (n, session) => ghEntry({ numbers: [n], add: ['status:building'], session });
+  const LINES = [claimBy(5, 'a'), claimBy(6, 'b'), claimBy(7, '')];
+  const factsOf = (session) => mods('facts').bashFacts({ pluginRoot: '/kit' }, {}, { cwd: '/w/repo', lines: LINES, session });
+
+  test('lines of the sessions a, b and none, the chain\'s session a: lines holds a\'s own and the one of none, allLines all three, in order', () => {
+    const facts = factsOf('a');
+    assert.deepStrictEqual(facts.lines, [LINES[0], LINES[2]], 'the chat\'s own lines: #5 and #7');
+    assert.deepStrictEqual(facts.allLines, LINES, 'every line the call left');
+  });
+
+  test('the same lines, the chain with no session: every line counts as its own', () => {
+    for (const none of [null, '']) assert.deepStrictEqual(factsOf(none).lines, LINES, `all three, the session ${JSON.stringify(none)}`);
   });
 });
 

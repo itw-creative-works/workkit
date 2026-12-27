@@ -39,7 +39,7 @@ const runTest = (world, args = [], { cwd, env = {} } = {}) => {
 const ran = (lines, name) => lines.some((line) => line.includes(name));
 
 describe('workkit test: the repo\'s npm test, from its root', { skip: skipWithoutWrapper() }, () => {
-  test('workkit test test/a.test.js runs only that suite and the package record holds the root on the tree', () => {
+  test('workkit test test/a.test.js runs only that suite and the package record holds the root on the tree, that suite alone', () => {
     const world = mkWorld({ claude: false });
     const repo = mkCoreRepo();
     const tree = treeHash(repo);
@@ -47,7 +47,7 @@ describe('workkit test: the repo\'s npm test, from its root', { skip: skipWithou
     assert.strictEqual(code, 0, `exit 0, got: ${said}`);
     assert.ok(ran(lines, 'a case') && !ran(lines, 'b case'), `only the named suite ran, got: ${said}`);
     assert.ok(lines.some((line) => TOTALS(1, 1).test(line)), `the totals count the one suite, got: ${said}`);
-    assert.deepStrictEqual(packaged(world, repo), [`${tree} .`], `the tree it ran on, then the root package, got: ${said}`);
+    assert.deepStrictEqual(packaged(world, repo), [`${tree} .\ttest/a.test.js`], `the tree it ran on, the root package, then the suite it was given, got: ${said}`);
     cleanup(world.root); cleanup(repo);
   });
 

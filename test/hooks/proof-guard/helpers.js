@@ -55,7 +55,7 @@ const packagesOf = (pkgs = [], rootScript = true) => (file) => {
   return owner || (rootScript ? '.' : null);
 };
 
-/** The package record green narrowed runs leave: one `<tree> <folder>` line per package. */
+/** The package record whole green runs leave: one `<tree> <folder>` line per package. A narrowed run's line holds its paths too. */
 const pkgRecord = (pkgs, tree = TREE) => pkgs.map((pkg) => `${tree} ${pkg}\n`).join('');
 
 /** The suite record a green root run leaves. */

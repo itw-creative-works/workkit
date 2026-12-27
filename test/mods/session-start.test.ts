@@ -7,7 +7,7 @@
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
   mkWorld, contextOf, hooksLog, HOME, REPO, PLAIN, SID, OPTED_OUT, OPT_IN_SHAPES, SESSION_NOW as NOW, daysBefore, briefMarker, GH_JOURNAL,
-  heals, HEAL, SET_UP, SWITCH_ON, setUpLine, journaledCall,
+  heals, HEAL, SET_UP, SWITCH_ON, setUpLine, journaledCall, BROKEN, faultLine,
 } from '../lib/mod-world.ts'
 import { ghEntry, journalText } from '../lib/mod-fixtures.mjs'
 import { heldFolder, workFolder, workMarker, WORK_MARKER } from '../lib/mod-batch.ts'
@@ -544,6 +544,26 @@ describe('classic.SessionStart: workflow:standards (workflow-standards suites)',
     const w = mkWorld(on, { gh: 'absent', standards: { heal: HEAL } })
     expect(contextOf(await start($, REPO))).toContain('issue forms')
     expect(heals(w)[0].init.env?.WORKKIT_QUIET).toBe('1')
+  })
+})
+
+describe('classic.SessionStart: a settings file that cannot be read (the Contract cases)', () => {
+  test('case 11: the engine\'s line is on screen once and one entry for Claude, and nothing in the repo is written or healed', async ($, on) => {
+    const w = mkWorld(on, { repos: { [REPO]: BROKEN }, standards: { state: 'unreadable', heal: HEAL } })
+    const r = await start($, REPO)
+    expect((r.additionalContext || []).filter((c: string) => c.includes('settings.json'))).toEqual([faultLine(REPO)])
+    expect(w.logs.filter((l: string) => l.includes('settings.json'))).toEqual([`workflow:standards: ${faultLine(REPO)}`])
+    expect(w.debug.filter((l: string) => l.includes('settings.json'))).toEqual([])
+    expect(heals(w)).toHaveLength(0)
+    expect(w.fsOps.filter((o: any) => o.op === 'write' && o.path.startsWith(`${REPO}/`))).toEqual([])
+  })
+
+  test('case 12: a repo with no settings file hears its offer as today, and no line on screen', async ($, on) => {
+    const w = mkWorld(on, { repos: { [REPO]: null }, standards: { state: 'undecided', heal: HEAL } })
+    const r = await start($, REPO)
+    expect(r.additionalContext).toHaveLength(1)
+    expect(r.additionalContext[0]).toContain('not in the issue workflow')
+    expect(w.logs.filter((l: string) => l.startsWith('workflow:standards:'))).toEqual([])
   })
 })
 

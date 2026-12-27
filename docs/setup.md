@@ -256,7 +256,9 @@ claude plugin install workkit@workkit
     - `commit.attribution`, whether a commit may credit Claude (allowed when absent; `false` has `safety:commit-attribution` refuse a Claude author or committer identity and a Claude attribution line, [`hooks.md`](hooks.md) § `safety:commit-attribution`, and the release's thanks leave a Claude author out; a repo's own `.workkit/settings.json` can override it);
     - `docs.bullets`, whether a markdown write must keep the doc shape (off when absent; a repo's own `.workkit/settings.json` can override it);
     - `docs.paths`, which markdown that check judges (the kit default when absent, [`hooks.md`](hooks.md) § `docs:board-guard`; a repo's own `.workkit/settings.json` can override it);
-    - `batch`, the batch plan's caps: `maxBatches`, the most batches not complete a plan holds, and `maxSize`, the most issues one batch holds (10 and 40 when absent, [`project-state.md`](project-state.md) § The model; a repo's own `.workkit/settings.json` can override it).
+    - `batch`, the batch plan's caps: `maxBatches`, the most batches not complete a plan holds, and `maxSize`, the most issues one batch holds (10 and 40 when absent, [`project-state.md`](project-state.md) § The model; a repo's own `.workkit/settings.json` can override it);
+    - `snapshot.keepDays`, how many days the daily cleanup keeps the copy of a repo a claim made, counted from the last claim: a number above 0, or `false` for no limit (7 when absent; a repo's own `.workkit/settings.json` can override it).
+      - A copy whose issue is being built stays, however old: [`hooks.md`](hooks.md) § `workflow:snapshot`.
     - It starts holding no setting: an absent key reads the kit's default from `defaults/settings.json`.
     - Setup asks the publish question once and never again.
   - `.repos.json` is the engine's list of the repos on this machine that use workkit.

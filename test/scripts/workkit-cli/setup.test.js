@@ -245,7 +245,7 @@ describe('workkit setup: the site question', () => {
     fs.writeFileSync(file, '{ "site": {\n');
     const { code, said } = runCli(world, ['setup'], { script });
     assert.strictEqual(code, 0, 'a broken file is not a crash');
-    assert.match(said, /site: .*does not parse as JSON/, `it says what is wrong, got: ${said}`);
+    assert.match(said, /site: .*settings\.json is not valid JSON: \S/, `it says what is wrong, got: ${said}`);
     assert.strictEqual(fs.readFileSync(file, 'utf8'), '{ "site": {\n', 'and the owner’s file is untouched');
     cleanup(world.root); cleanup(kit);
   });
@@ -326,8 +326,18 @@ describe('workkit setup: the site question', () => {
     const before = fs.readFileSync(file, 'utf8');
     const { said } = siteStep(world, 'offerSitePublish', { terminal: true, input: 'y\ntower.example.com\n' });
     assert.doesNotMatch(said, /Publish the dashboard|Custom domain/, `no question is put, got: ${said}`);
-    assert.ok(said.split('\n').some((l) => l.includes('settings.json') && l.includes('does not parse')), `a warning names the file, got: ${said}`);
+    assert.ok(said.split('\n').some((l) => /settings\.json is not valid JSON: \S/.test(l)), `a warning names the file and the fault, got: ${said}`);
     assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'the file is untouched');
+    cleanup(world.root);
+  });
+
+  test('case 36: a machine settings file that holds null is no broken one: the site step says nothing against it', () => {
+    const world = mkWorld();
+    const file = seedSettings(world, { repo: 'owner/workkit', publish: null, url: null });
+    fs.writeFileSync(file, 'null\n');
+    const { code, said } = siteStep(world, 'offerSitePublish', { terminal: true, input: '\n\n' });
+    assert.strictEqual(code, 0, `the step ends well, got: ${said}`);
+    assert.doesNotMatch(said, /not valid JSON|not a JSON object|does not parse|cannot be/, `no fault named, got: ${said}`);
     cleanup(world.root);
   });
 

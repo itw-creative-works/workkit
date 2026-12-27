@@ -11,7 +11,7 @@ const { splitRepo } = require('../slug');
 const { userDir } = require('../user-dir');
 const { errorStop, nativePath } = require('../lib/platform');
 const { faultsUnder } = require('../../hooks/mods/settings.js');
-const { settingsAt, faultsAt } = require('../lib/settings');
+const { settingsAt, faultsAt, fileFault } = require('../lib/settings');
 const { readJsonOrNull } = require('../lib/read');
 
 const RENEW_MARGIN_MS = 5 * 60 * 1000;
@@ -53,15 +53,14 @@ const nowMs = (now) => (now === undefined ? Date.now() : Number(now));
 
 /**
  * The machine's merged settings: the kit's defaults under its settings.json.
- * A machine file that adds nothing, or an identity value the merge set aside,
- * is refused rather than read as the kit's default service.
+ * A machine file with a fault (fileFault), or an identity value the merge set
+ * aside, is refused rather than read as the kit's default service.
  * @returns {object}
- * @throws {IdentityError} `settings`, the fault line and its fix
+ * @throws {IdentityError} `settings`, the fault and its fix
  */
 const readSettings = () => {
-  const faults = faultsAt(null);
-  const fault = faults.find(({ key }) => key === null) ?? faultsUnder(faults, 'identity')[0];
-  if (fault) throw new IdentityError('settings', `${fault.line}; fix or remove it`);
+  const fault = fileFault(path.join(userDir(), 'settings.json')) ?? faultsUnder(faultsAt(null), 'identity')[0]?.line;
+  if (fault) throw new IdentityError('settings', `${fault}; fix or remove it`);
   return settingsAt(null);
 };
 

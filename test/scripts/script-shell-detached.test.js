@@ -3,7 +3,7 @@
 // CHANGELOG check runs before it starts; a narrowed run is supervised too, each in
 // a slot of its own that Ctrl-C clears, and under a supervisor already a TERM waits for its script;
 // a suite that freezes is ended, and one that works in silence
-// asks for a look and runs on. The world both script-shell suites run npm in is
+// asks for a look and runs on. The world all three script-shell suites run npm in is
 // test/lib/script-shell.js.
 
 const fs = require('fs');
@@ -436,7 +436,8 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
         `fs.writeFileSync(${jsPath(pidFile)}, String(process.pid));`,
         `setInterval(() => { if (fs.existsSync(${jsPath(go)})) { fs.writeFileSync(${jsPath(done)}, ''); process.exit(0); } }, 50); ${STAYS};`,
       ].join('\n');
-      const repo = mkRepo({ scripts: { test: 'node waits.js' } }, { 'waits.js': waits });
+      // The file it is given is there, so only the TERM keeps its record from being written.
+      const repo = mkRepo({ scripts: { test: 'node waits.js' } }, { 'waits.js': waits, 'only/one.test.js': '' });
       const { child, output, end } = npmStart(world, repo, ['test', '--', 'only/one.test.js'], { WORKKIT_SUPERVISED: '1' });
       let wrapper;
       let script;

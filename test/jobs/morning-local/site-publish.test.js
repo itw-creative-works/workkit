@@ -74,7 +74,7 @@ describe('jobs/morning (local): the site publish', () => {
     assert.strictEqual(res.status, 0, `the morning is untouched: ${res.stderr}`);
     const logText = world.log();
     assert.match(logText, SITE_BLOCK, `the warning reached the log: ${logText}`);
-    assert.match(logText, /does not parse as JSON/, `and says what is wrong: ${logText}`);
+    assert.match(logText, /settings\.json is not valid JSON: \S/, `and says what is wrong: ${logText}`);
     cleanup(world.root);
   });
 });

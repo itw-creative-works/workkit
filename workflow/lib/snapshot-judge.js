@@ -1,9 +1,10 @@
 /**
  * workflow/lib/snapshot-judge.js: whether a red-proof snapshot is still needed,
  * CJS: while any issue it was taken for is open short of status:complete, and
- * whenever that cannot be answered. The one judge a release, a replacing claim
- * and the daily sweep ask (lib/snapshot.js), which also reads what it records here.
- * Usage: const { recordedIn, placeIn, openAmong, whyKept } = require('./snapshot-judge');
+ * whenever that cannot be answered. The daily sweep also hands it an age: past that, only an
+ * issue being built, or one with no answer, still needs the snapshot. The one judge a release, a
+ * replacing claim and that sweep ask (lib/snapshot.js), which also reads what it records here.
+ * Usage: const { issuesFile, claimedAt, recordedIn, placeIn, openAmong, snapshotVerdict } = require('./snapshot-judge');
  */
 
 const fs = require('fs');
@@ -11,14 +12,21 @@ const path = require('path');
 const { readOrNull, gone } = require('./read');
 const { DAY_MS, MARKER_KEEP_DAYS } = require('./lock');
 const { ghIssues } = require('../public/lib');
+const { BUILDING } = require('../../hooks/mods/gh.js');
 const { issueStage, unpassedOf } = require('../../hooks/mods/proof.js');
+
+/** A snapshot's list of the issues it was taken for, one number a line. */
+const issuesFile = (dir) => path.join(dir, 'issues');
+
+/** The time of the snapshot's last claim, its list's, in ms; undefined with no list. */
+const claimedAt = (dir) => fs.statSync(issuesFile(dir), { throwIfNoEntry: false })?.mtimeMs;
 
 /**
  * The issue numbers a snapshot's `issues` file records, one a line; none for a file that cannot be read.
  * @param {string} dir the snapshot's folder
  * @returns {string[]}
  */
-const recordedIn = (dir) => (readOrNull(path.join(dir, 'issues')) ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
+const recordedIn = (dir) => (readOrNull(issuesFile(dir)) ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
 
 /**
  * The root and the repo a snapshot's `repo` file records, one a line.
@@ -54,26 +62,34 @@ const stands = (dir) => {
   }
 };
 
+/** Whether the snapshot's last claim is over `days` days old; one with no list has no last claim. */
+const isUnclaimed = (dir, days) => claimedAt(dir) < Date.now() - days * DAY_MS;
+
 /**
- * Why the snapshot at <dir> stays, or null for a leftover: every issue it records is done, or its repo
- * folder is gone while the folder above it stands and no claim came for MARKER_KEEP_DAYS, since a moved folder may come back.
+ * Whether the snapshot at <dir> stays, and why it stays or goes. It goes once every issue it records is done, or once
+ * its repo folder is gone while the folder above it stands and no claim came for MARKER_KEEP_DAYS, since a moved folder may come back.
+ * With `days` it also goes once nobody claimed it for that long, unless an issue of it is at status:building or was not read.
  * @param {string} dir
  * @param {string|null} root its repo's root, null when nothing says which repo it is
- * @returns {Promise<string|null>}
+ * @param {number|null} [days] the age limit, which the daily cleanup alone gives (snapshotDays); null for none
+ * @returns {Promise<{stays: boolean, why: string}>}
  */
-const whyKept = async (dir, root) => {
+const snapshotVerdict = async (dir, root, days = null) => {
   const standing = root === null ? null : stands(root);
   // Both gone may be a disk that is not mounted.
-  if (standing === false && stands(path.dirname(root))) {
-    const claimed = fs.statSync(path.join(dir, 'issues'), { throwIfNoEntry: false })?.mtimeMs;
-    return claimed < Date.now() - MARKER_KEEP_DAYS * DAY_MS ? null : 'its repo is gone';
-  }
-  if (!standing) return 'its repo is not known';
+  if (standing === false && stands(path.dirname(root))) return { stays: !isUnclaimed(dir, MARKER_KEEP_DAYS), why: 'its repo is gone' };
+  if (!standing) return { stays: true, why: 'its repo is not known' };
+  const isOld = days !== null && isUnclaimed(dir, days);
+  const tooOld = { stays: false, why: `nobody claimed it for ${days} days` };
   const numbers = recordedIn(dir);
-  if (numbers.length === 0) return 'it names no issue';
-  return (await openAmong(numbers, root, placeIn(dir).repo))[0]?.why ?? null;
+  // A list that cannot be read may name an issue being built.
+  if (numbers.length === 0) return isOld && readOrNull(issuesFile(dir)) !== null ? tooOld : { stays: true, why: 'it names no issue' };
+  const open = await openAmong(numbers, root, placeIn(dir).repo);
+  if (open.length === 0) return { stays: false, why: 'its issues are done' };
+  const holding = isOld ? open.filter(({ stage }) => stage === null || stage === BUILDING) : open;
+  return holding.length === 0 ? tooOld : { stays: true, why: holding[0].why };
 };
 
 module.exports = {
-  recordedIn, placeIn, openAmong, whyKept,
+  issuesFile, claimedAt, recordedIn, placeIn, openAmong, snapshotVerdict,
 };

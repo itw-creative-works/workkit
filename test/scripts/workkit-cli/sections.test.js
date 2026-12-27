@@ -1,7 +1,8 @@
 // Tests for workflow/workkit.js: how a run is organized: titled sections,
 // color only at a terminal that wants it, and the indent a title or a section
 // gives every line after it, a wait line's and a question's included. Then the
-// doctor's env: line under This machine. The shared prologue is ./helpers.js.
+// lines on a settings file that does not parse, and the doctor's env: line under
+// This machine. The shared prologue is ./helpers.js.
 
 const fs = require('fs');
 const path = require('path');
@@ -188,6 +189,59 @@ describe('workkit: a wait line or a question under a title carries its indent', 
     }
     const frames = framesIn(call.stderr(), message);
     assert.strictEqual(frames.length > 0 && frames.every((f) => /^ {2}\S/.test(f)), true, `every frame opens at the title's two spaces, got: ${JSON.stringify(frames)}`);
+  });
+});
+
+describe('workkit doctor, setup, enable and decline in a repo whose settings file does not parse', () => {
+  const REPO_FAULT = /^ {2}⚠ repo: .+settings\.json is not valid JSON: .+, so workkit is off in this repo; fix it or remove it$/;
+  // The repo's own lines, whichever stream each went to.
+  const repoLines = (res) => res.said.split('\n').filter((l) => / repo: /.test(l));
+
+  test('case 14: doctor\'s one repo: line is a warning with the file and the fault, never that workkit enable joins it, and it counts as one that needs attention', () => {
+    const world = mkWorld();
+    const repo = mkRepo({ optIn: true });
+    const settings = path.join(repo, '.workkit', 'settings.json');
+    fs.writeFileSync(settings, '{ "enabled": false }\n');
+    const declined = runCli(world, ['doctor'], { cwd: repo });
+    fs.writeFileSync(settings, '{ "enabled": true, }\n');
+    const broken = runCli(world, ['doctor'], { cwd: repo });
+    const said = repoLines(broken);
+    assert.strictEqual(said.length, 1, `one repo: line, got: ${broken.said}`);
+    assert.match(said[0], REPO_FAULT, 'the warning');
+    assert.strictEqual(attentionCount(broken.said), attentionCount(declined.said) + 1, `one more than in a repo that said no, got: ${broken.said}`);
+    cleanup(world.root); cleanup(repo);
+  });
+
+  test('setup there says the same warning, and leaves the file as it is', () => {
+    const world = mkHomeWorld({ secrets: [] });
+    const { kit, script } = mkKit(SLUG);
+    const repo = mkRepo({ optIn: true });
+    const settings = path.join(repo, '.workkit', 'settings.json');
+    fs.writeFileSync(settings, '{ "enabled": true, }\n');
+    const res = runCli(world, ['setup'], { script, cwd: repo });
+    const said = repoLines(res);
+    assert.strictEqual(said.length, 1, `one repo: line, got: ${res.said}`);
+    assert.match(said[0], REPO_FAULT, 'the warning');
+    assert.strictEqual(fs.readFileSync(settings, 'utf8'), '{ "enabled": true, }\n', 'no yes written over it');
+    cleanup(world.root); cleanup(kit); cleanup(repo);
+  });
+
+  test('case 32: enable and decline there: exit 1, one warning naming the file and the fault, and the file untouched', () => {
+    const FAULT = /^ *⚠ settings: .+settings\.json is not valid JSON: .+; fix or remove it, then try again$/;
+    const world = mkWorld();
+    for (const verb of ['enable', 'decline']) {
+      const repo = mkRepo({ optIn: true });
+      const settings = path.join(repo, '.workkit', 'settings.json');
+      fs.writeFileSync(settings, '{ "enabled": true, }\n');
+      const res = runCli(world, [verb], { cwd: repo });
+      assert.strictEqual(res.code, 1, `${verb}: exit 1, got: ${res.said}`);
+      const warned = res.said.split('\n').filter((l) => l.includes('settings:'));
+      assert.strictEqual(warned.length, 1, `${verb}: one line on the file, got: ${res.said}`);
+      assert.match(warned[0], FAULT, `${verb}: the warning`);
+      assert.strictEqual(fs.readFileSync(settings, 'utf8'), '{ "enabled": true, }\n', `${verb}: no answer written over it`);
+      cleanup(repo);
+    }
+    cleanup(world.root);
   });
 });
 

@@ -7,10 +7,15 @@ import { findSuites } from './suites.js';
 import { inStart, namedPaths, narrowedPaths, patternOf, suitesAt, unmatchedLine } from './suite-path.js';
 import { SERIAL_NAME } from './serial-name.js';
 
-// The suites a written pattern picks, of those its folder typed as a path
-// names; none when it is no pattern. The walk is the pattern's own, so a path
-// git ignores that another argument names adds none to it.
-const patternSuites = (root, written) => {
+/**
+ * The suites a written pattern picks, of those its folder typed as a path
+ * names; none when it is no pattern. The walk is the pattern's own, so a path
+ * git ignores that another argument names adds none to it.
+ * @param {string} root the folder the runner starts in
+ * @param {string} written the path as typed
+ * @returns {string[]} absolute paths, sorted
+ */
+export const patternSuites = (root, written) => {
   const pattern = patternOf(root, written);
   return pattern === null ? [] : suitesAt(findSuites(root, [pattern.folder]), pattern.folder).filter(pattern.matches);
 };

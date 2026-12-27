@@ -1,8 +1,8 @@
 /**
  * hooks/mods/public-mirror.js: workflow:public-mirror. After a `gh issue edit`
  * that adds a status label in a repo paired with a public one (the `public`
- * setting, its merged settings' key), read off the gh journal lines the Bash
- * call wrote, it runs the engine's `public/mirror.js` for the issues that
+ * setting, its merged settings' key), read off the chat's own gh journal lines
+ * after a Bash call, it runs the engine's `public/mirror.js` for the issues that
  * edit named, so the public issue carries the same status. A failed mirror is
  * a notice, never a block (docs/hooks.md § workflow:public-mirror).
  */
@@ -22,8 +22,8 @@ const addsStatus = (line) => onIssue(line) && line.sub === 'edit' && line.number
  * whose edit adds a status label, the folder the call ran in, the repo it
  * acted on and the issues it named. Which repo's folder that is, and whether
  * it is paired, the guard reads.
- * @param {{lines: object[], cwd: string}} facts the journal lines the call wrote (journalLines
- *   in markers.js) and the session's folder, a line's own folder before it
+ * @param {{lines: object[], cwd: string}} facts the chat's own journal lines (`facts.lines`
+ *   in facts.js) and the session's folder, a line's own folder before it
  * @returns {Array<{dir: string, repo: string, issues: string[]}>}
  */
 export function publicMirrorPlan({ lines, cwd }) {

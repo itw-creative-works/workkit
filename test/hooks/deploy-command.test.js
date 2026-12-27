@@ -1,7 +1,7 @@
 // Tests for hooks/mods/deploy-command.js, which command is a repo's deploy: deployCommand(text), the root package.json's
 // text to its deploy's program and words; runsDeploy(words, command), whether one command is that deploy; and
 // isDeployEvent(text, event, script), whether an npm event is, `script` the text npm hands its script shell.
-// npm's script shell over it, through a real npx: test/scripts/script-shell.test.js; his Allow: ./grant.test.js.
+// npm's script shell over it, through a real npx: test/scripts/script-shell-deploy.test.js; his Allow: ./grant.test.js.
 
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');

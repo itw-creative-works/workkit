@@ -64,15 +64,15 @@ const reminderFacts = (rel, repoFiles) => ({
  * CLI link setup makes, `engine` the engine's physical path, `isInCache`
  * whether that path is in the plugin cache, `root` the repo root (null
  * outside a repo), `broken` a broken install's line (absent when whole),
- * `participation` the engine's `--state` answer, `offer` its `--announce`
+ * `participation` the engine's `--state` answer, `announced` its `--announce`
  * text. healResult and updateResult are process.run results, or null when
  * none ran.
  */
 const standardsState = ({
   isSetUp = true, cliLink = '/w/home/.local/bin/workkit', engine = '/opt/kit/workflow', isInCache = false,
-  root = '/w/repo', broken, participation = 'enabled', offer = '',
+  root = '/w/repo', broken, participation = 'enabled', announced = '',
 } = {}) => ({
-  isSetUp, cliLink, engine, isInCache, root, ...(broken === undefined ? {} : { broken }), participation, offer,
+  isSetUp, cliLink, engine, isInCache, root, ...(broken === undefined ? {} : { broken }), participation, announced,
 });
 
 const {

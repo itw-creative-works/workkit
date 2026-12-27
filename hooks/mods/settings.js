@@ -3,8 +3,8 @@
  * machine's file under the repo's (workflow/README.md § The two settings
  * files), for the mods and the engine's Node scripts alike, and the
  * autoEnable, findings.file, commit.attribution and docs.bullets predicates, the
- * docs.paths, tests.check and batch caps readers and the two sentences read
- * through it: a finding's route (findingsRoute) and the owner's level (askRule).
+ * docs.paths, tests.check, snapshot.keepDays and batch caps readers and the two sentences
+ * read through it: a finding's route (findingsRoute) and the owner's level (askRule).
  */
 
 import { userDirOf } from './log.js';
@@ -31,6 +31,24 @@ export function parseJson(text) {
  */
 export const isPlain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
+/**
+ * Why a settings file's text cannot be read, the words that follow the file's name in a line.
+ * @param {string|null|undefined} text the file's text, null when it cannot be opened
+ * @returns {string|null} `cannot be opened`, `is not valid JSON: ` with the parser's words on one line, or `is not a
+ *   JSON object`; null for a text that is blank, `null` or a JSON object
+ */
+export function settingsFault(text) {
+  if (typeof text !== 'string') return 'cannot be opened';
+  if (text.trim() === '') return null;
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch (err) {
+    return `is not valid JSON: ${err.message.replace(/\s+/g, ' ')}`;
+  }
+  return value === null || isPlain(value) ? null : 'is not a JSON object';
+}
+
 // The fault of a value set aside at the dotted `key` of `file`.
 const keyFault = (file, key) => ({ file, key, line: `${file}: ${key} is not an object, so the value below it stands` });
 
@@ -53,14 +71,12 @@ const mergeLayer = (base, over, faults, file, prefix = '') => {
   return out;
 };
 
-// A layer file's parse, its fault pushed on `faults`, key null, when its text
-// is neither empty nor a JSON object: such a file adds nothing.
+// A layer file's parse, its fault (settingsFault) pushed on `faults`, key null:
+// such a file adds nothing. No text at all is an absent layer, no fault.
 const layerOf = (text, file, faults) => {
-  const value = parseJson(text);
-  if (typeof text === 'string' && text.trim() !== '' && !isPlain(value)) {
-    faults.push({ file, key: null, line: `${file} is not a JSON object, so it adds nothing` });
-  }
-  return value;
+  const fault = typeof text === 'string' ? settingsFault(text) : null;
+  if (fault !== null) faults.push({ file, key: null, line: `${file} ${fault}, so it adds nothing` });
+  return parseJson(text);
 };
 
 // The three texts as one view: the kit defaults, the machine file, the repo
@@ -127,9 +143,8 @@ export function loadSettings(read, where) {
 
 /**
  * What the merge loadSettings makes set aside, one `{ file, key, line }` each:
- * a layer file whose text is neither empty nor a JSON object (key null), and a
- * non-null value that is no object where the layers below hold one (key its
- * dotted path). `line` is the sentence naming it. Missing or broken defaults throw.
+ * a layer file whose text has a fault (settingsFault; key null), and a non-null
+ * value that is no object where the layers below hold one (key its dotted path). `line` is the sentence naming it. Missing or broken defaults throw.
  * @param {function} read a file's text or null, sync (fs) or async (io.read)
  * @param {{kit: string, root: string|null, user: string}} where as loadSettings takes it
  * @returns {object[]|Promise<object[]>} the faults, a promise when `read` is async
@@ -292,6 +307,20 @@ export function checkMinutes(settings) {
   const minutes = settings.tests?.check;
   if (typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0) return minutes;
   throw new Error(`tests.check must be a number of minutes above 0 (got ${shownValue(minutes)})`);
+}
+
+/**
+ * The days the daily cleanup keeps a snapshot nobody claimed, snapshot.keepDays
+ * (docs/hooks.md § workflow:snapshot).
+ * @param {object} settings the merged view (loadSettings)
+ * @returns {number|null} null for `false`, no age limit
+ * @throws {Error} when the value is neither `false` nor a finite number above 0, naming it (shownValue)
+ */
+export function snapshotDays(settings) {
+  const days = settings.snapshot?.keepDays;
+  if (days === false) return null;
+  if (Number.isFinite(days) && days > 0) return days;
+  throw new Error(`snapshot.keepDays must be a number of days above 0, or false (got ${shownValue(days)})`);
 }
 
 /**

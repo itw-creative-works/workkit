@@ -4,8 +4,9 @@
  * wrapper named by `--script-shell`, the record a green root run leaves and the
  * package record every other green test run leaves, and npm's script shell as
  * setup wires it (the wrapper, or on Windows the built executable), and the
- * env a `workkit` verb runs npm under (wiredNpmEnv).
- * Consumers: test/scripts/script-shell.test.js, script-shell-detached.test.js,
+ * env a `workkit` verb runs npm under (wiredNpmEnv). The wrapper is also started
+ * with no npm, over the call npm would make (npmCall, asNpm).
+ * Consumers: test/scripts/script-shell.test.js, script-shell-deploy.test.js, script-shell-detached.test.js,
  * suite-hold.test.js, prove.test.js, git-vars.test.js and workkit-cli/test-verb.test.js.
  */
 
@@ -20,8 +21,12 @@ const {
 } = require('./platform');
 const { suiteMarkerPath, pkgRecord } = require('./suite-record');
 const { FIXTURE_ORIGIN } = require('./git-repo');
+const { recordingNode } = require('./node-fakes');
+const { linesOf } = require('./run-lists');
 
 const WORKFLOW_DIR = path.join(__dirname, '..', '..', 'workflow');
+/** The kit's own git hooks, the folder `core.hooksPath` names in a repo they judge. */
+const KIT_HOOKS = path.join(WORKFLOW_DIR, 'githooks');
 
 // npm's script shell, built once: the wrapper beside this checkout's engine, or
 // on Windows the executable built into a scratch folder (null with no compiler)
@@ -88,7 +93,7 @@ const wrapperMissing = () => {
   return null;
 };
 
-/** Both suites' preconditions, as a skip value: false when neither is missing, else the reason. */
+/** The suites' two preconditions, as a skip value: false when neither is missing, else the reason. */
 const skipWithoutWrapper = () => wrapperMissing() || false;
 
 /**
@@ -158,6 +163,43 @@ const npm = runOf('npm');
 /** npx run the same way: `<args>` its command, a program of the repo's own `node_modules/.bin` among them. */
 const npx = runOf('npx');
 
+/** The stand-in `node` recordingNode writes in <dir>, recording each start to <log>, reading as v<older> when given. */
+const nodeAt = (dir, log, older) => path.join(recordingNode(dir, { log, older }), 'node');
+
+// The test script of the replay cases: it writes its env to $WORKKIT_CASE_DUMP, prints a
+// token npm's echo never holds, and exits $WORKKIT_CASE_CODE (0 unless set); arguments
+// npm appends land on the last node, which ignores them.
+const DUMP_JS = "require('fs').writeFileSync(process.env.WORKKIT_CASE_DUMP, JSON.stringify(process.env));\n";
+const DUMPING = 'node dump.js && echo ran-$((1+1)) && node -e "process.exit(Number(process.env.WORKKIT_CASE_CODE || 0))"';
+
+/**
+ * The env and the command line npm hands its script shell for `npm <args>`
+ * (`npm test` by default) in <repo>, read by a run under plain sh, so a case can
+ * make that same call to the wrapper with one key changed (npm sets
+ * npm_node_execpath itself).
+ */
+const npmCall = (world, repo, extra, args = ['test']) => {
+  const dump = path.join(world.root, `npm-env-${path.basename(repo)}.json`);
+  const res = npm(world, repo, args, 'sh', { ...extra, WORKKIT_CASE_DUMP: dump });
+  assert.strictEqual(res.code, 0, `the plain run read npm's env, got: ${res.out} ${res.err}`);
+  return JSON.parse(fs.readFileSync(dump, 'utf8'));
+};
+
+/**
+ * The wrapper started as npm starts it for <call>, in <repo>, <over> laid on its
+ * env; <args> is what npm appends to the script for `npm test -- <args>`.
+ */
+const asNpm = (repo, call, over = {}, args = '') => {
+  const res = spawnBash([...NO_RC, shellPath(path.join(WORKFLOW_DIR, 'script-shell.sh')), '-c', `${call.npm_lifecycle_script}${args}`], {
+    cwd: repo, env: { ...call, ...over }, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
+  });
+  assert.notStrictEqual(res.status, null, `the wrapper finished: ${res.error || ''}`);
+  return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
+};
+
+/** Every line a run printed: a detached run relays its body on stdout, so a line is read from both streams. */
+const linesOfBoth = (res) => linesOf(`${res.out}\n${res.err}`);
+
 /** The record a green root run left for <repo> in <world>, or undefined. */
 const recorded = (world, repo) => {
   const marker = suiteMarkerPath(world.workflowHome, repo);
@@ -188,6 +230,7 @@ const wiredNpmEnv = (world) => ({
 });
 
 module.exports = {
-  WRAPPER, EXE_CLAUDE_HOME, wireShell, scratchNpmrc, wiredNpmEnv,
+  WRAPPER, EXE_CLAUDE_HOME, KIT_HOOKS, wireShell, scratchNpmrc, wiredNpmEnv,
   cleanup, git, wrapperMissing, skipWithoutWrapper, mkRepo, mkWorld, npm, npx, recorded, assertRecord, packaged,
+  nodeAt, DUMP_JS, DUMPING, npmCall, asNpm, linesOfBoth,
 };

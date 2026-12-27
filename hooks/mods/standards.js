@@ -3,9 +3,9 @@
  * session works in, at session start and after a call, and in the plain folder a
  * chat started in at its first file; the second heal of a repo whose remote comes
  * later; and the session-start report: the setup pester above every gate, then a
- * broken install, the offer to an undecided repo, or what the daily heal,
- * `workkit update --auto` and the start of the machine's cleanup did
- * (docs/hooks.md § workflow:standards).
+ * broken install, the offer to an undecided repo, the fault of a settings file
+ * that cannot be read, or what the daily heal, `workkit update --auto` and the
+ * start of the machine's cleanup did (docs/hooks.md § workflow:standards).
  */
 
 import { repoFlag, rootOptedIn } from './gate.js';
@@ -79,16 +79,15 @@ const healReport = (root, heal, update, cleanup) => {
  * The session-start report, or null when there is nothing to say.
  * @param {object} state what the hook found before any heal ran: `isSetUp`,
  *   `cliLink` (the CLI link setup makes), `engine` (its physical path),
- *   `isInCache`, `isCloud` (CLAUDE_CODE_REMOTE is true), `root` (null outside
- *   a repo), `broken` (a broken install's line, for a repo that said yes) and
- *   `offer` (the engine's `--announce` text for an undecided repo)
+ *   `isInCache`, `isCloud` (CLAUDE_CODE_REMOTE is true), `root` (null outside a repo), `broken` (a broken install's
+ *   line, for a repo that said yes) and `announced` (the engine's `--announce` text for a repo undecided or unreadable)
  * @param {object|null} healResult the heal's `{ exitCode, stdout, stderr }`, null when none ran today, so a result means an enabled repo
  * @param {object|null} updateResult `workkit update --auto`'s, null when none ran
  * @param {object|null} [cleanupResult] the start of the daily cleanup's, null when none ran
  * @returns {string|null}
  */
 export function standardsContext(state, healResult, updateResult, cleanupResult = null) {
-  const msg = state.broken || state.offer || healReport(state.root, healResult, updateResult, cleanupResult);
+  const msg = state.broken || state.announced || healReport(state.root, healResult, updateResult, cleanupResult);
   const pester = state.isSetUp ? '' : setupLine(state);
   const ctx = [pester, msg].filter(Boolean).join('\n\n');
   return ctx || null;
@@ -101,6 +100,26 @@ const AUTO_HEAL = { WORKKIT_AUTO_HEAL: '1' };
 // the engine's to say (workflow/standards/own.js).
 const healArgv = (io, env, at, isFolder) => ['node', `${engineDirOf(env, io.pluginRoot)}/standards.js`, ...(isFolder ? ['--start'] : []), at];
 const healRun = (io, env, at, isFolder = false) => io.run(healArgv(io, env, at, isFolder), { env: { WORKKIT_QUIET: '1', ...AUTO_HEAL }, timeoutMs: LONG_RUN_MS });
+
+// The repo's participation, which the engine owns: its answer is stdout's last line, `nogit` where it failed.
+const stateOf = async (io, env, root) => {
+  const answer = await io.run(['node', `${engineDirOf(env, io.pluginRoot)}/standards.js`, '--state', root]);
+  return answer.exitCode === 0 ? answer.stdout.trimEnd().split('\n').pop() : 'nogit';
+};
+
+// The engine's line for a repo workkit is off in: the offer to an undecided one, or the fault of an unreadable settings file.
+const announce = async (io, env, root) => (await io.run(['node', `${engineDirOf(env, io.pluginRoot)}/standards.js`, '--announce', root], { env: AUTO_HEAL })).stdout.trimEnd();
+
+// The repos this chat was told of, or asked the engine about, over an unreadable settings file.
+const told = new Set();
+
+// The line on a repo whose settings file cannot be read, for Claude, and said to the owner too, since with workkit off
+// nothing else would tell him. A session start says it each time, a call once per repo (afterCallStandards).
+async function sayUnreadable(io, env, root) {
+  const line = await announce(io, env, root);
+  if (line) io.log(`workflow:standards: ${line}`);
+  return line;
+}
 
 const isSwitchOn = async (io, env) => autoEnableOn(await rootSettings(null, env, io));
 
@@ -229,14 +248,15 @@ export async function startSetup(io, env, cwd) {
 
 /**
  * The hook after a call: the setup of the repo it worked in, the second heal of
- * one whose origin has come since its last, or, in no repo, the start of the
- * plain folder it wrote in (docs/hooks.md § workflow:standards). A failure goes to the debug log.
+ * one whose origin has come since its last, the line on one whose settings file
+ * cannot be read, once per repo and chat, or, in no repo, the start of the plain
+ * folder it wrote in (docs/hooks.md § workflow:standards). A failure goes to the debug log.
  * @param {object} io startSetup's
  * @param {object} env the variables the module read
  * @param {string|null|undefined} root the repo root, none outside a repo
  * @param {function(Array<[string, string]>): *} [logFires] the hooks log's writer, called once the engine ran
  * @param {string|null} [file] the file an Edit or a Write wrote, none for a Bash call
- * @returns {Promise<string|null>} the heal's report, null when there is nothing to say
+ * @returns {Promise<string|null>} the heal's report or that line, null when there is nothing to say
  */
 export async function afterCallStandards(io, env, root, logFires = () => {}, file = null) {
   const look = async () => {
@@ -244,6 +264,15 @@ export async function afterCallStandards(io, env, root, logFires = () => {}, fil
     if (!root && folder === null) return null;
     const answer = await answerAt(io, folder ?? root);
     if (answer === 'false') return null;
+    // No file reads as unreadable too (answerAt): only one that is there has a fault to say.
+    if (folder === null && answer === 'unreadable' && (await io.exists(repoSettingsFile(root)))) {
+      if (told.has(root)) return null;
+      told.add(root);
+      // The engine answers another state for the home clone, and for a file read while it was being written.
+      const line = (await stateOf(io, env, root)) === 'unreadable' ? await sayUnreadable(io, env, root) : '';
+      await logFires([['workflow:standards', 'run']]);
+      return line || null;
+    }
     const isOpted = folder === null && answer === 'true';
     const ran = isOpted ? await remoteRun(io, env, root) : await setUpRun(io, env, folder ?? root, folder !== null);
     if (!ran) return null;
@@ -262,7 +291,7 @@ export async function afterCallStandards(io, env, root, logFires = () => {}, fil
  * clean heal, with no failed cloud update, writes the day's mark; the report returned.
  * @param {object} io the engine calls as plain functions: `top(cwd)`, `read(path)`, `exists(path)`,
  *   `real(path)` (the physical path, null when absent), `run(argv, init)`, `write(path, text)`,
- *   `sha1(text)`, `now()`; and `pluginRoot`, the plugin's folder
+ *   `sha1(text)`, `now()`, `log(text)`; and `pluginRoot`, the plugin's folder
  * @param {object} env the variables the module read
  * @param {object} e the SessionStart input, for its `cwd`
  * @param {object|null} setUp autoSetup's result at this start, which stands for the day's heal; null for none
@@ -273,7 +302,7 @@ export async function standardsGather(io, env, e, setUp) {
   const cliLink = `${homeOf(env)}/.local/bin/workkit`;
   const isSetUp = await io.exists(cliLink);
   const state = {
-    isSetUp, cliLink, engine, isInCache: false, isCloud: env.CLAUDE_CODE_REMOTE === 'true', root: null, broken: null, offer: '',
+    isSetUp, cliLink, engine, isInCache: false, isCloud: env.CLAUDE_CODE_REMOTE === 'true', root: null, broken: null, announced: '',
   };
   const standards = `${engine}/standards.js`;
   if (!isSetUp) {
@@ -296,11 +325,11 @@ export async function standardsGather(io, env, e, setUp) {
   }
   const today = localDay(await io.now());
   if (!setUp) {
-    // The engine owns the participation states; its answer is stdout's last line.
-    const answer = await io.run(['node', standards, '--state', root]);
-    const participation = answer.exitCode === 0 ? answer.stdout.trimEnd().split('\n').pop() : 'nogit';
-    if (participation === 'undecided') {
-      state.offer = (await io.run(['node', standards, '--announce', root], { env: AUTO_HEAL })).stdout.trimEnd();
+    const participation = await stateOf(io, env, root);
+    if (participation === 'undecided') state.announced = await announce(io, env, root);
+    if (participation === 'unreadable') {
+      told.add(root);
+      state.announced = await sayUnreadable(io, env, root);
     }
     if (participation !== 'enabled') return standardsContext(state, null, null);
     if (!(await healDue(io, env, root, today))) return standardsContext(state, null, null);

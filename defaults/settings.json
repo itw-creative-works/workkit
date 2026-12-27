@@ -80,6 +80,9 @@
     "maxBatches": 10,
     "maxSize": 40
   },
+  "snapshot": {
+    "keepDays": 7
+  },
   "manager": {
     "mode": "rewrite",
     "enabled": true,

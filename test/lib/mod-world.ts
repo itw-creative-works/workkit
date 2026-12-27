@@ -4,14 +4,14 @@
 // under /w/; any other path is the kit's own folder, answered from KIT.
 
 import { mock } from './mod-testing.ts'
-import { MODELS, OPT_IN_SHAPES, DEFAULTS, row, journalText, SID } from './mod-fixtures.mjs'
+import { MODELS, OPT_IN_SHAPES, DEFAULTS, row, journalText, SID, faultLine } from './mod-fixtures.mjs'
 import { askEdits, promptEdits } from '../../hooks/mods/owner-pass.js'
 import { workFeedRun } from './mod-work.ts'
 import { ok, touchedGit, commitGit, checkAttr } from './mod-git.ts'
 import { pauseOf, worldClock } from './mod-clock.ts'
 import { isLook, lookAnswer } from './mod-format.ts'
 
-export { MODELS, OPT_IN_SHAPES, DEFAULTS, row, SESSION_NOW, daysBefore, briefMarker, ghEntry, journalText, planIssue, planBatch, ghView, SID, issueLink, readerReply } from './mod-fixtures.mjs'
+export { MODELS, OPT_IN_SHAPES, DEFAULTS, row, SESSION_NOW, daysBefore, briefMarker, ghEntry, journalText, planIssue, planBatch, ghView, SID, issueLink, readerReply, BROKEN, faultLine } from './mod-fixtures.mjs'
 
 // hooks/manager/resources/ladder.json, the fields the module reads; the test
 // environment has no fs and imports no JSON, so the fixture carries its own copy,
@@ -72,7 +72,7 @@ const norm = (raw: string, cwd: string): string => {
 
 /**
  * Registers the world on `on` and hands back its state: `files` (path to text), `mtimes`, `store`, `calls` (each process.run
- * argv and init), `fsOps` (each fs read and write, in order, a write with `runs`, the count of `calls` before it), `logs`
+ * argv and init), `fsOps` (each fs read and write, in order, with `runs`, the count of `calls` before it), `logs`
  * ($.ui.log lines), `spawned` (what reached the spawn), `reached` (each classic event past the module), `messages`
  * ($.session.messages(), `opts.messages`: `row` rows). `opts.links`: link to target, every read goes through it, a resolving
  * stat answers `realPath`. `opts.origins`: a root's origin url, null for none; `opts.remotes`: its other `remote.` config lines;
@@ -184,7 +184,7 @@ export const mkWorld = (on: any, opts: any = {}) => {
   on('fs.read', ($: any, e: any) => {
     const p = norm(e.path, world.cwd)
     const ranged = e.offset !== undefined || e.length !== undefined
-    world.fsOps.push({ op: 'read', path: p, ...(ranged ? { offset: e.offset, length: e.length } : {}) })
+    world.fsOps.push({ op: 'read', path: p, runs: world.calls.length, ...(ranged ? { offset: e.offset, length: e.length } : {}) })
     if (unreadable.has(p)) return { deny: `EACCES: permission denied, open '${p}'` }
     const text = fileText(p)
     if (text === undefined) return missing(p)
@@ -410,8 +410,8 @@ export const mkWorld = (on: any, opts: any = {}) => {
         return ok(r.stdout || '', r.stderr || '', r.exitCode ?? 0)
       }
       if (argv.includes('--announce')) {
-        // The offer names the shell starter, which stays in this stage.
-        return ok(`this repo is not in the issue workflow; say the word to enable it (bash ${script.replace(/\.js$/, '.sh')} --enable ${root}), or decline and it will not ask again (--decline).\n`)
+        // An unreadable repo's fault line, else the offer, which names the shell starter, since that stays in this stage.
+        return ok(world.standards.state === 'unreadable' ? `${faultLine(root)}\n` : `this repo is not in the issue workflow; say the word to enable it (bash ${script.replace(/\.js$/, '.sh')} --enable ${root}), or decline and it will not ask again (--decline).\n`)
       }
       // `--start`: a plain folder made a git repo and opted in, HEAL's report its answer, or `standards.start`'s with nothing made.
       if (argv.includes('--start')) {

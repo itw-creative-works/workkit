@@ -9,7 +9,7 @@
  */
 
 import {
-  caught, configOf, engineLine, entriesIn, envOf, exists, ioLoud, ioOf, logFires, now, physicalPath, quiet, readText, run,
+  caught, configOf, engineLine, entriesIn, envOf, exists, ioLoud, ioOf, logFires, now, pause, physicalPath, quiet, readText, rewriteLog, run,
   sessionCwd, sessionId, sessionModel, sessionNames, storeDrop, storeGet, storeKey, storeSet,
 } from './engine.js';
 import { REMINDERS } from './mods/acts.js';
@@ -215,8 +215,7 @@ async function grantsOf($, env, e) {
 }
 
 // The clock the readers' tries and a waiting prompt pause by, with the event's `signal`, which his interrupt aborts.
-// A pause is a node that only waits: a `$.clock` wait spends the hook's own 10 seconds, any other `$` call none of them.
-const clockOf = ($, signal) => ({ now: () => now($), sleep: (ms) => run($, ['node', '-e', `setTimeout(() => {}, ${ms})`]), signal });
+const clockOf = ($, signal) => ({ now: () => now($), sleep: (ms) => pause($, ms), signal });
 const complete = ($) => (request) => $.model.complete(request);
 
 // safety:owner-pass's prompt step: the passes written for the prompt's read (promptWords) or a grant note's passes
@@ -303,7 +302,7 @@ async function resolverHook($, env, e, cwd) {
     const at = new Date(await now($));
     const line = `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())} class=${crewClass(e.subagentType)} mode=${isAdvise(config) ? 'advise' : 'rewrite'} model=${model} session=${e.parentModel || '?'}\n`;
     const path = `${env.TMPDIR}/claude-manager-resolver.log`;
-    await quiet($.fs.write(path, `${(await readText($, path)) ?? ''}${line}`));
+    await quiet(rewriteLog($, path, (text) => `${text}${line}`));
   }
   return { model, isAdvise: isAdvise(config) };
 }

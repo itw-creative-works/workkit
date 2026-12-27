@@ -5,7 +5,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { readOrNull } = require('./read');
+const { readOrNull, readIfThere } = require('./read');
 const { writeWhole } = require('./write');
 const {
   takeLock, dropLock, sweepMarkers, writeMarker,
@@ -40,16 +40,17 @@ const writeSuiteRecord = async (root, tree, ms) => {
 };
 
 /**
- * Write `<tree> <pkg>` to the package record, the other packages' lines kept,
- * under `<record>.lock` and through a temp file moved onto the record, so
- * overlapping writers each keep their line. The old markers are swept first.
+ * Write a green run's line to the package record (pkgRecordText), the other
+ * packages' lines kept, under `<record>.lock` and through a temp file moved onto
+ * the record, so overlapping writers each keep their line. The old markers are swept first.
  * @param {string} root the repo root
  * @param {string} tree the package's own tree id, hashed before its green run
  * @param {string} pkg the package folder relative to the root, `.` the root
+ * @param {string[]} [paths] what the run was narrowed to (narrowedTo), none for a whole run
  * @returns {Promise<boolean>} true once written; false for empty arguments, nothing written
- * @throws {Error} a failed write or move, the temp file removed
+ * @throws {Error} a record that is there but cannot be read, left as it is; a failed write or move, the temp file removed
  */
-const writePkgRecord = async (root, tree, pkg) => {
+const writePkgRecord = async (root, tree, pkg, paths = []) => {
   if (!tree || !pkg) return false;
   const file = await pkgRecordPath(root);
   sweepMarkers(home());
@@ -58,7 +59,7 @@ const writePkgRecord = async (root, tree, pkg) => {
   // A lock not taken in time writes anyway.
   const locked = await takeLock(lock);
   try {
-    writeWhole(file, pkgRecordText(readOrNull(file), tree, pkg));
+    writeWhole(file, pkgRecordText(readIfThere(file), tree, pkg, paths));
     return true;
   } finally {
     if (locked) dropLock(lock);
@@ -74,13 +75,14 @@ const writePkgRecord = async (root, tree, pkg) => {
 const suiteHolds = async (root, tree) => suiteProved(readOrNull(await suiteRecordPath(root)), tree);
 
 /**
- * Whether a line of the package record is `<tree> <pkg>`.
+ * Whether the package record says a file ran green on <tree>; with no file, whether the whole package did (pkgProved).
  * @param {string} root the repo root
  * @param {string} tree the package's own tree id
  * @param {string} pkg the package folder relative to the root, `.` the root
+ * @param {string} [file] the file, from the package's folder with `/` between its parts
  * @returns {Promise<boolean>}
  */
-const pkgHolds = async (root, tree, pkg) => pkgProved(readOrNull(await pkgRecordPath(root)), tree, pkg);
+const pkgHolds = async (root, tree, pkg, file) => pkgProved(readOrNull(await pkgRecordPath(root)), tree, pkg, file);
 
 module.exports = {
   home, suiteRecordPath, pkgRecordPath, writeSuiteRecord, writePkgRecord, suiteHolds, pkgHolds,

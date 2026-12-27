@@ -10,7 +10,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const { describe, test, run } = require('../lib/harness');
-const { samePath } = require('../lib/platform');
+const { samePath, skipWithoutModes } = require('../lib/platform');
 const { mkRepo } = require('../lib/git-repo');
 const { agedFile, daysAgo } = require('../lib/workflow-home');
 
@@ -329,6 +329,19 @@ describe('review mark: the one review marker', () => {
     printsFiles(out, [file], 'review mark');
     assert.strictEqual(fs.readFileSync(file, 'utf8').trim(), String(T), 'the full-panel time kept');
     assert.ok(fs.statSync(file).mtimeMs > T, 'the file time moved forward');
+    cleanup(w.dir);
+  });
+
+  test('case 19: a review marker that is there and cannot be read: review mark leaves it as it is, the full review it holds kept', {
+    skip: skipWithoutModes('a mode-000 file is still readable'),
+  }, () => {
+    const w = mkWorld();
+    const text = markerText(PAST, { 'src/x.js': entryOf(w, 'src/x.js') });
+    const file = plantMarker(w, text);
+    fs.chmodSync(file, 0o000);
+    const { out, err } = spawnIn(w, MARKER_SCRIPT);
+    fs.chmodSync(file, 0o600);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), text, `the text byte for byte, got: ${out}${err}`);
     cleanup(w.dir);
   });
 

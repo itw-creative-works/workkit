@@ -12,7 +12,7 @@ const {
 const { nativePath } = require('../lib/platform');
 const { isCloud } = require('../lib/cloud');
 const { homeRun, flagged } = require('./kit');
-const { checkGh, repoState } = require('./install');
+const { checkGh, repoState, warnUnreadable } = require('./install');
 const { scriptShell } = require('./npm-shell');
 const { reportAllowRules } = require('./allow');
 const { identityReport } = require('./identity');
@@ -83,10 +83,12 @@ const repo = async (kit) => {
   section('📁 This repo');
   const here = nativePath(process.cwd());
   const state = repoState(kit);
+  let attention = 0;
   if (state === 'enabled') ok(`repo: ${here} is in the workflow`);
   else if (state === 'nogit') skip(`repo: ${here} is not a git repo`);
+  else if (state === 'unreadable') attention += warnUnreadable();
   else info(`repo: ${here} is '${state}'; \`workkit enable\` joins it`);
-  const attention = flagged(await gitHooksLine(kit, state));
+  attention += flagged(await gitHooksLine(kit, state));
   return attention + await identityReport(kit, 'repo');
 };
 
