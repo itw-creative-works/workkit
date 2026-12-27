@@ -416,17 +416,14 @@ describe('after-publish: the kit\'s afterPublish hook', { skip: skipWithoutNpm()
     assert.ok(!fs.existsSync(path.join(w.repos.own, 'packages', 'a', 'node_modules', CORE)), 'the package loads the root\'s copy');
   });
 
-  test('case 14: npm ends well and leaves an older copy, its own record saying the new one is in: the repo needs attention, never updated', async () => {
-    const w = await mkWorld({
-      kept: async (dir) => {
-        await current(dir);
-        layOld(dir);
-      },
-    });
+  test('case 14: npm ends well and leaves the older copy: the repo needs attention, never updated', async () => {
+    // A dry run is npm's own way to end well with nothing done.
+    const w = await mkWorld({ kept: behind }, { vars: { npm_config_dry_run: 'true' } });
     const { code, all, states } = await afterPublish(w);
     assert.strictEqual(code, 0, `exit 0, got: ${all}`);
-    assert.deepStrictEqual(states.map(([name]) => name), ['kept'], `one line, got: ${all}`);
-    assert.match(states[0][1], new RegExp(`^needs attention \\(.*node_modules/${CORE} holds ${OLD.replaceAll('.', '\\.')}; `), 'it names the copy still there and its version');
+    const why = `npm ended well, but node_modules/${CORE} holds ${OLD}; remove that folder and run npm install there`;
+    assert.deepStrictEqual(states, [['kept', `needs attention (${why})`]], `its line names the copy still there and its version, got: ${all}`);
+    assert.deepStrictEqual(coreOf(w.repos.kept), AT_OLD, 'the older copy is still there');
   });
 
   test('case 15: another package moves with it: the repo is updated, its line naming what changed on the disk, at most 5 of them, and nothing npm only had wrong in its record', async () => {
