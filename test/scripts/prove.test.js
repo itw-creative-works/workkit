@@ -28,14 +28,12 @@ const {
 const { runCli } = require('./workkit-cli/helpers');
 const { gateOn } = require('../lib/real-gate');
 const {
-  homeOf, cacheBase, proofBase, runFolders, unlockRuns, plantRun, homeBlocked,
+  homeOf, cacheBase, proofBase, runFolders, proofEmptied, stuckRun, cleanup, unlockRuns, plantRun, homeBlocked,
 } = require('../lib/workflow-home');
 const {
   CHECK_MINUTES, skipOnWindows, checkSettings, reap, realOf, STAYS,
 } = require('../lib/supervise');
 const { workkitStart } = require('../lib/supervise-world');
-
-const cleanup = (dir) => fs.rmSync(dir, { recursive: true, force: true });
 
 const CLI = path.join(__dirname, '..', '..', 'workflow', 'workkit.js');
 const KIT_PLATFORM = path.join(__dirname, '..', '..', 'workflow', 'lib', 'platform.js');
@@ -297,7 +295,7 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       return { parts: path.relative(cache, report.root).split(path.sep), tmp: report.tmp };
     };
 
-    test('the suite runs in <HOME>/.cache/workkit/proof/<id>/copy, no prove.* in TMPDIR, and the run folder is gone after', () => {
+    test('the suite runs in <HOME>/.cache/workkit/proof/<id>/copy, no prove.* in TMPDIR, the run folder and the worktree are gone at the exit, and proof/ is empty soon after', async (t) => {
       const { w, seen, env } = seeingWorld();
       stagePassing(w);
       const res = prove(w, env);
@@ -309,6 +307,8 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       assert.strictEqual(parts[2], 'copy', `the copy is proof/<six characters>/copy under the home's .cache/workkit, got: ${parts.join('/')}`);
       assert.ok(!tmp.some((name) => name.startsWith('prove.')), `no prove.* in TMPDIR while the suite ran: ${tmp.join(', ')}`);
       assert.deepStrictEqual(runFolders(homeOf(w)), [], 'the run folder is gone');
+      assert.strictEqual(worktreeCount(w), 1, 'the worktree is gone');
+      await proofEmptied(t, homeOf(w));
       cleanup(w.dir);
     });
 
@@ -323,9 +323,9 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       cleanup(w.dir);
     });
 
-    test('a suite that took write permission off the copy\'s node_modules, under a removal that follows links: exit 0, the record written, the kept line before prove: exit 0, the run folder kept, the live node_modules whole', {
+    test('a suite that took write permission off the copy\'s node_modules, under a removal that follows links: exit 0, the record written, no line of prove\'s but its verdict and prove: exit 0, <run>.gone stays, the live node_modules whole', {
       skip: skipWithoutModes('a folder without write permission still lets its link go'),
-    }, () => {
+    }, async (t) => {
       const lock = "require('fs').chmodSync(require('path').join(__dirname, '..', 'node_modules'), 0o555);\n";
       const w = mkWorld({ 'test/lock.test.js': lock });
       w.write('node_modules/tiny/index.js', 'module.exports = 5;\n');
@@ -334,19 +334,16 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       let res;
       try {
         res = prove(w, followingRemoval());
+        await stuckRun(t, homeOf(w));
       } finally {
         unlockRuns(homeOf(w));
       }
       assert.strictEqual(res.code, 0, `green, got: ${res.said}`);
       assertRecord(recorded(w), index, 'the record holds the index tree');
-      const runs = runFolders(homeOf(w));
-      assert.strictEqual(runs.length, 1, `the run folder is kept: ${res.said}`);
-      const run = `${proofBase(homeOf(w))}/${runs[0]}`;
-      const tail = res.out.replace(/\r/g, '').trimEnd().split('\n').slice(-2);
-      assert.deepStrictEqual(tail, [
-        `prove: could not unlink ${path.join(run, 'copy', 'node_modules', 'tiny')} in the copy (EACCES); ${run} is kept`,
-        'prove: exit 0',
-      ], `the kept line, then the last line: ${res.said}`);
+      const said = res.said.split(/\r?\n/).filter((l) => l.startsWith('prove: '));
+      assert.strictEqual(said.length, 2, `the verdict and the exit are all prove says: ${res.said}`);
+      assert.match(said[0], /^prove: green: /, 'the verdict');
+      assert.strictEqual(said[1], 'prove: exit 0', 'the last line');
       assert.strictEqual(fs.readFileSync(path.join(w.repo, 'node_modules', 'tiny', 'index.js'), 'utf8'), 'module.exports = 5;\n', 'the live node_modules/tiny/index.js is still there');
       cleanup(w.dir);
     });

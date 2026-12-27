@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
 const { RUN_JS, jsPath } = require('../lib/platform');
 const { treeOf, takeSnapshot } = require('../lib/red-snapshot');
-const { homeOf } = require('../lib/workflow-home');
+const { homeOf, proofEmptied } = require('../lib/workflow-home');
 const { followingRemoval } = require('../lib/link-follow');
 const {
   mkWorld, runScript, TEST_OF, lines, field, assertNoWorktree,
@@ -43,10 +43,11 @@ describe('proof red: the browsers', () => {
     assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
   });
 
-  test('the same run over, under a removal that follows links: no run folder left, the caller\'s browser folder whole', () => {
+  test('the same run over, under a removal that follows links: no run folder left, the caller\'s browser folder whole once proof/ is empty', async (t) => {
     const { w, browsers, before, out, err } = browserRun(followingRemoval());
     assert.strictEqual(field(out, 'browser'), 'a page', `the run had the browser: ${out}${err}`);
     assertNoWorktree(w);
+    await proofEmptied(t, homeOf(w));
     assert.deepStrictEqual(treeOf(browsers), before, 'the caller\'s browser is as it was');
   });
 });

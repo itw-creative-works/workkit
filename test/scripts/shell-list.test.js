@@ -82,6 +82,8 @@ const ALLOWED_STARTS = {
   plutil: 'the macOS check of a launchd plist',
   launchctl: 'the macOS job scheduler',
   security: 'the macOS keychain, which Node has no call for',
+  osascript: 'macOS\'s copy of a whole folder in one call, which Node has no call for',
+  chflags: 'takes Finder\'s lock off a copy, which Node has no call for',
   schtasks: 'the Windows job scheduler',
   caffeinate: 'holds a Mac awake while a run lives',
   open: 'the macOS browser opener',

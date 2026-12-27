@@ -63,8 +63,8 @@ export const readFilter = (args) => {
 };
 
 /**
- * The `--pool=<n>` flag read out of an argument list (readFlag): how many
- * suites, or packages at a workspace root, the run starts at once, decimal
+ * The `--pool=<n>` flag read out of an argument list (readFlag): the most
+ * suites, or packages at a workspace root, the run has going at once, decimal
  * digits alone whose value is 1 or more.
  * @param {string[]} args the arguments as passed
  * @returns {{pool: number|null, rest: string[], error: string|null}}

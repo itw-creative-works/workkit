@@ -9,6 +9,7 @@ import { suiteName } from './suites.js';
 import { mkTmp } from './scratch.js';
 import { kitModule } from './kit-module.js';
 import { heldOutput } from './held-output.js';
+import { COVERED_VAR } from './share.js';
 
 const IS_WINDOWS = process.platform === 'win32';
 
@@ -64,7 +65,7 @@ const countsIn = (file) => {
 
 /**
  * One package's `npm test` in its own folder, handed a summary file of its own
- * (`WORKKIT_TEST_SUMMARY`) and the root run's mark (ROOT_PACKAGE). Under a filter the text goes after `--` as one
+ * (`WORKKIT_TEST_SUMMARY`), the root run's mark (ROOT_PACKAGE) and its share's (COVERED_VAR). Under a filter the text goes after `--` as one
  * `--filter=<text>`, with a no-match file (`WORKKIT_TEST_NO_MATCH`). Off Windows
  * it leads its own process group, its pid in <live> while it runs. Its two
  * streams are read into one text in arrival order, closed one grace
@@ -81,7 +82,7 @@ export const runPackage = (pkg, filter, { spawn, live }) => new Promise((resolve
   const options = {
     cwd: pkg.dir,
     env: {
-      ...process.env, WORKKIT_TEST_SUMMARY: summary, [ROOT_PACKAGE]: '1', ...(filter === null ? {} : { WORKKIT_TEST_NO_MATCH: noMatch }),
+      ...process.env, WORKKIT_TEST_SUMMARY: summary, [ROOT_PACKAGE]: '1', [COVERED_VAR]: '1', ...(filter === null ? {} : { WORKKIT_TEST_NO_MATCH: noMatch }),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: !IS_WINDOWS,

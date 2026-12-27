@@ -9,15 +9,8 @@ const { linesOf, marksOf } = require('./lib/run-lists');
 const { skipWithoutNpm, npmIn } = require('./lib/core-repo');
 const { coreBin } = require('./lib/workkit-bin');
 const {
-  SUITE, MEET, meetCase, stamped, mkWorld,
+  SUITE, meets, stamped, mkWorld, runWith,
 } = require('./lib/runner-world');
-
-// The world holding `files`, run with `args`; `read` is the world's own.
-const runWith = (files, args) => {
-  const w = mkWorld();
-  w.write(files);
-  return { ...w.run(args), read: w.read };
-};
 
 // Whether some line of `output` is `line` whole, the misuse line with nothing before or after.
 const says = (output, line) => linesOf(output).includes(line);
@@ -30,7 +23,6 @@ describe('run.js: --pool sets how many suites run at once', () => {
   });
 
   test('--pool=2 over two suites that each wait for the other: both meet and pass, on any machine', () => {
-    const meets = (me, other) => SUITE(`${MEET}\n${meetCase(me, other)}`);
     const { code, output } = runWith({ 'test/a.test.js': meets('a', 'b'), 'test/b.test.js': meets('b', 'a') }, ['--pool=2']);
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     assert.deepStrictEqual(marksOf(output), ['✓ a meets b', '✓ b meets a'], `both cases pass, got: ${output}`);

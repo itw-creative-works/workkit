@@ -55,7 +55,8 @@
   - Setup that must run between cases lives in a hook or in the case that needs it.
 - A resource a case opens (a server, a watcher, a child that stays) is closed in `t.after` or an `after` hook, never after the assertions.
   - A failed assertion throws, so a close below it never runs, and a suite whose own process stays alive waits out its timeout.
-- Each suite file runs in its own process, as many at once as the run's pool width: `--pool=<n>` (§ The kit's runner), else the machine's cores less one.
+- Each suite file runs in its own process, at most as many at once as the run's pool width: `--pool=<n>` (§ The kit's runner), else the machine's cores less one.
+  - Every test run on the computer shares those cores, so a run beside others takes fewer (§ The kit's runner, the share).
   - Its output prints whole, in sorted order, so two suites never interleave.
   - A package whose suite files share one service (an emulator, a seeded store) sets the width in its own `test` script, `"test": "workkit test --pool=1"`, and renames no file.
 - A single suite that touches a shared path (a fixed folder, a port) says so in its own file name: `*.serial.test.js` (`.mjs` and `.cjs` too).
@@ -109,6 +110,7 @@
   - `browsers.test.js` runs `linkBrowsers` in process, the two homes, the platform and the env handed in: which folders are made, and that a write or a removal in the run's home changes nothing of the caller's.
   - `in-use.test.js` runs `markUse` and `inUse`: a running process's mark counts, an ended one's does not, and a folder that cannot be read counts as in use.
   - `red-proof-run.test.js` runs `workkit proof red` whole: a test finds its browser through the run's home, and the snapshot carries the use mark until the copy is filled.
+  - `red-proof-modules.test.js` runs `workkit proof red` in repos whose `node_modules` git does not ignore, and every live file there must stand after.
   - `leftovers.test.js` starts `leftovers.js run` and `start` in a world with a home, a cache, a temp folder and a roster of its own and a fake gh: what goes, what a live user or a doubt keeps, and the once-a-day rule.
 - The suites that read the tree read it through one listing: `treeFiles()` in `test/lib/tree-files.js`, every file git tracks or would add, by its path from the kit root with `/`.
   - The shell-list suite also holds the answer-module rule above: it follows each `*-answers.js` file's requires, and those of the files they reach, failing with the chain one that reaches a file it must not load or a require it cannot follow; and it fails a stand-in whose `answer.module` is named any other way.
@@ -153,9 +155,8 @@
     - A line of `workflow/lib/voice.js` spoken in a node of its own: `speak(lines, vars)` in `test/lib/speak.js` runs the lines after `const v = require(voice.js)` under a scratch home, color off unless `vars` say otherwise, and asserts the node ended clean; `voice-titles`, `lib-log`, `twins` and the heal's `healing` suite share it.
     - The streams a terminal question of `workflow/lib/flows.js` is handed in place of the process's own: `ioOf(input, { tty, open })` in `test/lib/io-streams.js`, a stdin holding the input and a stderr that keeps what it was told (`said()`).
     - A stdin that reaches a started program slowly: `feedSlowly(t, started, { head, tail, what })` in `test/lib/slow-pipe.js` writes the head, sees the program still waiting under a short negative `t.waitFor`, writes the tail, and asserts the program ended with exit 0 and no stack; the `issue-verbs` and `ship-commit` suites share it.
-    - A removal that follows links, as one that follows junctions on Windows does: `throughJs(rm)` in `test/lib/link-follow.js` is the source of the walk that empties every folder a link under a path points at, with `rm`.
-      - `followingRemoval()` there answers the `NODE_OPTIONS` of a preload that runs the walk before each `fs.rmSync`.
-      - The `tree-copy` suite's `git` stand-in and the `tree-copy`, `workflow:snapshot`, `proof-dir`, `red-proof`, `red-proof-run`, `leftovers`, `prove` and `publish-plan` suites share it.
+    - A removal that follows links, as one that follows junctions on Windows does: `followingRemoval()` in `test/lib/link-follow.js` answers the `NODE_OPTIONS` of a preload that, before each `fs.rmSync`, empties every folder a link under the path points at.
+      - The `tree-copy`, `workflow:snapshot`, `proof-dir`, `red-proof`, `red-proof-run`, `leftovers`, `prove` and `publish-plan` suites share it.
   - A skip value is `false` or the reason text, never another falsy value: `false` and `undefined` run the case, and `true` or a reason skips it.
     - For `''`, `0` or `null`, Node runs a case's body anyway and labels it skipped, and on a `describe` it cancels the children, which fails the run.
   - A helper that decides a skip (the kit's, a repo's own) returns `false` or the reason. `needs` alone also throws for a missing tool outside a cloud session (its bullets below).
@@ -239,7 +240,7 @@
   - `test/tools.js` (the `tools` verb);
   - its library in `test/lib/`:
     - `harness.js`, `cases.js`, `hook-order.js`, `wait-for.js`, `lexer.js`, `log.js`, `node-test.js`, `process.js`, `proc-state.js`, `scratch.js`, `seed.js`, `spawn.js`, `suites.js`, `suite-rule.js`, `suite-path.js`, `pick.js`, `serial-name.js`, `workspace-packages.js`, `kit-module.js`;
-    - `paint.js`, `events.js`, `app-cases.js`, `tool-case.js`, `mods.js`, `suite-timeout.js`, `door-calls.js`, `options.js`, `on-path.js`;
+    - `share.js`, `paint.js`, `events.js`, `app-cases.js`, `tool-case.js`, `mods.js`, `suite-timeout.js`, `door-calls.js`, `options.js`, `on-path.js`;
     - and `held-output.js` and `stdout-guard.js`, the second loaded for its effect alone, by `harness.js` first and by the runner's preload in each suite process: under Node's runner a child the suite starts gets the suite's stderr where it would get its stdout (below);
     - `hook-order.js` is the door's four hooks, which `cases.js` also hangs on `test` and `it` (the hook rule under `--filter` below);
     - `wait-for.js` is the fix of Node's `t.waitFor` (§ Node's own tools first), made once per process on the prototype every test context shares, by the first function of `cases.js` or `hook-order.js` Node calls with one;
@@ -251,6 +252,7 @@
     - `options.js` is the one check of a door call's options object (`checkOptions`), for `run`, `start`, `toolCase` and `appCases`;
     - `held-output.js` holds a suite worker's or a workspace package's two streams in one buffer, in arrival order, and closes them one grace after its exit;
     - `workspace-packages.js` reads a monorepo root's workspace packages and runs one package's `npm test`;
+    - `share.js` is a run's place among the account's test runs (`joinShare`) and its part of the workers they share (`partOf`), the share below;
     - `kit-module.js` loads a kit file the package ships a copy of (`kitModule(stem)`); `proc-state.js` is `alive`, the kit's `pidAlive` of `workflow/lib/proc-state.js` handed the starter of `workkit-core/run`, so the kit and the package keep one rule for a live pid, and reads through the same file whether every member of a group ended and waits uncollected, for `groupLives`;
       - `proc-state.js` also holds what `spawn.js`'s end throws for a target alive after SIGKILL: `groupMembers(pgid)`, each member of the group `/proc` shows with its state letter (`[{ pid, state }]`, empty without `/proc`), and `survivedText(who, pid, members)`, the text naming them;
   - the export `workkit-core/test`, the entry `harness.js` builds: Node's `describe` and `mock`, its own `test`, `it` and four hooks, `needs`, `noDisplay` and `WORKKIT_DIR`, every export of `process.js`, `scratch.js`, `seed.js`, `suites.js`, `log.js`, `spawn.js`, `events.js`, `app-cases.js` and `mods.js`, `toolCase` of `tool-case.js`, and `suiteTimeout` of `suite-timeout.js`;
@@ -339,7 +341,7 @@
     - The `▶` heading, a failure, a skip and the `slowest:` line all print that name.
   - A run that finds no suite, and starts no workspace package, exits 1: `No test file found (*.test.js, *.test.mjs, *.test.cjs)`.
 - A run covers every suite.
-  - First the parallel wave, `--pool`'s width of suites at a time, else `POOL` (the machine's cores less one).
+  - First the parallel wave, at most `--pool`'s width of suites at a time, else `POOL` (the machine's cores less one), and fewer beside other runs (the share, below).
   - Then the serial tail: every suite named `*.serial.test.js`, `*.serial.test.mjs` or `*.serial.test.cjs`, one at a time, in sorted order.
   - Then, from a monorepo root, the workspace packages' own `npm test`, in a pool (below).
   - It runs Node suites and nothing else, and reads no list file.
@@ -384,15 +386,29 @@
   - A filtered run writes no proof record (`docs/project-state.md` § The proof).
 - `--pool=<n>`, once, anywhere among the arguments, runs at most `n` suite files at once in the parallel wave, in place of `POOL`.
   - `workkit test --pool=<n>` and `npm test -- --pool=<n>` both carry it.
-  - The value is decimal digits alone, 1 or more: `--pool=1` runs the wave's files one at a time, in sorted order, and a width above the wave's file count runs every file at once.
+  - The value is decimal digits alone, 1 or more: `--pool=1` runs the wave's files one at a time, in sorted order, and a width above the wave's file count, or above `POOL` where the run shares its workers (below), adds nothing.
   - An empty value (`--pool=`, or `--pool` alone) exits 1 with `--pool needs a number`, and the flag given twice with `--pool is given once`; nothing runs.
   - Any other value (`0`, `-1`, `1.5`, `two`, `+2`) exits 1 with `--pool must be a whole number, 1 or more, got <value>`, before any suite and any package starts.
   - A package sets its width in its own `test` script, `"test": "workkit test --pool=1"`, one line that works the same on a Mac and on Windows. No environment variable, settings key or `package.json` key sets it.
     - A typed width never overrides the script's: npm appends a typed `--pool=4` to a script carrying `--pool=1`, so `npm test -- --pool=4` there, and the `workkit test --pool=4` that reaches it, exit 1 with `--pool is given once` before any suite runs. To try another width, edit the script.
   - The serial tail runs one at a time after the wave, whatever the width, and each file still runs in its own worker, with its timeout, its block printed whole in sorted order.
   - From a monorepo root it sets the width of the root's own wave and of its package pool (below). A root never hands it to a package: each package's width is the one its own `test` script sets.
-    - So a root pooling 4 packages, each on the default width, can run up to 4 times `POOL` suite workers at once; a package that needs fewer sets its own `--pool`.
+    - However many packages a root pools, together they keep to the workers all runs share (below); a package that needs fewer sets its own `--pool`.
   - A `--pool` run leaves no case out, so a green one records as any other run does. Typed after `--` at the repo root it is no bare root run: it writes the package record (`docs/project-state.md` § The proof).
+- The share: every run of this runner the account has going on the computer takes its workers from one number, `POOL`, so many chats testing at once do not each fill every core.
+  - A run always has one worker of its own, so none waits for another and none can hang. More runs than `POOL` go one suite at a time each.
+  - The runs that can use the fewest workers are met first, and the rest is split evenly (`partOf`). A run alone is as wide as its pool, up to `POOL`.
+  - A run asks again as it goes, so it widens as the others end and narrows, as its own suites end, when one more starts.
+  - `--pool=<n>` stays the most a run takes; it never makes the run's part larger.
+  - Each run keeps one file in `~/.cache/workkit/test-runs`, named by its process id, and reads the others' there.
+    - It holds `<want> <least>`: how many workers the run can use now, and the fewest it has.
+    - It goes when the run ends. One not written for half a minute, a killed run's, counts for nothing, and the next run to look removes it.
+    - Any other file in the folder is left alone: a run's own has a number for its name and those two numbers for its text.
+    - The folder is in the account's own home whatever `HOME` says, since a run in a proof's copy fills the same computer.
+  - `WORKKIT_TEST_SHARE=<folder>` in the environment names another folder for the runs to meet in, and `off` shares with nobody: the run is as wide as its pool, and so is one that cannot write there.
+    - The runner sets it `off` for each suite's process: a suite is one of its run's workers already, so a run a suite starts takes no part of its own.
+  - A root run counts each workspace package it runs as one of its own workers, so a package's run takes a part only for the workers past its first (`WORKKIT_TEST_COVERED`, below).
+  - What a run prints, its order, its counts and its exit code are the same whatever its part.
 - Each suite file has a timeout, in milliseconds, most specific first: the file's own `suiteTimeout(<ms>)`, else `WORKKIT_SUITE_TIMEOUT=<ms>` in the run's environment, else `SUITE_TIMEOUT`, 600000 ms.
   - The `suiteTimeout(<ms>)` form, the value rule, the runner's read of the call before any worker starts, and every line a bad call or value stops with: `packages/core/README.md` § The run, its timeout bullet.
   - A worker not closed when its timeout passes, and with no result sent, has its process group ended.
@@ -411,13 +427,13 @@
 - A run with no suite path, bare or under its flags alone (`--filter`, `--pool`), from a folder whose `package.json` lists `workspaces` also runs each workspace package's own `npm test`, after its own suites and serial tail.
   - The packages are read by the publish plan's rule (`workflow/lib/expand-workspaces.js`): a literal folder, or `dir/*`. Any other pattern stops the run with the plan's own line before any suite.
   - A package with no `test` script is not started. A narrowed run starts none, and a run started in a package's folder is that package's own.
-  - They run in a pool, as many at once as the run's width (`--pool=<n>`, else `POOL`), in sorted folder order. A failed package stops none after it.
+  - They run in a pool, at most as many at once as the run's width (`--pool=<n>`, else `POOL`) and fewer beside other runs (the share, above), in sorted folder order. A failed package stops none after it.
     - A package's output is held: its stdout and stderr are pipes, read in arrival order into one text, as a suite worker's are.
     - Its block, the heading `▶ <package name>: npm test` then that text, prints whole on the root's stdout, its stderr lines included, once it and every package before it in folder order have ended.
     - The root paints a held block as it prints it, by the rule a suite block follows (below). The package's own runner writes plain lines to the pipe; a line that already carries color is left as it is, and another tool in the package's script keeps or drops its color by its own rule for a pipe.
     - Once a package's `npm` exits, the root waits one grace (`PIPE_GRACE_MS`, one second) for its pipes to close, then closes them and reports it, so a child its script left running never holds the run.
     - Width 1 runs the packages one at a time, their output still held.
-    - Each package's own suites run at the width its own `test` script sets; the root hands it none.
+    - Each package's own suites run at most at the width its own `test` script sets; the root hands it none.
     - Each starts through the kit's program starter (`workflow/lib/run.js`) on every platform: on Windows it finds npm and quotes each argument by its one rule.
     - A package's script may run steps of its own before the runner (`npm run prepare && workkit test`).
   - Each is handed a summary file of its own (`WORKKIT_TEST_SUMMARY`), and the kit's runner writes its counts there.
@@ -443,6 +459,8 @@
   - The runner takes it out of its environment at its start, as it does the summary file's, so a run a suite starts writes none.
 - `WORKKIT_ROOT_PACKAGE=1`, set by a root run on each workspace package's `npm test` it starts (`ROOT_PACKAGE` in `workflow/lib/expand-workspaces.js`), has the kit's script shell save no run of the package's own, since the root's saved run holds its block (`docs/project-state.md` § The model, its logs bullet).
   - The script shell takes it out of its environment at its start, so no run the package starts reads it.
+- `WORKKIT_TEST_COVERED=1`, set by a root run on each workspace package's `npm test` it starts (`COVERED_VAR` in `share.js`), tells the package's run that its first worker is counted in the root's part (the share, above).
+  - The runner takes it out of its environment at its start, so no run a suite starts reads it.
 - Every suite runs on Node's own runner, its `run()` in the suite's worker. No file's text is read to pick a shape; the runner reads a file's text for its `suiteTimeout` call alone.
   - Its pass, fail, skip and todo events are counted into the totals and the lists.
     - Node's own pass for the file is not a case, so a file that registered none is `empty <suite>`.

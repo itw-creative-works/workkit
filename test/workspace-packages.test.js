@@ -14,7 +14,7 @@ const { TOTALS, skipWithoutNpm } = require('./lib/core-repo');
 const { coreBin } = require('./lib/workkit-bin');
 const { recordArgvJs, readArgv } = require('./lib/argv-log');
 const {
-  RUNNER, SUITE, MEET, meetCase, stamped, mkWorld,
+  RUNNER, SUITE, MEET, meetCase, stamped, mkWorld, runWith: runWorld,
 } = require('./lib/runner-world');
 const { STAYS } = require('./lib/supervise');
 
@@ -77,11 +77,7 @@ const holding = (name, pidFile) => pkg(name, {
 });
 
 // The world holding `files`, the runner started with `args`, the package's bin and `bins` on PATH.
-const runWith = (files, args = [], { env = {}, cwd = '', bins = [] } = {}) => {
-  const w = mkWorld();
-  w.write(files);
-  return { ...w.run(args, { cwd, env, bins: [coreBin(), ...bins] }), read: w.read, root: w.root };
-};
+const runWith = (files, args, { bins = [], ...opts } = {}) => runWorld(files, args, { ...opts, bins: [coreBin(), ...bins] });
 
 const trimmed = (output) => linesOf(output).map((line) => line.trim());
 const at = (output, text) => trimmed(output).indexOf(text);

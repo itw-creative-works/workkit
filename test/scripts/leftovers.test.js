@@ -334,6 +334,14 @@ describe('leftovers: the rest of the machine', () => {
     assert.deepStrictEqual(left(dead, running, recent), [running, recent], 'the one a dead process left a day ago went');
   });
 
+  test('a dashboard publish\'s worktree its background removal did not finish, <name>.gone: gone with its process once a day old, left while the process runs', () => {
+    const w = mkWorld();
+    const dead = folder(path.join(w.tmp, `publish.${ended()}.gone`), 2);
+    const running = folder(path.join(w.tmp, `publish.${RUNNING}.gone`), 2);
+    cleaned(w);
+    assert.deepStrictEqual(left(dead, running), [running], 'the one a dead process left a day ago went');
+  });
+
   test('a person\'s own file whose name only resembles the kit\'s stands; a dead process\'s of each shape the kit makes goes', () => {
     const w = mkWorld();
     const file = (name) => agedFile(path.join(w.tmp, name), 2);

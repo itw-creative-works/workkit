@@ -422,8 +422,8 @@ const publishBranch = async (run) => {
 /**
  * The worktree goes, however the run ends, once its path exists, and git
  * forgets it: a registration left behind refuses every later checkout. It is
- * the proof runs' removal (removeRun): its links unlinked first, and one that
- * will not unlink keeps the folder, said in one warning.
+ * the proof runs' removal (removeRun): its files go in the background, their
+ * links unlinked first, and each line the removal says is one warning.
  */
 const cleanupWorktree = (run) => {
   if (!run.worktree) return;

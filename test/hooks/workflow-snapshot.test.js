@@ -22,7 +22,7 @@ const { kitUnder } = require('../lib/kit-under');
 const {
   snapshotBase, snapshotKey, snapshotDir, treeOf,
 } = require('../lib/red-snapshot');
-const { homeOf, daysAgo } = require('../lib/workflow-home');
+const { homeOf, daysAgo, removalOver } = require('../lib/workflow-home');
 const { scratchKit, shimArgv, journalFileText } = require('../lib/identity');
 const { mods, ghEntry } = require('../lib/mods-inputs');
 const { underEnv } = require('../lib/under-env');
@@ -193,6 +193,8 @@ const snapshots = (w) => {
   const dir = snapshotBase(homeOf(w));
   return fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => /^[0-9a-f]{40}(\.[A-Za-z0-9]{6})?$/.test(name)) : [];
 };
+/** Wait until the snapshot of world `w` stands alone, since the old one a take replaced goes in the background. */
+const standsAlone = (t, w) => t.waitFor(() => assert.deepStrictEqual(snapshots(w), [snapshotKey(w.repo)], 'nothing stands beside the snapshot'), { timeout: SPAWN_TIMEOUT });
 /** The numbers on the waiting list beside the snapshot `snap`, sorted; null with no list there. */
 const waitingFor = (snap) => {
   const list = `${snap}.waiting`;
@@ -426,7 +428,7 @@ describe('workflow:snapshot: the claim', () => {
     assert.strictEqual(snapshots(w).length, 1, `one snapshot for the repo: ${snapshots(w)}`);
   });
 
-  test('a claim after every recorded issue left building replaces the snapshot: stale answers stale, the take replaces it', () => {
+  test('a claim after every recorded issue left building replaces the snapshot: stale answers stale, the take replaces it', async (t) => {
     const w = mkWorld();
     take(w, 5);
     w.write('src/x.js', 'module.exports = 9;\n');
@@ -436,10 +438,10 @@ describe('workflow:snapshot: the claim', () => {
     assert.strictEqual(read(path.join(snap, 'tree'), path.join('src', 'x.js')), 'module.exports = 9;\n', 'the new tree carries the later change');
     assert.deepStrictEqual(treeOf(path.join(snap, 'tree')), treeOf(w.repo, { skipModules: true }), 'the tree is the repo now');
     assert.deepStrictEqual(issuesOf(snap), ['6'], 'issues is the new claim alone');
-    assert.strictEqual(snapshots(w).length, 1, `one snapshot for the repo: ${snapshots(w)}`);
+    await standsAlone(t, w);
   });
 
-  test('a take on top of a live snapshot replaces it whole: nothing of the old tree left, no temporary sibling', () => {
+  test('a take on top of a live snapshot replaces it whole: nothing of the old tree left, and no temporary sibling soon after', async (t) => {
     const w = mkWorld();
     w.write('src/gone.js', 'module.exports = 8;\n');
     take(w, 5);
@@ -450,7 +452,21 @@ describe('workflow:snapshot: the claim', () => {
     take(w, 6);
     assert.ok(!fs.existsSync(path.join(snap, 'tree', 'src', 'gone.js')), 'a file only the old tree held is gone');
     assert.deepStrictEqual(treeOf(path.join(snap, 'tree')), treeOf(w.repo, { skipModules: true }), 'the tree is the repo now');
-    assert.deepStrictEqual(snapshots(w), [path.basename(snap)], 'one folder under the final name, no sibling');
+    await standsAlone(t, w);
+  });
+
+  test('a stale snapshot folder that is a link to a folder elsewhere: the take puts its own in place, and the folder the link points at has nothing added or removed', async (t) => {
+    const w = mkWorld();
+    take(w, 5);
+    const snap = snapshotDir(homeOf(w), w.repo);
+    const elsewhere = path.join(w.dir, 'elsewhere');
+    fs.renameSync(snap, elsewhere);
+    fs.symlinkSync(elsewhere, snap, 'junction');
+    const before = treeOf(elsewhere);
+    take(w, 6);
+    assert.ok(fs.lstatSync(snap).isDirectory(), 'the snapshot is a folder of its own');
+    await standsAlone(t, w);
+    assert.deepStrictEqual(treeOf(elsewhere), before, 'the folder the link pointed at is as it was');
   });
 
   test('a re-claim of a recorded issue after a block keeps the first tree, the number once: add records it once', () => {
@@ -593,7 +609,7 @@ describe('workflow:snapshot: two users at one moment', () => {
     assert.deepStrictEqual(claims.map((claim) => claim.output()), ['', ''], 'neither says a notice');
     assert.strictEqual(held.count(), 1, 'one copy started in all');
     assert.deepStrictEqual(issuesOf(snapshotDir(homeOf(w), w.repo)), ['5', '6'], 'the one snapshot is recorded for both');
-    assert.deepStrictEqual(snapshots(w), [snapshotKey(w.repo)], 'nothing stands beside it');
+    await standsAlone(t, w);
   });
 
   test('claims of #5, #6, #7 and #8 at one moment, no snapshot there: one copy starts, one snapshot recorded for all four, no copy and no waiting list beside it, no notice', async (t) => {
@@ -750,18 +766,21 @@ describe('workflow:snapshot: removal', () => {
   const OUTSIDE_TREE = { 'a.txt': 'file a\n', sub: 'dir', [path.join('sub', 'b.txt')]: 'file b\n' };
 
   for (const [route, remove, gone] of [
-    ['a drop', (w, env) => ok(mode(w, 'drop', [], null, env), 'drop'), (w, snap) => !fs.existsSync(snap)],
-    ['a take replacing the live snapshot', (w, env) => ok(mode(w, 'take', ['6'], null, env), 'take 6'), (w, snap) => issuesOf(snap).join() === '6'],
+    ['a drop', (w, env) => ok(mode(w, 'drop', [], null, env), 'drop'), (t, w) => assert.deepStrictEqual(snapshots(w), [], 'the snapshot is gone')],
+    ['a take replacing the live snapshot', (w, env) => ok(mode(w, 'take', ['6'], null, env), 'take 6'), async (t, w, snap) => {
+      assert.deepStrictEqual(issuesOf(snap), ['6'], 'the new snapshot is in place');
+      await standsAlone(t, w);
+    }],
   ]) {
-    test(`${route} under a removal that follows links: every file of a folder outside the repo, linked from an ignored link the take copied, kept`, () => {
+    test(`${route} under a removal that follows links: every file of a folder outside the repo, linked from an ignored link the take copied, kept`, async (t) => {
       const w = mkWorld();
       const outside = linkedOutside(w);
       take(w, 5);
       const snap = snapshotDir(homeOf(w), w.repo);
       assert.strictEqual(fs.lstatSync(path.join(snap, 'tree', 'dist', 'outside')).isSymbolicLink(), true, 'the take copied the link as a link');
       remove(w, followingRemoval());
+      await gone(t, w, snap);
       assert.deepStrictEqual(treeOf(outside), OUTSIDE_TREE, 'every file in the outside folder is still there');
-      assert.ok(gone(w, snap), `the old snapshot is gone: ${snapshots(w)}`);
     });
   }
 
@@ -939,7 +958,7 @@ describe('workflow:snapshot: a failed take', () => {
   const LOCK_SKIP = skipWithoutModes('a read-only folder does not stop the removal');
   const siblingsOf = (w, snap) => snapshots(w).filter((name) => name.startsWith(`${path.basename(snap)}.`));
 
-  test('a take over an old snapshot it cannot remove moves the remains to one sibling and takes the new one', { skip: LOCK_SKIP }, () => {
+  test('a take over an old snapshot that will not go: exit 0 with nothing said, the new one in place, the remains left in one sibling for the sweep', { skip: LOCK_SKIP }, async (t) => {
     const w = mkWorld();
     take(w, 5);
     const snap = snapshotDir(homeOf(w), w.repo);
@@ -949,7 +968,9 @@ describe('workflow:snapshot: a failed take', () => {
       w.git('commit', '-q', '-am', 'later');
       w.write('src/late.js', 'module.exports = 4;\n');
       const out = take(w, 6);
-      assert.ok(`${out.stdout}${out.stderr}`.includes('moved aside to'), `the take names where the remains went: ${out.stdout}${out.stderr}`);
+      // The remains are judged, and unlocked after, once their removal has given up.
+      await removalOver(t, `${path.basename(snap)}.`);
+      assert.deepStrictEqual([out.stdout, out.stderr], ['', ''], 'the take says nothing');
       assert.deepStrictEqual(issuesOf(snap), ['6'], 'the take recorded the new number');
       assert.deepStrictEqual(treeOf(path.join(snap, 'tree')), treeOf(w.repo, { skipModules: true }), 'the tree is the new take');
       assert.strictEqual(read(snap, 'head'), `${w.git('rev-parse', 'HEAD').trim()}\n`, 'head is the new take\'s');

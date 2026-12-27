@@ -2,13 +2,14 @@
  * workflow/lib/remove-copy.js: the one recursive removal of a folder that may
  * hold links, CJS: every link in it unlinked first, never entered, so the
  * removal never deletes through one, whatever the Node or git build under it.
- * A leaf requiring only lib/read.js, so lib/snapshot.js, lib/proof-dir.js and
- * the tower sync (home/seed.js) remove a folder without lib/tree-copy.js.
- * Usage: const { StuckLink, dropLinks, removeCopy } = require('./remove-copy');
+ * It requires only lib/run.js and lib/read.js, so lib/snapshot.js, lib/proof-dir.js
+ * and the tower sync (home/seed.js) remove a folder without lib/tree-copy.js.
+ * Usage: const { StuckLink, dropLinks, pastLocks, removeCopy } = require('./remove-copy');
  */
 
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('./run');
 const { present } = require('./read');
 
 /** The words of a link at `at` that would not unlink. */
@@ -49,15 +50,30 @@ const dropLinks = (at) => {
 };
 
 /**
+ * `step()`, and once more when it fails and all under `dir` lost Finder's lock, which a clone carries
+ * along (lib/clone.js) and which refuses a change and a removal; on a Mac alone.
+ */
+const pastLocks = (dir, step) => {
+  try {
+    step();
+  } catch (err) {
+    if (process.platform !== 'darwin' || spawnSync('/usr/bin/chflags', ['-R', 'nouchg', dir], { stdio: 'ignore' }).status !== 0) throw err;
+    step();
+  }
+};
+
+/**
  * The folder `dir` removed whole, its links unlinked first (dropLinks), so the
- * removal never deletes through one; a missing folder is no failure.
+ * removal never deletes through one (pastLocks); a missing folder is no failure.
  * @param {string} dir
  * @throws {StuckLink} nothing removed past the link; else the removal's own error
  */
 const removeCopy = (dir) => {
   if (!present(dir)) return;
-  dropLinks(dir);
-  fs.rmSync(dir, { recursive: true, force: true });
+  pastLocks(dir, () => {
+    dropLinks(dir);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 };
 
-module.exports = { StuckLink, dropLinks, removeCopy };
+module.exports = { StuckLink, dropLinks, pastLocks, removeCopy };

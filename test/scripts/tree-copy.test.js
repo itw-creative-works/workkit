@@ -1,28 +1,29 @@
-// Tests for workflow/lib/tree-copy.js, the Node home of a tree copy: copyTree with `only`, a
-// copy equal to its source on every platform (links kept as links, modes and times kept, no
-// `cp` started); fillCopy, each package's node_modules a real folder of links to the live
-// repo's entries, a workspace link pointed into the copy; heldModules; worktreeAdd and
-// worktreeRemove on a real scratch repo, its prune dropping a swept copy's entry, a removal under a git that deletes through links
-// keeping every file the copy's links reach, one whose link will not unlink removing nothing, and one with an unreadable folder skipping git;
-// removeCopy (workflow/lib/remove-copy.js) of a copy that is itself a link. The whole copy a take
-// makes is test/hooks/workflow-snapshot.test.js's, through the snapshot command.
+// Tests for workflow/lib/tree-copy.js, the Node home of a tree copy: copyTree with `only`, a copy equal to its source on every platform (links
+// kept as links, modes and times kept, no `cp` started), one into a folder that is there; fillCopy, each package's node_modules a real folder of
+// links to the live repo's entries, a workspace link pointed into the copy; heldModules; worktreeAdd, checkOutMissing and removeRun on a real
+// scratch repo, its prune dropping a swept copy's entry, a removal that follows links keeping every file the copy's links reach, and one whose
+// link will not unlink leaving `<run>.gone`.
+// And the parts of it in files of their own: cloneAll (clone.js), a Mac's copy of a whole folder in one call; removeCopy (remove-copy.js) of a copy
+// that is itself a link, of one whose link will not unlink and of one holding a file locked in Finder; removeSoon (remove-later.js).
+// The whole copy a take makes is test/hooks/workflow-snapshot.test.js's, through the snapshot command.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, needs,
+  describe, test, mkTmp, needs, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
-  IS_WINDOWS, homeEnv, samePath, skipWithoutFileLink, skipWithoutModes, stubToolJs, handOverJs, which, pathWith, spawnSync,
+  IS_WINDOWS, homeEnv, samePath, skipWithoutFileLink, skipWithoutModes, stubToolJs, pathWith, spawnSync,
 } = require('../lib/platform');
 const { recordArgvJs, readArgv } = require('../lib/argv-log');
-const { throughJs, followingRemoval } = require('../lib/link-follow');
+const { followingRemoval } = require('../lib/link-follow');
 const { underEnv } = require('../lib/under-env');
 const { kitUnder } = require('../lib/kit-under');
 const { escapeRegex } = require('../../hooks/mods/text.js');
 const { mkRepo } = require('../lib/git-repo');
 const { treeOf, takeSnapshot } = require('../lib/red-snapshot');
+const { removalOver } = require('../lib/workflow-home');
 
 // A scratch home and machine folder for this process, set before tree-copy.js loads, so
 // the kit's own paths and git's ignore rules are this suite's own, never the machine's.
@@ -31,9 +32,11 @@ Object.assign(process.env, homeEnv(HOME, { WORKKIT_USER_DIR: path.join(HOME, '.w
 delete process.env.XDG_CONFIG_HOME;
 
 const {
-  copyTree, fillCopy, fillIgnored, heldModules, worktreeAdd, worktreeRemove,
+  copyTree, fillCopy, fillIgnored, heldModules, checkOutMissing, worktreeAdd, removeRun,
 } = require('../../workflow/lib/tree-copy');
+const { cloneAll } = require('../../workflow/lib/clone');
 const { removeCopy } = require('../../workflow/lib/remove-copy');
+const { removeSoon } = require('../../workflow/lib/remove-later');
 
 /** A fresh empty folder to copy into. */
 const emptyDest = () => mkTmp('tree-copy-dest-');
@@ -47,17 +50,24 @@ const realFolder = (p) => {
   return st.isDirectory() && !st.isSymbolicLink();
 };
 
-/** Each file under `root` by its path: its permission bits and its modified time. */
-const modesAndTimes = (root) => Object.fromEntries(Object.entries(treeOf(root))
-  .filter(([, kind]) => kind.startsWith('file '))
+/** Each file under `root`, or with `every` each entry, by its path: its permission bits and its modified time, to the millisecond. */
+const modesAndTimes = (root, { every = false } = {}) => Object.fromEntries(Object.entries(treeOf(root))
+  .filter(([, kind]) => every || kind.startsWith('file '))
   .map(([rel]) => {
     const st = fs.lstatSync(path.join(root, rel));
-    return [rel, { mode: (st.mode & 0o777).toString(8), mtime: st.mtimeMs }];
+    return [rel, { mode: (st.mode & 0o777).toString(8), mtime: Math.round(st.mtimeMs) }];
   }));
 
 /** The paths `git worktree list` holds for the world's repo, in its order. */
 const worktrees = (w) => w.git('worktree', 'list', '--porcelain').split('\n')
   .filter((line) => line.startsWith('worktree ')).map((line) => line.slice('worktree '.length));
+
+/** removeRun of the world's worktree at `dest`, which is its own run folder: the lines it says. */
+const removed = (w, dest) => {
+  const said = [];
+  removeRun(w.repo, { tmp: dest, copy: dest }, (line) => said.push(line));
+  return said;
+};
 
 describe('copyTree', () => {
   test('with only: just the named paths, a named package folder without its node_modules', async () => {
@@ -135,13 +145,117 @@ describe('copyTree', () => {
   }, async () => {
     const src = mkTmp('tree-copy-fifo-');
     fs.writeFileSync(path.join(src, 'kept.txt'), 'kept\n');
-    const made = spawnSync('mkfifo', [path.join(src, 'pipe')], { encoding: 'utf8' });
-    assert.strictEqual(made.status, 0, `mkfifo made the FIFO: ${made.stderr}`);
+    fs.mkdirSync(path.join(src, 'sub'));
+    fs.writeFileSync(path.join(src, 'sub', 'too.txt'), 'kept too\n');
+    const made = spawnSync('mkfifo', [path.join(src, 'pipe'), path.join(src, 'sub', 'pipe')], { encoding: 'utf8' });
+    assert.strictEqual(made.status, 0, `mkfifo made the FIFOs: ${made.stderr}`);
     const dest = emptyDest();
     await copyTree(src, src, dest);
     // Names first: reading a copied FIFO's text would wait and never fail.
-    assert.deepStrictEqual(fs.readdirSync(dest), ['kept.txt'], 'the file copied, the FIFO not');
-    assert.deepStrictEqual(treeOf(dest), { 'kept.txt': 'file kept\n' }, 'the copied file holds its text');
+    assert.deepStrictEqual(fs.readdirSync(dest, { recursive: true }).sort(), ['kept.txt', 'sub', path.join('sub', 'too.txt')], 'the files copied, neither FIFO');
+    assert.deepStrictEqual(treeOf(dest), { 'kept.txt': 'file kept\n', sub: 'dir', [path.join('sub', 'too.txt')]: 'file kept too\n' }, 'each copied file holds its text');
+  });
+
+  test('into a folder that holds one of the source\'s folders with a file of its own: that file and the source\'s are both there after', async () => {
+    const src = mkTmp('tree-copy-into-');
+    fs.mkdirSync(path.join(src, 'shared'));
+    fs.writeFileSync(path.join(src, 'shared', 'theirs.txt'), 'the source\'s\n');
+    fs.writeFileSync(path.join(src, 'beside.txt'), 'beside\n');
+    const dest = emptyDest();
+    fs.mkdirSync(path.join(dest, 'shared'));
+    fs.writeFileSync(path.join(dest, 'shared', 'own.txt'), 'its own\n');
+    await copyTree(src, src, dest);
+    assert.deepStrictEqual(treeOf(dest), {
+      'beside.txt': 'file beside\n',
+      shared: 'dir',
+      [path.join('shared', 'own.txt')]: 'file its own\n',
+      [path.join('shared', 'theirs.txt')]: 'file the source\'s\n',
+    });
+  });
+});
+
+describe('cloneAll', { skip: process.platform !== 'darwin' && 'a folder is cloned in one call on macOS only' }, () => {
+  // A quote, a space and a letter past ASCII, any of which a path handed on as a command's text would lose.
+  const ODD = 'it\'s an "é".txt';
+
+  /** A folder holding every kind of entry a copy keeps, each with an old time of its own. */
+  const everyKind = () => {
+    const src = mkTmp('tree-copy-clone-');
+    fs.mkdirSync(path.join(src, 'empty'));
+    fs.mkdirSync(path.join(src, 'sub', 'deep'), { recursive: true });
+    fs.writeFileSync(path.join(src, 'notes.txt'), 'kept\n');
+    fs.writeFileSync(path.join(src, 'run'), 'run\n');
+    fs.chmodSync(path.join(src, 'run'), 0o750);
+    fs.writeFileSync(path.join(src, ODD), 'odd\n');
+    fs.writeFileSync(path.join(src, 'sub', 'deep', ODD), 'odd and deep\n');
+    fs.symlinkSync('notes.txt', path.join(src, 'relative'));
+    fs.symlinkSync(path.join(src, 'sub'), path.join(src, 'absolute'));
+    fs.symlinkSync('gone', path.join(src, 'dangling'));
+    Object.keys(treeOf(src)).forEach((rel, i) => {
+      const old = new Date(Date.UTC(2020, 0, 2, 3, 4, 5, 678) + i * 1111);
+      fs.lutimesSync(path.join(src, rel), old, old);
+    });
+    return src;
+  };
+
+  test('every kind of entry, in a folder cloned whole and handed over one by one: none left to copy, and each copy has the source\'s kinds, texts, modes, link targets and times, the folders\' too', () => {
+    const src = everyKind();
+    const dest = emptyDest();
+    const [whole, each] = ['whole', 'each'].map((name) => path.join(dest, name));
+    fs.mkdirSync(each);
+    const pairs = [[src, whole], ...fs.readdirSync(src).map((name) => [path.join(src, name), path.join(each, name)])];
+    assert.deepStrictEqual(cloneAll(pairs), [], 'nothing is left to copy');
+    for (const copy of [whole, each]) {
+      assert.deepStrictEqual(treeOf(copy), treeOf(src), `${path.basename(copy)}: every entry, link target and file text`);
+      assert.deepStrictEqual(modesAndTimes(copy, { every: true }), modesAndTimes(src, { every: true }), `${path.basename(copy)}: every entry's mode and time`);
+    }
+  });
+
+  test('a write to the source after the clone does not show in the copy, nor one to the copy in the source', () => {
+    const src = mkTmp('tree-copy-clone-');
+    fs.writeFileSync(path.join(src, 'a.txt'), 'a\n');
+    fs.writeFileSync(path.join(src, 'b.txt'), 'b\n');
+    const copy = path.join(emptyDest(), 'copy');
+    assert.deepStrictEqual(cloneAll([[src, copy]]), [], 'the folder is cloned');
+    fs.appendFileSync(path.join(src, 'a.txt'), 'later\n');
+    fs.appendFileSync(path.join(copy, 'b.txt'), 'later\n');
+    assert.deepStrictEqual(treeOf(copy), { 'a.txt': 'file a\n', 'b.txt': 'file b\nlater\n' }, 'the copy has its own write alone');
+    assert.deepStrictEqual(treeOf(src), { 'a.txt': 'file a\nlater\n', 'b.txt': 'file b\n' }, 'the source has its own write alone');
+  });
+
+  test('a folder made in the source, and one removed from it, right after the clone: the copy is the source as it was', () => {
+    const src = mkTmp('tree-copy-clone-');
+    fs.mkdirSync(path.join(src, 'sub', 'old'), { recursive: true });
+    const copy = path.join(emptyDest(), 'copy');
+    // Another chat's build, at the moment the clone is made: the kit's own starter, which clone.js loads after it is wrapped.
+    const res = spawnSync(process.execPath, ['-e', [
+      'const fs = require("fs");',
+      `const kit = require(${JSON.stringify(require.resolve('../../workflow/lib/run'))});`,
+      'const { spawnSync } = kit;',
+      'const [src, copy] = process.argv.slice(1);',
+      'kit.spawnSync = (...call) => { const res = spawnSync(...call); fs.mkdirSync(`${src}/sub/new`); fs.rmdirSync(`${src}/sub/old`); return res; };',
+      `console.log(JSON.stringify(require(${JSON.stringify(require.resolve('../../workflow/lib/clone'))}).cloneAll([[src, copy]])));`,
+    ].join('\n'), src, copy], { encoding: 'utf8' });
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.strictEqual(res.stdout.trim(), '[]', 'nothing is left to copy');
+    assert.deepStrictEqual(treeOf(copy), { sub: 'dir', [path.join('sub', 'old')]: 'dir' });
+  });
+
+  test('a pair whose place is taken and one whose source is missing are answered back, the taken place as it was, the pair beside them cloned', () => {
+    const src = mkTmp('tree-copy-clone-');
+    fs.writeFileSync(path.join(src, 'a.txt'), 'a\n');
+    const dest = emptyDest();
+    fs.mkdirSync(path.join(dest, 'taken'));
+    fs.writeFileSync(path.join(dest, 'taken', 'own.txt'), 'own\n');
+    const taken = [src, path.join(dest, 'taken')];
+    const missing = [path.join(src, 'gone'), path.join(dest, 'gone')];
+    assert.deepStrictEqual(cloneAll([taken, missing, [src, path.join(dest, 'free')]]), [taken, missing], 'the two pairs still to copy');
+    assert.deepStrictEqual(treeOf(dest), {
+      free: 'dir',
+      [path.join('free', 'a.txt')]: 'file a\n',
+      taken: 'dir',
+      [path.join('taken', 'own.txt')]: 'file own\n',
+    });
   });
 });
 
@@ -228,8 +342,8 @@ describe('heldModules', () => {
   });
 });
 
-describe('worktreeAdd and worktreeRemove', () => {
-  test('add: a worktree of HEAD at the folder, listed; remove, forced past a change in it: the folder gone and the list back to one', async () => {
+describe('worktreeAdd, checkOutMissing and removeRun', () => {
+  test('add: a worktree of HEAD at the folder, listed; removeRun past a change in it: at its return the folder gone from its place and the list back to one, nothing said', () => {
     const w = mkRepo('tree-copy-wt-', { 'src/x.js': 'module.exports = 1;\n' });
     const dest = path.join(mkTmp('tree-copy-wt-run-'), 'copy');
     worktreeAdd(w.repo, dest);
@@ -237,20 +351,32 @@ describe('worktreeAdd and worktreeRemove', () => {
     assert.strictEqual(list.length === 2 && samePath(real(list[1]), real(dest), process.platform), true, `the list names the copy: ${list}`);
     assert.strictEqual(w.git('-C', dest, 'rev-parse', 'HEAD'), w.git('rev-parse', 'HEAD'), 'the copy is at HEAD');
     fs.writeFileSync(path.join(dest, 'stray.txt'), 'left in the copy\n');
-    await worktreeRemove(w.repo, dest);
+    assert.deepStrictEqual(removed(w, dest), [], 'nothing is said');
     assert.strictEqual(fs.existsSync(dest), false, 'the copy is gone');
     assert.strictEqual(worktrees(w).length, 1, 'the list is back to one');
   });
 
-  test('remove that git does itself: the entry of a kept copy the sweep has removed since is pruned too, the list back to one', () => {
+  test('checkOutMissing over a filled worktree: a file it lacks is the commit\'s, one it holds stays as it is, one on the list stays missing, and git there reads both against the commit; a commit that is not there answers false', () => {
+    const w = mkRepo('tree-copy-wt-', { 'src/x.js': 'x\n', 'src/y.js': 'y\n', 'src/z.js': 'z\n' }, undefined, { optIn: false });
+    const dest = path.join(mkTmp('tree-copy-wt-run-'), 'copy');
+    worktreeAdd(w.repo, dest);
+    fs.mkdirSync(path.join(dest, 'src'));
+    fs.writeFileSync(path.join(dest, 'src', 'x.js'), 'filled\n');
+    assert.strictEqual(checkOutMissing(dest, 'HEAD', new Set(['src/y.js'])), true, 'the checkout is done');
+    assert.deepStrictEqual(treeOf(path.join(dest, 'src')), { 'x.js': 'file filled\n', 'z.js': 'file z\n' });
+    assert.deepStrictEqual(w.git('-C', dest, 'status', '--porcelain').split('\n').filter(Boolean), [' M src/x.js', ' D src/y.js'], 'git\'s own reading of the worktree');
+    // In a node of its own, which keeps git's words on the failure out of this suite's output.
+    assert.deepStrictEqual(kitUnder(process.env, 'tree-copy.js', 'checkOutMissing', [[dest, 'no-such-commit']]), [false], 'a commit git does not know');
+  });
+
+  test('removeRun in a repo that still lists the copy of a killed run the sweep has removed since: that entry goes too, the list back to one', () => {
     const w = mkRepo('tree-copy-wt-', { 'src/x.js': 'module.exports = 1;\n' });
     const kept = path.join(mkTmp('tree-copy-wt-kept-'), 'copy');
     const dest = path.join(mkTmp('tree-copy-wt-run-'), 'copy');
     worktreeAdd(w.repo, kept);
     worktreeAdd(w.repo, dest);
     removeCopy(path.dirname(kept));
-    assert.strictEqual(worktreeRemove(w.repo, dest), true, 'git removed the copy itself');
-    assert.strictEqual(fs.existsSync(dest), false, 'the copy is gone');
+    removed(w, dest);
     assert.strictEqual(worktrees(w).length, 1, `the swept copy's entry is pruned, the list back to one: ${worktrees(w)}`);
   });
 
@@ -262,38 +388,6 @@ describe('worktreeAdd and worktreeRemove', () => {
     assert.throws(() => worktreeAdd(w.repo, dest), { message: new RegExp(path.basename(dest)) }, 'the add throws with git\'s refusal naming the folder');
     assert.strictEqual(worktrees(w).length, 1, 'no worktree added');
   });
-
-  test('remove of a worktree git no longer recognizes: the folder removed and the list pruned', async () => {
-    const w = mkRepo('tree-copy-wt-', { 'src/x.js': 'module.exports = 1;\n' });
-    const dest = path.join(mkTmp('tree-copy-wt-run-'), 'copy');
-    await worktreeAdd(w.repo, dest);
-    fs.rmSync(path.join(dest, '.git'), { force: true });
-    fs.writeFileSync(path.join(dest, 'stray.txt'), 'left in the copy\n');
-    await worktreeRemove(w.repo, dest);
-    assert.strictEqual(fs.existsSync(dest), false, 'the copy is gone');
-    assert.strictEqual(worktrees(w).length, 1, 'the list is pruned back to one');
-  });
-
-  /**
-   * A `git` for the front of a PATH that records each call into `log` and hands it to the
-   * real git; on `worktree remove` it first empties every folder a link under the worktree
-   * points at, as a git build that follows junctions on Windows does.
-   */
-  const followingGit = () => {
-    const bin = mkTmp('tree-copy-follow-');
-    const log = path.join(bin, 'git.log');
-    stubToolJs(bin, 'git', [
-      "const fs = require('fs');",
-      "const path = require('path');",
-      recordArgvJs(JSON.stringify(log)),
-      'const args = process.argv.slice(2);',
-      ...throughJs('fs.rmSync'),
-      "const at = args.indexOf('-C');",
-      "if (args.includes('worktree') && args.includes('remove')) through(path.resolve(at >= 0 ? args[at + 1] : process.cwd(), args[args.length - 1]));",
-      handOverJs(which('git')),
-    ].join('\n'));
-    return { path: pathWith(bin), worktreeCalls: () => readArgv(log).filter((argv) => argv.includes('worktree')) };
-  };
 
   /** A repo whose gitignored node_modules holds tiny/index.js, and `linked` ignored too. */
   const liveRepo = () => {
@@ -307,81 +401,71 @@ describe('worktreeAdd and worktreeRemove', () => {
   };
   const TINY = (w) => path.join(w.repo, 'node_modules', 'tiny', 'index.js');
 
-  /** A worktree copy of the world's repo, filled by fillIgnored: its folder. */
-  const filledWorktree = async (w) => {
-    const dest = path.join(mkTmp('tree-copy-wt-run-'), 'copy');
-    await worktreeAdd(w.repo, dest);
-    await fillIgnored(w.repo, dest);
-    return dest;
+  /** A run folder in a scratch folder of its own, holding a worktree copy of the world's repo filled by fillIgnored: both. */
+  const filledRun = (w) => {
+    const run = path.join(mkTmp('tree-copy-run-'), 'run');
+    const copy = path.join(run, 'copy');
+    worktreeAdd(w.repo, copy);
+    fillIgnored(w.repo, copy);
+    return { run, copy };
   };
 
-  test('remove under a git that deletes through links: the live node_modules/tiny/index.js kept, the copy gone, the list back to one', async () => {
-    const w = liveRepo();
-    const dest = await filledWorktree(w);
-    assert.strictEqual(real(path.join(dest, 'node_modules', 'tiny')), real(path.join(w.repo, 'node_modules', 'tiny')), 'the fill linked tiny to the live repo');
-    const git = followingGit();
-    await underEnv({ PATH: git.path }, () => worktreeRemove(w.repo, dest));
-    assert.strictEqual(fs.readFileSync(TINY(w), 'utf8'), 'module.exports = 5;\n', 'the live node_modules/tiny/index.js is still there');
-    assert.strictEqual(fs.existsSync(dest), false, 'the copy is gone');
-    assert.strictEqual(worktrees(w).length, 1, 'the list is back to one');
-  });
-
-  test('remove under a git that deletes through links: every file of a folder outside the repo, linked from a gitignored link the fill copied, kept', async () => {
+  test('removeRun of a filled copy, under a removal that follows links: the live node_modules/tiny/index.js and every file of a folder outside the repo, linked from a gitignored link the fill copied, are there once its files are gone', async (t) => {
     const w = liveRepo();
     const outside = mkTmp('tree-copy-outside-');
     fs.mkdirSync(path.join(outside, 'sub'));
     fs.writeFileSync(path.join(outside, 'a.txt'), 'a\n');
     fs.writeFileSync(path.join(outside, 'sub', 'b.txt'), 'b\n');
     fs.symlinkSync(outside, path.join(w.repo, 'linked'), 'junction');
-    const dest = await filledWorktree(w);
-    assert.strictEqual(real(path.join(dest, 'linked')), real(outside), 'the fill copied the link to the outside folder');
-    const git = followingGit();
-    await underEnv({ PATH: git.path }, () => worktreeRemove(w.repo, dest));
+    const { run, copy } = filledRun(w);
+    assert.strictEqual(real(path.join(copy, 'node_modules', 'tiny')), real(path.join(w.repo, 'node_modules', 'tiny')), 'the fill linked tiny to the live repo');
+    assert.strictEqual(real(path.join(copy, 'linked')), real(outside), 'the fill copied the link to the outside folder');
+    await underEnv(followingRemoval(), () => removeRun(w.repo, { tmp: run, copy }, () => {}));
+    await t.waitFor(() => assert.deepStrictEqual(fs.readdirSync(path.dirname(run)), [], 'the files are gone'), { timeout: SPAWN_TIMEOUT });
+    assert.strictEqual(fs.readFileSync(TINY(w), 'utf8'), 'module.exports = 5;\n', 'the live node_modules/tiny/index.js is still there');
     assert.deepStrictEqual(treeOf(outside), {
       'a.txt': 'file a\n',
       sub: 'dir',
       [path.join('sub', 'b.txt')]: 'file b\n',
     }, 'every file in the outside folder is still there');
-    assert.strictEqual(fs.existsSync(dest), false, 'the copy is gone');
   });
 
-  test('remove of a copy whose link will not unlink, under a removal that follows links: it throws naming the link, no git worktree call runs, the copy and the live node_modules/tiny/index.js stay', {
+  test('removeRun of a run whose copy holds a link that will not unlink, under a removal that follows links: at its return the run folder out of its place and the list back to one, nothing said, <run>.gone kept, the live node_modules/tiny/index.js whole', {
     skip: skipWithoutModes('a folder without write permission still lets its link go'),
-  }, async () => {
+  }, async (t) => {
     const w = liveRepo();
-    const dest = await filledWorktree(w);
-    const held = path.join(dest, 'node_modules');
-    fs.chmodSync(held, 0o555);
-    const git = followingGit();
-    try {
-      assert.throws(
-        () => kitUnder({ ...process.env, PATH: git.path, ...followingRemoval() }, 'tree-copy.js', 'worktreeRemove', [[w.repo, dest]]),
-        { message: new RegExp(`threw: could not unlink ${escapeRegex(path.join(held, 'tiny'))} in the copy$`) },
-        'the removal throws naming the link that would not go',
-      );
-    } finally {
-      fs.chmodSync(held, 0o755);
-    }
-    assert.deepStrictEqual(git.worktreeCalls(), [], 'no git worktree call was run');
-    assert.deepStrictEqual(fs.readdirSync(dest).sort(), ['.git', 'node_modules'], 'the copy is still there, whole');
+    const { run, copy } = filledRun(w);
+    const gone = `${run}.gone`;
+    fs.chmodSync(path.join(copy, 'node_modules'), 0o555);
+    t.after(() => {
+      const held = path.join(gone, 'copy', 'node_modules');
+      if (fs.existsSync(held)) fs.chmodSync(held, 0o755);
+    });
+    const said = [];
+    await underEnv(followingRemoval(), () => removeRun(w.repo, { tmp: run, copy }, (line) => said.push(line)));
+    assert.strictEqual(fs.existsSync(run), false, 'the run folder is gone from its place');
+    assert.strictEqual(worktrees(w).length, 1, 'the list is back to one');
+    await removalOver(t, gone);
+    assert.deepStrictEqual(said, [], 'nothing is said');
+    assert.strictEqual(fs.existsSync(gone), true, 'the folder that will not go stays for the sweep');
     assert.strictEqual(fs.readFileSync(TINY(w), 'utf8'), 'module.exports = 5;\n', 'the live node_modules/tiny/index.js is still there');
   });
 
-  test('remove of a copy holding a folder it cannot read, under a git that deletes through links: no throw, no git worktree remove, the prune runs, the live node_modules/tiny/index.js kept', {
-    skip: skipWithoutModes('a folder without read permission still reads'),
-  }, async () => {
+  test('removeRun of a run that will not rename and holds a link that will not unlink, under a removal that follows links: the kept line, the run folder in its place, the live node_modules/tiny/index.js whole', {
+    skip: skipWithoutModes('a folder without write permission still lets its link go'),
+  }, async (t) => {
     const w = liveRepo();
-    const dest = await filledWorktree(w);
-    const blocked = path.join(dest, 'blocked');
-    fs.mkdirSync(blocked);
-    fs.chmodSync(blocked, 0o000);
-    const git = followingGit();
-    try {
-      await underEnv({ PATH: git.path }, () => assert.doesNotThrow(() => worktreeRemove(w.repo, dest), 'the unreadable folder ends no removal'));
-    } finally {
-      fs.chmodSync(blocked, 0o755);
-    }
-    assert.deepStrictEqual(git.worktreeCalls().map((argv) => argv.slice(-1)), [['prune']], 'the prune alone ran, no git worktree remove');
+    const { run, copy } = filledRun(w);
+    fs.mkdirSync(`${run}.gone`);
+    fs.writeFileSync(path.join(`${run}.gone`, 'old.txt'), 'old\n');
+    const held = path.join(copy, 'node_modules');
+    fs.chmodSync(held, 0o555);
+    t.after(() => fs.chmodSync(held, 0o755));
+    const said = [];
+    await underEnv(followingRemoval(), () => removeRun(w.repo, { tmp: run, copy }, (line) => said.push(line)));
+    assert.strictEqual(said.length, 1, `one line: ${said}`);
+    assert.match(said[0], new RegExp(`^could not unlink .* in the copy \\(E[A-Z]+\\); ${escapeRegex(run)} is kept$`));
+    assert.strictEqual(fs.existsSync(copy), true, 'the run folder is in its place');
     assert.strictEqual(fs.readFileSync(TINY(w), 'utf8'), 'module.exports = 5;\n', 'the live node_modules/tiny/index.js is still there');
   });
 });
@@ -397,5 +481,95 @@ describe('removeCopy', () => {
     removeCopy(copy);
     assert.deepStrictEqual(treeOf(outside), before, 'the folder the copy pointed at is unchanged');
     assert.deepStrictEqual(fs.readdirSync(path.dirname(copy)), [], 'the link is gone');
+  });
+
+  test('a copy whose link will not unlink, under a removal that follows links: it throws naming the link, the copy and the folder it points at stay whole', {
+    skip: skipWithoutModes('a folder without write permission still lets its link go'),
+  }, () => {
+    const outside = mkTmp('tree-copy-outside-');
+    fs.writeFileSync(path.join(outside, 'a.txt'), 'a\n');
+    const copy = path.join(mkTmp('tree-copy-stuck-'), 'copy');
+    const held = path.join(copy, 'held');
+    fs.mkdirSync(held, { recursive: true });
+    fs.writeFileSync(path.join(copy, 'b.txt'), 'b\n');
+    fs.symlinkSync(outside, path.join(held, 'l'), 'dir');
+    const before = treeOf(copy);
+    fs.chmodSync(held, 0o555);
+    try {
+      assert.throws(
+        () => kitUnder({ ...process.env, ...followingRemoval() }, 'remove-copy.js', 'removeCopy', [[copy]]),
+        { message: new RegExp(`threw: could not unlink ${escapeRegex(path.join(held, 'l'))} in the copy$`) },
+        'the removal throws naming the link that would not go',
+      );
+    } finally {
+      fs.chmodSync(held, 0o755);
+    }
+    assert.deepStrictEqual(treeOf(copy), before, 'the copy is still there, whole');
+    assert.deepStrictEqual(treeOf(outside), { 'a.txt': 'file a\n' }, 'the folder it points at is whole');
+  });
+
+  test('a copy made of a source whose file and whose folder are locked in Finder: the copy holds both, and its removal leaves nothing', {
+    skip: process.platform !== 'darwin' && 'Finder\'s lock is macOS only',
+  }, async (t) => {
+    const src = mkTmp('tree-copy-locked-');
+    const file = path.join(src, 'sub', 'held.txt');
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, 'held\n');
+    const dest = emptyDest();
+    // A lock left on either would keep it past the suite's own scratch removal.
+    t.after(() => spawnSync('chflags', ['-R', 'nouchg', src, dest]));
+    const folder = path.join(src, 'locked');
+    fs.mkdirSync(folder);
+    assert.strictEqual(spawnSync('chflags', ['uchg', file, folder]).status, 0, 'the source\'s file and folder are locked');
+    await copyTree(src, src, dest);
+    assert.deepStrictEqual(treeOf(dest), { locked: 'dir', sub: 'dir', [path.join('sub', 'held.txt')]: 'file held\n' }, 'the locked file and folder are copied');
+    removeCopy(dest);
+    assert.strictEqual(fs.existsSync(dest), false, 'nothing is left of the copy');
+  });
+});
+
+describe('removeSoon', () => {
+  test('a folder that will not rename, <dir>.gone taken: removed on the spot, the taken one as it was', () => {
+    const dir = path.join(mkTmp('tree-copy-soon-'), 'run');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'a\n');
+    fs.mkdirSync(`${dir}.gone`);
+    fs.writeFileSync(path.join(`${dir}.gone`, 'old.txt'), 'old\n');
+    removeSoon(dir);
+    assert.deepStrictEqual(treeOf(path.dirname(dir)), { 'run.gone': 'dir', [path.join('run.gone', 'old.txt')]: 'file old\n' });
+  });
+
+  test('a folder holding a link to an outside folder, under a removal that follows links: gone from its place at the return, <dir>.gone soon after, the outside folder whole; a call for a folder that is missing does not throw', async (t) => {
+    const outside = mkTmp('tree-copy-outside-');
+    fs.writeFileSync(path.join(outside, 'a.txt'), 'a\n');
+    const dir = path.join(mkTmp('tree-copy-soon-'), 'run');
+    fs.mkdirSync(path.join(dir, 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'sub', 'b.txt'), 'b\n');
+    fs.symlinkSync(outside, path.join(dir, 'sub', 'linked'), 'junction');
+    await underEnv(followingRemoval(), () => removeSoon(dir));
+    assert.strictEqual(fs.existsSync(dir), false, 'nothing is at the folder\'s place at the return');
+    await t.waitFor(() => assert.deepStrictEqual(fs.readdirSync(path.dirname(dir)), [], 'nothing is left beside it'), { timeout: SPAWN_TIMEOUT });
+    assert.deepStrictEqual(treeOf(outside), { 'a.txt': 'file a\n' }, 'the outside folder keeps its file');
+    assert.doesNotThrow(() => removeSoon(dir), 'a missing folder is no failure');
+  });
+
+  test('a folder that is itself a link: the link alone goes, soon after, and the folder it points at has nothing added or removed', async (t) => {
+    const outside = mkTmp('tree-copy-outside-');
+    fs.writeFileSync(path.join(outside, 'a.txt'), 'a\n');
+    const dir = path.join(mkTmp('tree-copy-soon-'), 'run');
+    fs.symlinkSync(outside, dir, 'junction');
+    removeSoon(dir);
+    await t.waitFor(() => assert.deepStrictEqual(fs.readdirSync(path.dirname(dir)), [], 'nothing is left beside it'), { timeout: SPAWN_TIMEOUT });
+    assert.deepStrictEqual(treeOf(outside), { 'a.txt': 'file a\n' });
+  });
+
+  test('a process that can start no other: it ends clean, the folder out of its place, <dir>.gone kept for the sweep', () => {
+    const dir = path.join(mkTmp('tree-copy-soon-'), 'run');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'a\n');
+    const preload = path.join(mkTmp('tree-copy-no-start-'), 'no-start.js');
+    fs.writeFileSync(preload, `process.execPath = ${JSON.stringify(path.join(path.dirname(preload), 'no-node'))};\n`);
+    kitUnder({ ...process.env, NODE_OPTIONS: `--require ${preload}` }, 'remove-later.js', 'removeSoon', [[dir]]);
+    assert.deepStrictEqual(treeOf(path.dirname(dir)), { 'run.gone': 'dir', [path.join('run.gone', 'a.txt')]: 'file a\n' });
   });
 });

@@ -5,12 +5,13 @@
 // the serial tail (the suites named `*.serial.test.js`), then the workspace
 // packages' own `npm test` in a pool, totalled; non-zero on any failure. Suite
 // paths after `--` narrow the run, `--filter=<text>` its cases and each
-// package's, `--pool=<n>` how many suites or packages run at once (else POOL),
+// package's, `--pool=<n>` the most suites or packages at once (else POOL),
 // never inside a package. A repo reaches it through `workkit test`, the package's bin.
 
 import fs from 'node:fs';
 import { constants } from 'node:os';
 import { fork } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { suiteName, POOL } from './lib/suites.js';
 import { readFilter, readPool, writtenPaths } from './lib/suite-path.js';
 import { pickSuites } from './lib/pick.js';
@@ -21,6 +22,7 @@ import { suiteTimeoutOf, fileTimeout, FILE_TIMEOUT_VAR } from './lib/suite-timeo
 import { endTree, endGroup, groupLives } from './lib/spawn.js';
 import { indentRest } from './lib/log.js';
 import { paint } from './lib/paint.js';
+import { joinShare, leaveShare } from './lib/share.js';
 import { kitModule } from './lib/kit-module.js';
 
 // The kit's program starter: on Windows it finds an `npm.cmd` a raw start
@@ -28,6 +30,8 @@ import { kitModule } from './lib/kit-module.js';
 const { spawn } = kitModule('run');
 
 const SLOWEST = 5;
+// How long a lane waits before it asks again whether the run may have another worker.
+const SHARE_WAIT_MS = 200;
 // The signals the runner passes on to its workers' groups before it exits.
 const PASSED_ON = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
@@ -105,29 +109,42 @@ const startOf = ({ root, paths }) => {
 };
 
 /**
- * Up to <width> of `start(item)` at once, each result handed to <report> in
- * <items>' order once it and every item before it have ended.
+ * Up to <width> of `start(item)` at once, and past the first no more than the
+ * run's part of the computer's workers (lib/share.js), each result handed to
+ * <report> in <items>' order once it and every item before it have ended.
  * @param {Array} items
- * @param {number} width how many run at once
+ * @param {number} width the most that run at once
  * @param {(item: any) => Promise<object>} start
  * @param {(item: any, end: object) => void} report
+ * @param {{want: Function, part: Function}} share joinShare's
  * @returns {Promise<void>}
  */
-const inOrder = async (items, width, start, report) => {
+const inOrder = async (items, width, start, report, share) => {
   const ends = [];
   let next = 0;
   let printed = 0;
-  const lane = async () => {
+  let running = 0;
+  const sayWant = () => share.want(Math.min(width, running + items.length - next));
+  const lane = async (isFirst) => {
     while (next < items.length) {
+      // The first lane never waits, so a run always goes on.
+      if (!isFirst && running >= share.part()) {
+        await sleep(SHARE_WAIT_MS);
+        continue;
+      }
       const i = next++;
+      running++;
+      sayWant();
       ends[i] = await start(items[i]);
+      running--;
+      sayWant();
       while (printed < items.length && ends[printed]) {
         report(items[printed], ends[printed]);
         printed++;
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(width, items.length) }, lane));
+  await Promise.all(Array.from({ length: Math.min(width, items.length) }, (_, i) => lane(i === 0)));
 };
 
 // <text> on stdout, painted by Node's rule for it (lib/paint.js): the workers
@@ -244,6 +261,7 @@ export const main = async (argv) => {
     for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1));
     // The suite process inherits the ms the runner read, so a call it could not read throws there.
     process.env[FILE_TIMEOUT_VAR] = argv[3];
+    leaveShare();
     await runOne(argv[1], argv[2], argv[4] ?? null);
     return;
   }
@@ -263,6 +281,7 @@ export const main = async (argv) => {
   const { root, filter } = args;
   const { suites, serial, packages } = startOf(args);
   const timeouts = timeoutsOf(root, suites);
+  const share = joinShare(POOL);
 
   const allFailures = [];
   const skippedCases = [];
@@ -297,13 +316,14 @@ export const main = async (argv) => {
 
   if (filter !== null) showLine(`filter: ${filter}`);
 
-  // The parallel wave: `--pool`'s width, else POOL, workers at a time, each
+  // The parallel wave: at most `--pool`'s width, else POOL, workers at a time, each
   // block printed once it and every suite before it have finished, so the
   // order is the sorted list's. Then the serial tail, one at a time, in the same order.
   const inSerial = new Set(serial);
   const wave = suites.filter((suite) => !inSerial.has(suite));
-  await inOrder(wave, args.pool, (suite) => runWorker(suite, args, timeouts.get(suite)), report);
+  await inOrder(wave, args.pool, (suite) => runWorker(suite, args, timeouts.get(suite)), report, share);
 
+  if (serial.length > 0) share.want(1);
   for (const suite of serial) {
     report(suite, await runWorker(suite, args, timeouts.get(suite)));
   }
@@ -330,11 +350,11 @@ export const main = async (argv) => {
     if (outcome.failure) allFailures.push(outcome.failure);
   };
 
-  // The packages, the pool's width at a time, each on its own runner, its
+  // The packages, at most the pool's width at a time, each on its own runner, its
   // output held and printed in folder order as the wave's blocks are. A run a
   // signal is ending starts no more packages; its exit ends the wait.
   const startPackage = (pkg) => (stopping ? new Promise(() => {}) : runPackage(pkg, filter, { spawn, live }));
-  await inOrder(packages, args.pool, startPackage, reportPackage);
+  await inOrder(packages, args.pool, startPackage, reportPackage, share);
   if (stopping) return;
 
   const elapsed = ((Date.now() - start) / 1000).toFixed(1);

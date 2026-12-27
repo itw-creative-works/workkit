@@ -6,7 +6,7 @@
  * filled with the live repo's gitignored files, and removed, every link unlinked
  * first (lib/remove-copy.js), with its run folder (removeRun). The snapshot (lib/snapshot.js), `workkit prove`, `workkit proof red`,
  * `workkit ship publish` and the dashboard publish share it, and npm's script shell its path under the physical root (relIn).
- * Usage: const { copyTree, fillCopy, copyEntry, heldModules, checkOut, fillIgnored, worktreeAdd, worktreeRemove, stillListed, removeRun, relIn } = require('./tree-copy');
+ * Usage: const { copyTree, linkHeld, fillCopy, copyEntry, heldModules, checkOut, checkOutMissing, fillIgnored, worktreeAdd, removeRun, relIn } = require('./tree-copy');
  */
 
 const fs = require('fs');
@@ -16,7 +16,9 @@ const { pause } = require('./pause');
 const { present } = require('./read');
 const { isDir } = require('./lock');
 const { nativePath, relSlashed } = require('./platform');
-const { StuckLink, dropLinks, removeCopy } = require('./remove-copy');
+const { StuckLink } = require('./remove-copy');
+const { removeSoon } = require('./remove-later');
+const { cloneAll, keepTimes } = require('./clone');
 const { userDirOf } = require('../../hooks/mods/log.js');
 const { markersDir, shellEnvOf } = require('../../hooks/mods/markers.js');
 const { snapshotHome } = require('../../hooks/mods/snapshot.js');
@@ -103,13 +105,10 @@ const linkAs = (target, at, folder) => {
   fs.symlinkSync(target, at, type);
 };
 
-/** `stat`'s times set on `to`, in seconds, which keep the source's `mtimeMs` where a Date keeps only whole milliseconds. */
-const keepTimes = (to, stat) => fs.utimesSync(to, stat.atimeMs / 1000, stat.mtimeMs / 1000);
-
 /**
  * Node's own copy of one entry, `from` to `to`, the same on every platform: a
- * folder walked, then its mode and times set; a file cloned where the file
- * system can, else copied, its mode and times kept; a link (a dangling one too)
+ * folder walked, then its mode and times set; a file cloned on a Linux file
+ * system that can, else copied, its mode and times kept; a link (a dangling one too)
  * made again as a link with its type, never followed. A FIFO, a socket or a
  * device is left out: reading one would stall or fail the copy. Owner, extended
  * attributes and hard links are not carried. The tree copy and red-proof's paths use it.
@@ -132,15 +131,12 @@ const copyEntry = (from, to) => {
   }
 };
 
-/** `rel` copied whole into `dest`, unless left out; a folder holding a left-out path is made and walked entry by entry. */
-const put = (src, dest, rel, left) => {
-  if (left.includes(rel)) return;
-  if (!holdsUnder(left, rel)) {
-    copyEntry(path.join(src, rel), path.join(dest, rel));
-    return;
-  }
+/** The pairs that copy `rel` into `dest`, none when it is left out: itself whole, or, for a folder holding a left-out path, which is made here, each of its entries'. */
+const wholes = (src, dest, rel, left) => {
+  if (left.includes(rel)) return [];
+  if (!holdsUnder(left, rel)) return [[path.join(src, rel), path.join(dest, rel)]];
   fs.mkdirSync(path.join(dest, rel), { recursive: true });
-  for (const name of fs.readdirSync(path.join(src, rel))) put(src, dest, `${rel}/${name}`, left);
+  return fs.readdirSync(path.join(src, rel)).flatMap((name) => wholes(src, dest, `${rel}/${name}`, left));
 };
 
 /**
@@ -158,7 +154,7 @@ const copyTree = (src, root, dest, only = []) => {
   const rels = only.length > 0
     ? only.map((rel) => rel.replace(/\/$/, '')).filter((rel) => !left.includes(rel) && (!rel.includes('/') || isDir(path.join(dest, path.dirname(rel)))))
     : fs.readdirSync(src).filter((name) => name !== '.git');
-  for (const rel of rels) put(src, dest, rel, left);
+  for (const [from, to] of cloneAll(rels.flatMap((rel) => wholes(src, dest, rel, left)))) copyEntry(from, to);
 };
 
 /**
@@ -208,9 +204,23 @@ const linkModules = (root, dest, rel, scoped = false) => {
 };
 
 /**
- * The copy (copyTree), then each package's node_modules the live repo `root`
- * holds made a real folder wherever the copy holds its parent and lacks it
- * (linkModules), on every platform.
+ * Each package's node_modules the live repo `root` holds made a real folder of
+ * links in the copy `dest` (linkModules), wherever it holds the parent and lacks the folder.
+ * @param {string} root
+ * @param {string} dest
+ * @throws {Error} a step that failed, its words the message
+ */
+const linkHeld = (root, dest) => {
+  const real = fs.realpathSync(root);
+  for (const rel of heldModules(root)) {
+    const at = path.join(dest, rel);
+    if (present(at) || !isDir(path.dirname(at))) continue;
+    linkModules(real, dest, rel);
+  }
+};
+
+/**
+ * The copy (copyTree), then its packages' node_modules (linkHeld), on every platform.
  * @param {string} src the folder copied
  * @param {string} root the live repo, spelled physically
  * @param {string} dest the folder filled, which exists
@@ -219,12 +229,7 @@ const linkModules = (root, dest, rel, scoped = false) => {
  */
 const fillCopy = (src, root, dest, only = []) => {
   copyTree(src, root, dest, only);
-  const real = fs.realpathSync(root);
-  for (const rel of heldModules(root)) {
-    const at = path.join(dest, rel);
-    if (present(at) || !isDir(path.dirname(at))) continue;
-    linkModules(real, dest, rel);
-  }
+  linkHeld(root, dest);
 };
 
 /** git in `root` with its stderr this process's own; its status and stdout as text. */
@@ -249,6 +254,21 @@ const ignoredOf = (root) => {
  * @returns {boolean} false when either step failed, git's words on stderr
  */
 const checkOut = (copy, tree) => gitLoud(copy, ['read-tree', tree]).status === 0 && gitLoud(copy, ['checkout-index', '-a']).status === 0;
+
+/**
+ * The files of `tree` a filled worktree `copy` lacks checked out into it, and its index as `tree` has it.
+ * @param {string} copy
+ * @param {string} tree a tree or commit git names
+ * @param {Set<string>} but root-relative paths left missing
+ * @returns {boolean} false when a step failed, git's words on stderr
+ */
+const checkOutMissing = (copy, tree, but) => {
+  if (gitLoud(copy, ['read-tree', tree]).status !== 0) return false;
+  const listed = gitLoud(copy, ['ls-files', '-z', '--deleted']);
+  if (listed.status !== 0) return false;
+  const missing = listed.stdout.split('\0').filter((rel) => rel !== '' && !but.has(rel));
+  return gitIn(copy, ['checkout-index', '-z', '--stdin'], { input: missing.map((rel) => `${rel}\0`).join(''), stdio: ['pipe', 'ignore', 'inherit'] }).status === 0;
+};
 
 /**
  * The copy `dest` of the live repo `root` filled with only the paths an ignore
@@ -286,53 +306,10 @@ const worktreeAdd = (root, dest) => {
 };
 
 /**
- * The worktree at `dest` gone from `root`'s list: its links unlinked
- * (dropLinks), then removed by git; else the folder removed (removeCopy). The
- * list is pruned either way, which also drops the entry of a folder kept
- * earlier that the run folder sweep has removed since (lib/proof-dir.js). A
- * link that will not unlink stops it all: no git runs and nothing is removed,
- * so the caller keeps the folder.
- * @param {string} root
- * @param {string} dest
- * @returns {boolean} false when git's removal and the prune both failed, the worktree still listed
- * @throws {StuckLink} dropLinks', the folder and its list entry as they were
- */
-const worktreeRemove = (root, dest) => {
-  let unlinked = true;
-  try {
-    if (present(dest)) dropLinks(dest);
-  } catch (err) {
-    if (err instanceof StuckLink) throw err;
-    // An outside condition (a folder it cannot read, an entry gone mid-walk) skips
-    // git, whose removal could follow a link still there, for the removal below.
-    unlinked = false;
-  }
-  if (unlinked && git(root, ['worktree', 'remove', '--force', dest]).status === 0) {
-    git(root, ['worktree', 'prune']);
-    return true;
-  }
-  try {
-    removeCopy(dest);
-  } catch {
-    // What stays is the prune's to judge: a folder still there keeps its entry.
-  }
-  return git(root, ['worktree', 'prune']).status === 0;
-};
-
-/**
- * The line for a worktree git still lists after its removal, both paths as the
- * command's lines print them.
- * @param {string} copy the removed worktree
- * @param {string} root the live repo
- * @returns {string}
- */
-const stillListed = (copy, root) => `git still lists the removed worktree ${copy} (run git -C ${root} worktree prune)`;
-
-/**
- * A run's end: its worktree `copy` removed from `root` (worktreeRemove), then
- * its run folder `tmp` (removeCopy), either null when there is none. A
- * worktree git still lists says so; a link in them that will not unlink keeps
- * the run folder, removing nothing past it, and says the kept line.
+ * A run's end: its run folder `tmp` gone from its place, the worktree `copy`
+ * in it too (removeSoon), then git's list pruned of that one; either null when
+ * there is none. A worktree git still lists says so. A run folder that will not
+ * rename is removed here, and a link in it that will not unlink keeps it and says the kept line.
  * @param {string} root the live repo
  * @param {{tmp: string|null, copy: string|null}} run the run folder and the worktree in it
  * @param {function(string): void} say one line in the command's own voice and stream
@@ -340,16 +317,17 @@ const stillListed = (copy, root) => `git still lists the removed worktree ${copy
  */
 const removeRun = (root, { tmp, copy }, say, spell = nativePath) => {
   try {
-    if (copy !== null && !worktreeRemove(root, copy)) {
-      say(stillListed(spell(copy), spell(root)));
-    }
-    if (tmp !== null) removeCopy(tmp);
+    if (tmp !== null) removeSoon(tmp);
   } catch (err) {
     if (!(err instanceof StuckLink)) throw err;
     say(err.kept(tmp, spell));
+    return;
+  }
+  if (copy !== null && git(root, ['worktree', 'prune']).status !== 0) {
+    say(`git still lists the removed worktree ${spell(copy)} (run git -C ${spell(root)} worktree prune)`);
   }
 };
 
 module.exports = {
-  copyTree, fillCopy, copyEntry, heldModules, checkOut, fillIgnored, worktreeAdd, worktreeRemove, stillListed, removeRun, relIn,
+  copyTree, linkHeld, fillCopy, copyEntry, heldModules, checkOut, checkOutMissing, fillIgnored, worktreeAdd, removeRun, relIn,
 };

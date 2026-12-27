@@ -201,12 +201,16 @@
   - So a folder or file a killed command left says which process it was, and the daily cleanup removes it a day on (§ `workflow:standards`, the cleanup).
   - The tag is a check computed from the pid, so a person's own file with a name like it is never taken for the kit's.
   - How it is made and read back: `workflow/README.md`, the `lib/owned-temp.js` entry.
-- `copyTree` in `workflow/lib/tree-copy.js`: the snapshot copy, one Node copy on every platform (`copyEntry`), starting no `cp`.
+- `copyTree` in `workflow/lib/tree-copy.js`: the snapshot copy, starting no `cp`: a clone on a Mac (`cloneAll`, `workflow/lib/clone.js`), Node's own copy everywhere else (`copyEntry`).
   - It walks into a folder only where it holds a package's `node_modules`, and copies every other entry whole.
-  - A file is cloned where the file system has clones (Node's `COPYFILE_FICLONE`), else copied. A file's and a folder's mode and times are kept.
-  - Each link, a dangling one too, is made again as a link with its type set: a junction for a folder with an absolute target.
-  - A FIFO, a socket and a device are left out, since reading one would stall or fail the copy.
-  - Owner, extended attributes and hard links are not carried.
+  - A clone copies a whole folder in one system call, `clonefile`. The two share the disk's space until one of them changes, so neither ever shows the other's edits.
+    - Node has no way to that call, so one `osascript` makes it for every entry of the copy.
+    - An entry whose place in the copy is taken goes to Node's copy, and so does one the disk refuses (another disk, or one that cannot clone).
+  - Node's copy goes file by file. It clones a file only on Linux, where the file system has clones (`COPYFILE_FICLONE`), else it copies the bytes.
+  - Either way a file's and a folder's mode and times are kept, and a link, a dangling one too, stays a link with its target as written.
+    - Node's copy makes a link again with its type set: a junction for a folder with an absolute target.
+  - A FIFO, a socket and a device are left out, since reading one would stall or fail Node's copy.
+  - Owner and hard links are not carried. Extended attributes and Finder's lock on a file come along in a clone, never in Node's copy.
   - Every platform leaves out `.git` and each package's `node_modules`.
     - A package is a folder whose `package.json` git lists, tracked or untracked and not ignored, outside every `node_modules` (`heldModules`).
     - The fill rebuilds those: § `workflow:snapshot`.
@@ -220,9 +224,14 @@
   - Any other `node_modules`, data inside an ignored folder, is copied as it is.
   - Given paths (`only`), it copies only those, each one whose parent folder the destination holds.
   - A link the fill makes is a junction on Windows for a folder, which needs no privilege.
-  - The removal of a copy, a worktree's (`worktreeRemove`), or a snapshot's, a proof run folder's or a path in either (`removeCopy`, `workflow/lib/remove-copy.js`, the kit's one recursive removal of a folder that may hold links), unlinks every link in it before it removes the copy, and a copy that is itself a link is unlinked alone, so no removal follows one into the live repo.
-    - A link that will not unlink stops the removal before anything is deleted: the run folder is kept, and the command says one line naming the link and the kept folder, its exit code unchanged.
+  - The removal of a snapshot, a proof run folder with its worktree, or a path in either is `removeCopy` (`workflow/lib/remove-copy.js`), the kit's one recursive removal of a folder that may hold links.
+    - It unlinks every link in the copy before it removes it, and a copy that is itself a link is unlinked alone, so no removal follows one into the live repo.
     - So the rule leans on no Node or git build's handling of a link: a recursive delete follows a junction on one build and not on another.
+    - A file locked in Finder refuses its removal, so on a Mac one that fails takes the locks off the copy and tries once more.
+  - A run does not wait for the removal of its own folder, nor a claim for that of the snapshot it replaces (`workflow/lib/remove-later.js`): the folder is out of its place at once, and a process of its own removes it in the background, at a low priority.
+    - Meanwhile a run folder is `<run>.gone` (`removeSoon`), and a replaced snapshot has its sibling's name (§ `workflow:snapshot`).
+    - A link that will not unlink stops the removal there, and nothing is said: what is left stays for the daily cleanup, and what the link points at stays whole.
+    - A run folder that will not rename (on Windows, one a program still has open) is removed on the spot. A link that will not unlink keeps that one, and the command says one line naming the link and the kept folder, its exit code unchanged.
     - Each leftover folder the daily cleanup removes goes through it as well, and the cleanup enters no link: one standing where a copy, a run folder or a lock would be is left as it is.
 
 - The reads the module's guards share each have one home under `hooks/mods/`:
@@ -2703,7 +2712,7 @@
   - For the copy, `snapshotGuard` runs the command from the repo root with a 600-second `timeoutMs`, as `workflow:public-mirror` starts its Node file: `node <engine>/lib/snapshot.js take|add|stale|drop <root> [args]`, the engine `WORKKIT_ENGINE_DIR` or the plugin's own `workflow/`.
   - The command runs its export of that name (`take`, `add`, `stale`, `drop`), its code passed through; a usage fault is a `snapshot:` line and 64.
   - The module writes no snapshot file of its own. The `issues` list is appended by the command, and read whole by the module for the re-claim test.
-- The copy is `copyTree` in `workflow/lib/tree-copy.js`, one Node copy on every platform, a clone costing almost nothing where the file system has one: § Platforms.
+- The copy is `copyTree` in `workflow/lib/tree-copy.js`: on a Mac a clone, which shares the repo's space on the disk, elsewhere Node's own copy: § Platforms.
 - No platform copies a package's `node_modules` folder.
   - That is one beside a `package.json` git lists, tracked or untracked and not ignored, never one under another `node_modules`.
   - Red-proof's copy makes each one a real folder with its entries linked from the live repo.
@@ -2715,7 +2724,7 @@
   - So a take cut off never leaves a half tree under the final name.
   - A failed take removes the sibling, keeps any snapshot already there, and is a notice naming the error.
     - One that cannot write its numbers copies nothing: `could not write beside <dir>`.
-  - An old snapshot is renamed to a `<dir>.XXXXXX` sibling first and removed once the new one stands. One that cannot be removed stays there, named in a notice.
+  - An old snapshot is renamed to a `<dir>.XXXXXX` sibling first, and removed in the background once the new one stands, so the take ends without waiting for it (§ Platforms, the removal).
   - While a proof still reads the old one, the take waits for it up to two minutes, then keeps the old one with the notice `could not replace the snapshot at <dir>`.
   - A take ended by `TERM`, `INT` or `HUP` exits 143, 130 or 129 once its current step is done, its sibling gone. One that waits for its turn ends at its next ask, within about five seconds.
   - A sibling older than 10 minutes that nobody uses, left by a take ended without a signal it can catch (a `SIGKILL`) or by a removal cut off, goes at the repo's next take or the daily cleanup.
@@ -2723,7 +2732,7 @@
 - Whoever uses a snapshot, its sibling or a proof run folder leaves an empty file in it, `used.<pid>`, while it does (`markUse` in `workflow/lib/in-use.js`), and no drop, claim or sweep takes a folder in use:
   - `workkit proof red`, from the moment it picks the snapshot until its copy is filled or, with `--live`, its versions are swapped in;
   - a take, in the sibling it builds, for itself and for the program that copies;
-  - a removal, in the sibling it moved aside;
+  - a removal, in the folder that was moved aside, the one in the background too;
   - and every proof run, in its own run folder.
   - The file counts while its process runs, so a killed one uses nothing. A pid another program took over since reads as in use, and so does a folder that cannot be read: the folder stays for another day.
 - A lock keeps a use and a removal from crossing: the mark of a snapshot's use, and the last check ahead of a snapshot's or a sibling's removal, are each made under `<dir>.lock` (`locked` in `workflow/lib/snapshot.js`, over `takeLock`).
@@ -2739,7 +2748,7 @@
   - The fill compares link targets by real path, so the root's spelling does not matter.
 - The copy's worktree is the shared pair both use:
   - `worktreeAdd(root, dest)` adds a detached worktree of HEAD with nothing checked out, tried three times against a racing add or prune;
-  - `worktreeRemove(root, dest)` unlinks every link in it, then removes it through git, else removes the folder (`removeCopy`), and prunes the list either way; a link that will not unlink throws before any git runs, nothing removed, and any other failure of the unlinking (a folder it cannot read, an entry gone mid-walk) skips git for the folder's removal and the prune, never thrown.
+  - `removeRun(root, { tmp, copy }, say)` ends the run: the run folder `tmp`, the worktree `copy` in it, goes from its place at once and its files in the background (§ Platforms, the removal), then git's worktree list is pruned.
 - The other notice with no snapshot taken: a claim whose roster folder is outside any git repository. A claim made from a folder in no repository is dropped unread, so it draws no notice. Every notice reaches Claude as context and the owner as one `$.ui.log` line.
 - A failed Bash call (exit non-zero) fires `classic.PostToolUseFailure` and no `classic.PostToolUse`, so the hook runs on both, reading the journal alike: a `gh` write that landed has its line whatever the call's exit, and one that failed has none.
 - Never blocks: neither Bash chain refuses, a failed copy or GitHub read included.
@@ -2749,7 +2758,7 @@
   - The list is empty for a call that does neither.
   - It asks GitHub nothing: every release is a drop step, and the engine judges whether the snapshot goes.
   - `snapshotGuard` runs them in order, a drop only where a snapshot is there.
-- How red-proof builds its copy from the snapshot (HEAD checked out as its floor), its `--live` mode that swaps the snapshot's versions into the live tree instead, its `--head` form that takes HEAD's versions in place of the snapshot's, the late-claim and old-snapshot lines, and the limits each accepts: [`agents.md`](agents.md) § Crew sizing.
+- How red-proof builds its copy from the snapshot (HEAD's version of each tracked file it lacks as its floor), its `--live` mode that swaps the snapshot's versions into the live tree instead, its `--head` form that takes HEAD's versions in place of the snapshot's, the late-claim and old-snapshot lines, and the limits each accepts: [`agents.md`](agents.md) § Crew sizing.
 
 ### `workflow:public-mirror`: classic.PostToolUse and classic.PostToolUseFailure (Bash)
 

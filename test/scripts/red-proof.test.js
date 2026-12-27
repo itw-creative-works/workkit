@@ -21,7 +21,7 @@ const { coreBin } = require('../lib/workkit-bin');
 const { linesOf } = require('../lib/run-lists');
 const { treeOf, takeSnapshot } = require('../lib/red-snapshot');
 const {
-  homeOf, proofBase, runFolders, unlockRuns, plantRun, daysAgo, homeBlocked,
+  homeOf, proofBase, runFolders, proofEmptied, stuckRun, unlockRuns, plantRun, daysAgo, homeBlocked,
 } = require('../lib/workflow-home');
 const { kitUnder } = require('../lib/kit-under');
 const { followingRemoval } = require('../lib/link-follow');
@@ -334,6 +334,20 @@ describe('proof red: the snapshot', () => {
     assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
     assert.strictEqual(lines(out).pop(), 'red-proof: green: the tests pass without src/x.js', `the last stdout line: ${out}`);
     assertNoWorktree(w);
+    cleanup(w.dir);
+  });
+
+  test('tracked files deleted in the working tree at the claim: the copy lacks the one deleted still and the named one, written again since', () => {
+    const w = mkWorld();
+    for (const name of ['helper.js', 'w.js']) fs.rmSync(path.join(w.repo, 'src', name));
+    takeSnapshot(w);
+    w.write('src/w.js', 'module.exports = 200;\n');
+    const check = "for (const name of ['helper', 'w', 'y']) console.log(name, require('fs').existsSync('src/' + name + '.js'));";
+    const { code, out, err } = runScript(w, ['src/w.js', '--', 'node', '-e', check]);
+    assert.strictEqual(field(out, 'helper'), 'false', `the file deleted then and now is absent: ${out}${err}`);
+    assert.strictEqual(field(out, 'w'), 'false', `the named file is absent, as at the claim: ${out}${err}`);
+    assert.strictEqual(field(out, 'y'), 'true', `the file beside them is there: ${out}${err}`);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
     cleanup(w.dir);
   });
 
@@ -1376,9 +1390,9 @@ describe('proof red --live', () => {
     cleanup(w.dir);
   });
 
-  test('--live --head whose run folder holds a link that will not unlink: green, exit 1, the kept line, the file back, the kept folder holds no live/ and the sweep takes it a day on', {
+  test('--live --head whose run folder holds a link that will not unlink: green, exit 1, nothing said beside the verdict, the file back, <run>.gone stays with no live/ in it and the sweep takes it a day on', {
     skip: skipWithoutModes('a folder without write permission still lets its link go'),
-  }, () => {
+  }, async (t) => {
     const w = mkWorld();
     w.write('src/x.js', 'module.exports = 2;\n');
     const before = liveState(w, 'src/x.js');
@@ -1393,16 +1407,17 @@ describe('proof red --live', () => {
       `fs.symlinkSync(${jsPath(outside)}, path.join(locked, 'l'), 'dir');`,
       'fs.chmodSync(locked, 0o555);',
     ].join(' ');
-    const res = runScript(w, ['--live', '--head', 'src/x.js', '--', 'node', '-e', command]);
-    const runs = runFolders(homeOf(w));
-    const run = runs.length === 1 ? path.join(proofBase(homeOf(w)), runs[0]) : null;
-    if (run !== null) fs.chmodSync(path.join(run, 'locked'), 0o755);
+    let res;
+    let run;
+    try {
+      res = runScript(w, ['--live', '--head', 'src/x.js', '--', 'node', '-e', command]);
+      run = await stuckRun(t, homeOf(w));
+    } finally {
+      unlockRuns(homeOf(w), 'locked');
+    }
     const { code, out, err } = res;
     assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
-    assert.strictEqual(runs.length, 1, `the run folder is kept: ${err}`);
-    assert.deepStrictEqual(lines(err).filter((l) => l.includes(' is kept')), [
-      `red-proof: could not unlink ${path.join(run, 'locked', 'l')} in the copy (EACCES); ${run} is kept`,
-    ], `one kept line: ${err}`);
+    assert.deepStrictEqual([out, err], ['red-proof: green: the tests pass without src/x.js\n', ''], 'the verdict is all it says');
     assertRestored(w, 'src/x.js', before);
     assert.deepStrictEqual(fs.readdirSync(run).filter((name) => name === 'live'), [], 'the kept folder holds no live/');
     fs.utimesSync(run, daysAgo(2), daysAgo(2));
@@ -1440,7 +1455,7 @@ describe('proof red: a closed stdout in the copy mode', () => {
 });
 
 describe('proof red: a signal in the copy mode', () => {
-  test('a TERM to the script mid-run: the command gone, the worktree and the run folder gone, the call ended by TERM', {
+  test('a TERM to the script mid-run: the command gone, the worktree and the run folder gone, the call ended by TERM, proof/ empty soon after', {
     skip: skipWithoutCaughtSignal(),
   }, async (t) => {
     const w = mkWorld();
@@ -1455,6 +1470,7 @@ describe('proof red: a signal in the copy mode', () => {
       assert.strictEqual(res.signal, 'SIGTERM', `ended by TERM: ${JSON.stringify({ code: res.code, signal: res.signal })} ${res.said}`);
       assert.strictEqual(alive(commandPid), false, `the command ${commandPid} is gone once the proof has ended`);
       assertNoWorktree(w);
+      await proofEmptied(t, homeOf(w));
     } finally {
       if (alive(commandPid)) process.kill(commandPid, 'SIGKILL');
     }
@@ -1463,8 +1479,8 @@ describe('proof red: a signal in the copy mode', () => {
 });
 
 describe('proof red: the run folder', () => {
-  for (const [mode, flags] of [['the copy mode', []], ['--live', ['--live']]]) {
-    test(`${mode}: the run folder is one folder under <HOME>/.cache/workkit/proof, no red-proof.* in TMPDIR, gone after`, () => {
+  for (const [mode, flags] of [['the copy mode', []], ['--head', ['--head']], ['--live', ['--live']]]) {
+    test(`${mode}: the run folder is one folder under <HOME>/.cache/workkit/proof, no red-proof.* in TMPDIR, gone at the exit with the worktree, proof/ empty soon after`, async (t) => {
       const w = mkWorld();
       takeSnapshot(w);
       w.write('src/x.js', 'module.exports = 2;\n');
@@ -1474,11 +1490,12 @@ describe('proof red: the run folder', () => {
       assert.match(runs[0], /^[^/\\]{6}$/, `one six-character run folder under proof/ while the command ran: ${out}${err}`);
       const tmp = JSON.parse(field(out, 'tmp') || 'null');
       assert.ok(Array.isArray(tmp) && !tmp.some((name) => name.startsWith('red-proof.')), `no red-proof.* in TMPDIR while the command ran: ${out}`);
-      if (!flags.length) {
+      if (mode !== '--live') {
         const rel = path.relative(path.join(fs.realpathSync(proofBase(homeOf(w))), runs[0]), field(out, 'cwd'));
         assert.ok(rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel), `the command ran in a copy inside the run folder: ${out}`);
       }
       assertNoWorktree(w);
+      await proofEmptied(t, homeOf(w));
       cleanup(w.dir);
     });
   }
@@ -1615,9 +1632,9 @@ describe('proof red: the run folder', () => {
 });
 
 describe('proof red: a removal that follows links', () => {
-  test('a command that took write permission off the copy\'s node_modules: red, exit 0, one kept line, the run folder kept, the live node_modules whole', {
+  test('a command that took write permission off the copy\'s node_modules: red, exit 0, no line of the proof\'s but the verdict, <run>.gone stays, the live node_modules whole', {
     skip: skipWithoutModes('a folder without write permission still lets its link go'),
-  }, () => {
+  }, async (t) => {
     const w = mkWorld();
     w.write('package.json', `${JSON.stringify({ name: 'root', private: true })}\n`);
     w.git('add', '-A');
@@ -1629,23 +1646,18 @@ describe('proof red: a removal that follows links', () => {
     let res;
     try {
       res = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js'], w.repo, { ...w.env, ...followingRemoval() });
+      await stuckRun(t, homeOf(w));
     } finally {
       unlockRuns(homeOf(w));
     }
     const { code, out, err } = res;
     assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
-    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
-    const runs = runFolders(homeOf(w));
-    assert.strictEqual(runs.length, 1, `the run folder is kept: ${err}`);
-    const run = path.join(proofBase(homeOf(w)), runs[0]);
-    assert.deepStrictEqual(lines(err).filter((l) => l.includes(' is kept')), [
-      `red-proof: could not unlink ${path.join(run, 'copy', 'node_modules', 'tiny')} in the copy (EACCES); ${run} is kept`,
-    ], `one kept line: ${err}`);
+    assert.deepStrictEqual(lines(`${out}${err}`).filter((l) => l.startsWith('red-proof: ')), ['red-proof: red'], `the verdict is all the proof says: ${out}${err}`);
     assert.strictEqual(fs.readFileSync(path.join(w.repo, 'node_modules', 'tiny', 'index.js'), 'utf8'), 'module.exports = 5;\n', 'the live node_modules/tiny/index.js is still there');
     cleanup(w.dir);
   });
 
-  test('a named package folder the snapshot lacks, the claim having removed its tracked files: the live packages/a/node_modules/dep/index.js still there', () => {
+  test('a named package folder the snapshot lacks, the claim having removed its tracked files: the live packages/a/node_modules/dep/index.js still there', async (t) => {
     const w = mkWorkspaces();
     // The take finds no packages/a at all; its node_modules is back in the live tree by the proof.
     const live = path.join(w.repo, 'packages', 'a');
@@ -1656,6 +1668,7 @@ describe('proof red: a removal that follows links', () => {
     fs.mkdirSync(live);
     fs.renameSync(aside, path.join(live, 'node_modules'));
     runScript(w, ['packages/a', '--', 'node', 'tests/a.test.js'], w.repo, { ...w.env, ...followingRemoval() });
+    await proofEmptied(t, homeOf(w));
     assert.strictEqual(fs.readFileSync(path.join(w.repo, 'packages', 'a', 'node_modules', 'dep', 'index.js'), 'utf8'), 'module.exports = 7;\n', 'the live dep is still there');
     assertNoWorktree(w);
     cleanup(w.dir);

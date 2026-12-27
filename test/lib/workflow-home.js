@@ -1,13 +1,15 @@
 // A scratch workflow home, where every marker and record lives, a HOME's cache
-// and its proof run folders (unlocked after a case that locked one), and a file or
-// run folder aged by its mtime for the sweeps, and a preload that keeps a run's own
-// home from being made. Consumers: the lib-record, twins, workflow:snapshot, proof-guard, commit-gate/marker,
-// review-covers, detach, records, lock, saved-runs, leftovers, proof-dir, red-proof, red-proof --head, red-proof-run, prove and publish-plan suites, test/lib/red-snapshot.js and test/lib/red-proof-world.js.
+// and its proof run folders (unlocked after a case that locked one), the waits for the
+// background removal of an ended run's folder, a file or run folder aged by its mtime
+// for the sweeps, and a preload that keeps a run's own home from being made.
+// Consumers: the lib-record, twins, workflow:snapshot, proof-guard, commit-gate/marker, review-covers, detach, records, lock, saved-runs,
+// leftovers, proof-dir, tree-copy, red-proof, red-proof --head, red-proof-run, prove and publish-plan suites, test/lib/red-snapshot.js and test/lib/red-proof-world.js.
 
 const fs = require('fs');
 const path = require('path');
-const { shellPath } = require('./platform');
-const { mkTmp } = require('./harness');
+const assert = require('node:assert/strict');
+const { shellPath, spawnSync } = require('./platform');
+const { mkTmp, SPAWN_TIMEOUT } = require('./harness');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -66,24 +68,77 @@ const cacheBase = (home) => path.join(home, '.cache', 'workkit');
 const proofBase = (home) => path.join(cacheBase(home), 'proof');
 
 /**
- * The run folders under proofBase(home), sorted, none when it is not there.
+ * Every name under proofBase(home), sorted, none when it is not there: the run folders,
+ * and each `<run>.gone` an ended run left for its background removal.
  * @param {string} home - the HOME, native
  * @returns {string[]}
  */
-const runFolders = (home) => {
+const proofNames = (home) => {
   const dir = proofBase(home);
   return fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
 };
 
 /**
- * Each run folder's `copy/node_modules` under proofBase(home) made writable
+ * The run folders in their own place under proofBase(home), sorted: a `<run>.gone` is none.
+ * @param {string} home - the HOME, native
+ * @returns {string[]}
+ */
+const runFolders = (home) => proofNames(home).filter((name) => !name.endsWith('.gone'));
+
+/**
+ * Wait until the background removals have left nothing under proofBase(home).
+ * @param {object} t - the case's context
+ * @param {string} home - the HOME, native
+ * @returns {Promise<void>}
+ */
+const proofEmptied = (t, home) => t.waitFor(() => assert.deepStrictEqual(proofNames(home), [], 'nothing is left under proof/'), { timeout: SPAWN_TIMEOUT });
+
+/**
+ * Wait until the background removal of the folder `name` has ended, whether or not it could take the
+ * folder: no command line names it any more. A caller starts the wait once the program that left it has ended.
+ * @param {object} t - the case's context
+ * @param {string} name - the folder's path, or a part of it no other program names
+ * @returns {Promise<void>}
+ */
+const removalOver = (t, name) => t.waitFor(() => {
+  const res = spawnSync('ps', ['-A', '-ww', '-o', 'command='], { encoding: 'utf8' });
+  assert.strictEqual(res.status, 0, `ps answered: ${res.stderr}`);
+  assert.strictEqual(res.stdout.includes(name), false, `a process still removes ${name}`);
+}, { timeout: SPAWN_TIMEOUT });
+
+/**
+ * The one folder an ended run left under proofBase(home) that its background removal,
+ * over by now, could not take: `<run>.gone`, its path.
+ * @param {object} t - the case's context
+ * @param {string} home - the HOME, native
+ * @returns {Promise<string>}
+ */
+const stuckRun = async (t, home) => {
+  const left = proofNames(home);
+  assert.strictEqual(left.length, 1, `one folder is left under proof/: ${left}`);
+  assert.match(left[0], /^[^/\\]{6}\.gone$/, 'the run folder is out of its place');
+  await removalOver(t, left[0]);
+  assert.deepStrictEqual(proofNames(home), left, 'it stays once its removal has ended');
+  return path.join(proofBase(home), left[0]);
+};
+
+/**
+ * Remove a case's world. The background removal of a run in it may be at work there still,
+ * so a folder that will not go now goes with the suite's other scratch at its exit.
+ * @param {string} dir - native
+ */
+const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
+
+/**
+ * The folder `rel` of each folder under proofBase(home) made writable
  * again, after a case whose command took the write permission off it, so its
  * scratch can be removed.
  * @param {string} home - the HOME, native
+ * @param {string} [rel] - relative to the run folder, its copy's node_modules by default
  */
-const unlockRuns = (home) => {
-  for (const name of runFolders(home)) {
-    const held = path.join(proofBase(home), name, 'copy', 'node_modules');
+const unlockRuns = (home, rel = path.join('copy', 'node_modules')) => {
+  for (const name of proofNames(home)) {
+    const held = path.join(proofBase(home), name, rel);
     if (fs.existsSync(held)) fs.chmodSync(held, 0o755);
   }
 };
@@ -130,5 +185,5 @@ const homeBlocked = (home) => {
 };
 
 module.exports = {
-  scratchWorkflowHome, daysAgo, agedFile, homeOf, cacheBase, proofBase, runFolders, unlockRuns, plantRun, homeBlocked,
+  scratchWorkflowHome, daysAgo, agedFile, homeOf, cacheBase, proofBase, runFolders, proofEmptied, removalOver, stuckRun, cleanup, unlockRuns, plantRun, homeBlocked,
 };

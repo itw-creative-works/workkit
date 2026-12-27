@@ -1,6 +1,6 @@
 // Tests for workflow/publish.js: the published branch (the built dashboard
 // on gh-pages and never on main, updated, regenerated and pruned as the
-// build changes, its worktree kept for a link that will not unlink). The shared prologue is ./helpers.js.
+// build changes, its worktree left as `<worktree>.gone` for a link that will not unlink). The shared prologue is ./helpers.js.
 
 const fs = require('fs');
 const path = require('path');
@@ -10,9 +10,10 @@ const {
   describe, test, start, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const {
-  gitPath, skipWithoutCaughtSignal, skipWithoutModes, stubToolJs,
+  gitPath, nodeTempEnv, skipWithoutCaughtSignal, skipWithoutModes, stubToolJs,
 } = require('../../lib/platform');
 const { isCall, fmtCalls } = require('../../lib/argv-log');
+const { removalOver } = require('../../lib/workflow-home');
 const { cleanup, git, mkWorld, publishArgv, publish, fromPages, onMain } = require('./helpers');
 
 describe('workflow/publish: the published branch', () => {
@@ -192,10 +193,13 @@ describe('workflow/publish: the published branch', () => {
     cleanup(world.root);
   });
 
-  test('a build holding a link in a folder without write permission: exit 0, one warning naming the link and the kept worktree, the folder the link reaches whole', {
+  test('a build holding a link in a folder without write permission: exit 0, no warning of the publish\'s, the worktree out of its place and off git\'s list, <worktree>.gone stays, the folder the link reaches whole', {
     skip: skipWithoutModes('a folder without write permission still lets its link go'),
-  }, () => {
+  }, async (t) => {
     const world = mkWorld();
+    // A temp folder of its own, where the run makes its worktree.
+    const tmp = path.join(world.root, 'tmp');
+    fs.mkdirSync(tmp);
     const outside = path.join(world.root, 'outside');
     fs.mkdirSync(outside);
     fs.writeFileSync(path.join(outside, 'a.txt'), 'a\n');
@@ -212,17 +216,23 @@ describe('workflow/publish: the published branch', () => {
       '  fs.chmodSync(locked, 0o555);',
       '}',
     ].join('\n'));
-    const { code, out } = publish(world);
-    fs.chmodSync(path.join(world.dist, 'locked'), 0o755);
-    const kept = out.split(/\r?\n/).filter((line) => line.includes(' is kept'));
-    const said = /publish: could not unlink (.+) in the copy \(EACCES\); (.+) is kept$/.exec(kept[0] || '');
-    if (said) fs.chmodSync(path.join(said[2], 'locked'), 0o755);
+    // Unlocked at the end, so the suite's scratch can be removed.
+    t.after(() => {
+      for (const dir of [world.dist, ...fs.readdirSync(tmp).map((name) => path.join(tmp, name))]) {
+        if (fs.existsSync(path.join(dir, 'locked'))) fs.chmodSync(path.join(dir, 'locked'), 0o755);
+      }
+    });
+    const { code, out, err } = publish({ ...world, env: nodeTempEnv(tmp, world.env) });
     assert.strictEqual(code, 0, `exit 0: ${out}`);
-    assert.strictEqual(kept.length, 1, `one kept warning: ${out}`);
-    assert.ok(said && said[1] === path.join(said[2], 'locked', 'l'), `it names the link in the kept worktree: ${kept[0]}`);
-    assert.strictEqual(fs.readFileSync(path.join(said[2], 'index.html'), 'utf8'), '<html>the board</html>\n', 'the kept worktree is whole');
+    // Its warnings go to stderr, beside the lines of the heal it runs last.
+    assert.deepStrictEqual(err.split(/\r?\n/).filter((line) => line.includes('publish: ')), [], 'the publish warns of nothing');
+    const worktrees = git(world.tower, 'worktree', 'list').stdout.trim().split('\n');
+    assert.strictEqual(worktrees.length, 1, `git lists the clone alone: ${worktrees.join(' | ')}`);
+    const left = fs.readdirSync(tmp);
+    assert.strictEqual(left.length, 1, `one folder is left: ${left}`);
+    assert.match(left[0], /^publish\..+\.gone$/, 'the worktree is out of its place');
+    await removalOver(t, left[0]);
+    assert.deepStrictEqual(fs.readdirSync(tmp), left, 'it stays once its removal has ended');
     assert.strictEqual(fs.readFileSync(path.join(outside, 'a.txt'), 'utf8'), 'a\n', 'the folder the link reaches is whole');
-    cleanup(said[2]);
-    cleanup(world.root);
   });
 });

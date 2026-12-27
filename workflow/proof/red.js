@@ -352,9 +352,9 @@ const namedOf = (job, given) => {
 };
 
 /**
- * The run folder's end: the place restored, then the folder removed (removeRun),
- * or kept with its line when the live tree is not restored or a link in the
- * folder will not unlink (job.stuck, or the removal's own). Before the folder, nothing.
+ * The run folder's end: the live tree restored, then the folder and the worktree
+ * in it removed (removeRun), or both kept with a line when the live tree is not
+ * restored. Before the folder, nothing.
  * @returns {boolean} false when the live tree is not restored
  */
 const finish = (job) => {
@@ -364,8 +364,7 @@ const finish = (job) => {
     tell(`the live tree is not restored; ${spelled(job.tmp)} is kept`);
     return false;
   }
-  if (job.stuck !== null) tell(job.stuck.kept(job.tmp, spelled));
-  else removeRun(job.root, { tmp: job.tmp, copy: null }, tell, spelled);
+  removeRun(job.root, { tmp: job.tmp, copy: job.copy }, tell, spelled);
   return true;
 };
 
@@ -404,7 +403,7 @@ const placeOf = (job) => {
  */
 const main = async (argv) => {
   const job = {
-    end: null, child: null, stuck: null, fail, spelled,
+    end: null, child: null, copy: null, fail, spelled,
   };
   endsFor(job);
   const call = parsed(argv);

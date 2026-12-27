@@ -2,7 +2,7 @@
  * workflow/proof/place.js: the place a red proof's command runs in, CJS: a
  * worktree of HEAD filled from the claim's snapshot (copyPlace) or with the
  * named paths as HEAD has them (headPlace), or the live tree with the named
- * paths swapped for the snapshot's or HEAD's (livePlace). Each sets its
+ * paths swapped for the snapshot's or HEAD's (livePlace), which sets its
  * restore on the job before its first step, so a stop mid-build undoes it.
  * Usage: const { copyPlace, headPlace, livePlace, pathsAtTake, pathsSinceTake, givenIn, isNamed } = require('./place');
  */
@@ -14,14 +14,14 @@ const { present } = require('../lib/read');
 const { isDir } = require('../lib/lock');
 const { sayAs, writeErr } = require('../lib/say');
 const {
-  fillCopy, fillIgnored, copyEntry, heldModules, checkOut, worktreeAdd, worktreeRemove, stillListed,
+  copyTree, linkHeld, fillIgnored, copyEntry, heldModules, checkOut, checkOutMissing, worktreeAdd, relIn,
 } = require('../lib/tree-copy');
-const { StuckLink, removeCopy } = require('../lib/remove-copy');
+const { removeCopy } = require('../lib/remove-copy');
 const { chomp } = require('../../hooks/mods/text.js');
 
 // A job is red.js's: root, snap (null under --head), head, tmp, here, prefix, named,
 // paths, pathsAtTake and pathsSinceTake (NUL-separated, the last two none under --head), fail(line)
-// and spelled(path); the place sets its restore on it, and the restore its stuck.
+// and spelled(path); a place sets the worktree it adds on it (copy), and livePlace its restore.
 
 const say = sayAs('red-proof');
 
@@ -152,13 +152,26 @@ const trimNamed = (job, copy, top, rel, held, has) => {
 };
 
 /**
+ * Whether the copy reaches `rel` through a link that leads out of it, as each
+ * entry of a package's node_modules is: a removal or a write there would hit the live file.
+ */
+const leadsOut = (copy, rel) => {
+  let dir = path.dirname(path.join(copy, rel));
+  while (!isDir(dir)) dir = path.dirname(dir);
+  const top = fs.realpathSync(copy);
+  return fs.realpathSync(dir) !== top && relIn(top, dir) === null;
+};
+
+/**
  * Each named path made exactly its source's, whatever the copy holds there:
  * absent when `has` denies it, and a named folder loses each entry the source
  * lacks (the package node_modules the fill linked stay). The root is left whole.
+ * A path the copy only links to is a stop, since the live file must stand.
  */
 const matchNamed = (job, copy, has) => {
   const held = attempt(job, `could not list the package node_modules folders of ${job.spelled(job.root)}`, () => heldModules(job.root));
   for (const rel of job.named.filter(Boolean)) {
+    if (leadsOut(copy, rel)) job.fail(`cannot name ${rel}: the copy links to the live folder there`);
     if (!has(rel)) {
       attempt(job, `could not clear ${rel} in the copy`, () => removeCopy(path.join(copy, rel)));
     } else if (realDir(path.join(copy, rel))) {
@@ -167,10 +180,10 @@ const matchNamed = (job, copy, has) => {
   }
 };
 
-/** Every changed path that is not named given its live version in the copy, or removed where the live tree lacks it. */
+/** Every changed path that is not named given its live version in the copy, or removed where the live tree lacks it; one the copy links to is live already. */
 const layLive = (job, copy, changed) => {
   for (const rel of changed) {
-    if (isNamed(job.named, rel)) continue;
+    if (isNamed(job.named, rel) || leadsOut(copy, rel)) continue;
     const live = path.join(job.root, rel);
     const at = path.join(copy, rel);
     // A file turned folder: its files arrive on their own lines, into the folder.
@@ -189,41 +202,14 @@ const layLive = (job, copy, changed) => {
   }
 };
 
-/**
- * A detached worktree of HEAD at `dir`, nothing checked out; its removal is
- * the job's restore, set before the add. A link in it that will not unlink
- * leaves it whole, the error on `job.stuck` for red.js's finish.
- * @returns {function(): boolean} the restore
- */
+/** A detached worktree of HEAD at `dir` in the run folder, nothing checked out, on the job as its `copy`: it goes with the run folder (red.js's finish). */
 const addWorktree = (job, dir) => {
-  let added = false;
-  const restore = () => {
-    try {
-      if (added && !worktreeRemove(job.root, dir)) {
-        say(stillListed(job.spelled(dir), job.spelled(job.root)));
-      }
-    } catch (err) {
-      if (!(err instanceof StuckLink)) throw err;
-      job.stuck = err;
-    }
-    added = false;
-    return true;
-  };
-  job.restore = restore;
   try {
     worktreeAdd(job.root, dir);
   } catch (err) {
     job.fail(`could not add a worktree of HEAD at ${job.spelled(dir)}: ${err.message}`);
   }
-  added = true;
-  return restore;
-};
-
-/** The copy's worktree with HEAD checked out whole, and its index as HEAD has it, so git in the copy reads its files against HEAD. */
-const headFloor = (job, copy) => {
-  const restore = addWorktree(job, copy);
-  if (!checkOut(copy, 'HEAD')) job.fail('could not check HEAD out into the copy');
-  return restore;
+  job.copy = dir;
 };
 
 /** The caller's folder in the copy, a stop when the copy holds none. */
@@ -234,33 +220,35 @@ const entered = (job, copy) => {
 };
 
 /**
- * A detached worktree of HEAD in the run folder: HEAD checked out as the
- * floor, filled from the snapshot, each named path exactly the snapshot's, and
- * every other path changed since the snapshot live.
+ * A detached worktree of HEAD in the run folder: filled from the snapshot, HEAD's
+ * files the snapshot lacks checked out as the floor, each named path exactly the
+ * snapshot's, and every other path changed since the snapshot live.
  * @param {object} job red.js's job
- * @returns {{dir: string, restore: function(): boolean}} the caller's folder in the copy; restore removes the worktree
+ * @returns {{dir: string}} the caller's folder in the copy
  */
 const copyPlace = (job) => {
   const copy = `${job.tmp}/copy`;
-  // HEAD as the floor, so a tracked file the snapshot lacks is HEAD's.
-  const restore = headFloor(job, copy);
+  addWorktree(job, copy);
   const { pathsAtTake: then, pathsSinceTake: since } = job;
-  // The paths the claim's working diff and the commits since name are cleared
-  // first, so the fill lays each down on a clean spot even where it changed
-  // between file and folder.
-  for (const rel of entriesOf(Buffer.concat([then, since]))) {
-    attempt(job, `could not clear ${rel} in the copy`, () => removeCopy(path.join(copy, rel)));
-  }
-  try {
-    fillCopy(path.join(job.snap, 'tree'), job.root, copy);
-  } catch (err) {
-    job.fail(`could not fill the copy from the snapshot at ${job.spelled(job.snap)}: ${err.message}`);
-  }
+  const filled = (step) => {
+    try {
+      step();
+    } catch (err) {
+      job.fail(`could not fill the copy from the snapshot at ${job.spelled(job.snap)}: ${err.message}`);
+    }
+  };
+  // The snapshot first, onto an empty place, where a folder is copied whole.
+  filled(() => copyTree(path.join(job.snap, 'tree'), job.root, copy));
+  // HEAD as the floor: a tracked file the snapshot lacks is HEAD's, less the
+  // paths the claim's working diff and the commits since name.
+  if (!checkOutMissing(copy, 'HEAD', new Set(entriesOf(Buffer.concat([then, since]))))) job.fail('could not check HEAD out into the copy');
+  // After HEAD, so a node_modules git tracks is the copy's own, never links to the live one.
+  filled(() => linkHeld(job.root, copy));
   matchNamed(job, copy, (rel) => present(path.join(job.snap, 'tree', rel)));
   // Every path changed since the snapshot, from three lists: the working diff
   // now, the one at the snapshot, and the commits since its HEAD.
   layLive(job, copy, [...new Set(entriesOf(Buffer.concat([job.paths, then, since])))].sort());
-  return { dir: entered(job, copy), restore };
+  return { dir: entered(job, copy) };
 };
 
 /**
@@ -269,11 +257,12 @@ const copyPlace = (job) => {
  * that is not named live, the live tree's gitignored files filled in (each
  * package's node_modules linked), then each named path exactly HEAD's.
  * @param {object} job red.js's job
- * @returns {{dir: string, restore: function(): boolean}} as copyPlace's
+ * @returns {{dir: string}} as copyPlace's
  */
 const headPlace = (job) => {
   const copy = `${job.tmp}/copy`;
-  const restore = headFloor(job, copy);
+  addWorktree(job, copy);
+  if (!checkOut(copy, 'HEAD')) job.fail('could not check HEAD out into the copy');
   layLive(job, copy, entriesOf(job.paths));
   try {
     fillIgnored(job.root, copy);
@@ -283,13 +272,12 @@ const headPlace = (job) => {
   }
   const tree = headEntries(job);
   matchNamed(job, copy, (rel) => tree.has(rel));
-  return { dir: entered(job, copy), restore };
+  return { dir: entered(job, copy) };
 };
 
 /**
  * The folder --live --head takes each named path's version from: a detached
- * worktree of HEAD at `<run>/head` with only the named paths checked out. Its
- * removal is the job's restore until livePlace's takes it over.
+ * worktree of HEAD at `<run>/head` with only the named paths checked out.
  * @param {object} job red.js's job
  * @returns {string} the worktree's folder
  */
@@ -311,18 +299,17 @@ const headSource = (job) => {
  * The live tree with each named path's live version moved under the run
  * folder's `live/` and its source's version put in its place (none where the
  * source lacks it): headSource's worktree under --head, else the snapshot's
- * tree/. Restore puts every live version back, once, then removes that worktree,
- * and `live/` once every version is back.
+ * tree/. Restore puts every live version back, once, then removes `live/` when
+ * every version is back.
  * @param {object} job red.js's job
- * @returns {{dir: string, restore: function(): boolean}} the caller's own folder; restore answers false when a path could not be put back
+ * @returns {{dir: string}} the caller's own folder; job.restore answers false when a path could not be put back
  */
 const livePlace = (job) => {
   const from = job.head ? headSource(job) : path.join(job.snap, 'tree');
   const swapped = [];
-  const before = job.restore;
   const whose = job.head ? 'HEAD\'s' : 'the snapshot\'s';
   let restored = false;
-  const restore = () => {
+  job.restore = () => {
     if (restored) return true;
     restored = true;
     let whole = true;
@@ -342,13 +329,11 @@ const livePlace = (job) => {
         whole = false;
       }
     }
-    if (before) before();
-    // Every live version is back, so live/ holds only empty folders: it goes, and
-    // a run folder kept for a stuck link is the sweep's to retry (lib/proof-dir.js).
+    // Every live version is back, so live/ holds only empty folders: it goes, and what
+    // a stuck link leaves of the run folder is the sweep's to retry (lib/proof-dir.js).
     if (whole) removeCopy(path.join(job.tmp, 'live'));
     return whole;
   };
-  job.restore = restore;
   const held = attempt(job, `could not list the package node_modules folders of ${job.spelled(job.root)}`, () => heldModules(job.root));
   for (const rel of job.named) {
     if (rel && realDir(path.join(job.root, rel)) && held.some((h) => h === rel || h.startsWith(`${rel}/`))) {
@@ -378,7 +363,7 @@ const livePlace = (job) => {
     });
   }
   if (!isDir(job.here)) job.fail(`could not enter ${job.spelled(job.here)} with ${whose} paths in place`);
-  return { dir: job.here, restore };
+  return { dir: job.here };
 };
 
 module.exports = {

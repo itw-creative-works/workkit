@@ -131,20 +131,25 @@ flowchart TB
   - The full list: `hooks.md` § `workflow:snapshot`.
 - Each run adds a git worktree of HEAD, so the copy stays a git repo.
   - It sits in the run's own folder, `~/.cache/workkit/proof/<id>/copy`, never in the system temp folder.
-  - It checks HEAD out into it as the floor, so a tracked file the snapshot lacks is HEAD's.
+    - When the run ends, that folder is gone from its place, and its files go in the background, so no run waits for a big delete (`hooks.md` § Platforms, the removal).
   - It fills it from the snapshot.
+  - It checks out of HEAD each tracked file the snapshot lacks, the floor, but for the paths changed at the snapshot or since it, which the next step settles.
   - Then each of these paths gets its live version, or is removed when the live tree lacks it:
     - every path among the working changes now;
     - the working changes at the snapshot;
     - the files changed between the snapshot's HEAD and HEAD.
 - The source paths are the exception: they stay as the snapshot holds them.
-  - One the snapshot lacks is removed from the copy after the fill, even where HEAD holds it.
+  - One the snapshot lacks is absent from the copy, even where HEAD holds it.
 - Every gitignored file comes from the snapshot.
 - The snapshot holds no package's `node_modules` folder on any platform.
   - So the run makes each one a real folder in the copy and links its entries from the live repo.
   - The exception is a workspace link (one resolving inside the repo root and outside every `node_modules`).
     - It points at the same path inside the copy.
   - A scope folder and `.bin` are filled one level down, so a bin that runs a workspace package runs the copy's.
+  - A `node_modules` git tracks is not linked: HEAD's files stand there, checked out before the links are made.
+- Nothing in the copy is cleared or written through a link that leads out of it, so no live file is touched.
+  - A changed path under such a link is skipped, since the link shows its live version.
+  - A source path under one is a stop, exit 2: `red-proof: cannot name <path>: the copy links to the live folder there`.
 - The copy's command runs with a home of its own in the run folder, holding only a copy of git's user config, a copy of omega's list of brands, the browsers Puppeteer and Playwright downloaded and, on a Mac, an empty keychain; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry. `--live` keeps the real home.
 - A repo with no snapshot exits 2 with `red-proof: not runnable: no snapshot for this repo (the claim to status:building takes it); --head proves red against the last commit`; the `--head` form reads none (below).
 - A snapshot whose `head` or `paths` cannot be read exits 2 with `red-proof: the snapshot at <snap> records no head or no paths`, with `--live` too.
@@ -249,7 +254,7 @@ flowchart TB
     - A signal the command does not share takes effect when the command ends.
 - With `--head` too (`--live --head` or `--head --live`), HEAD's version is put in its place instead (none where HEAD lacks it), and no snapshot is read.
   - HEAD's versions come from a worktree of HEAD at `<run>/head`, with only the source paths checked out.
-  - The restore puts every live version back first, then removes that worktree.
+  - The restore puts every live version back first, then that worktree goes with the run's folder.
   - Its stop lines say `HEAD's` where they say `the snapshot's` without `--head`.
 - A named folder holding a package's `node_modules` is refused with exit 2, with `--head` or without.
   - The line: `red-proof: --live cannot name a folder holding node_modules: <rel>; name the files instead`.

@@ -8,8 +8,8 @@ import path from 'node:path';
 import { run } from './spawn.js';
 import { SUITE_NAME, packageFolders, skipsName } from './suite-rule.js';
 
-// The width a run takes with no `--pool`, how many suites, or packages at a
-// workspace root, the runner runs at once: a core left for everything else.
+// The width a run takes with no `--pool`, the most suites, or packages at a workspace root, it runs
+// at once, and the workers all runs on the computer share (share.js): a core left for everything else.
 export const POOL = Math.max(1, os.availableParallelism() - 1);
 
 // What git says, under LC_ALL=C, when the folder is in no work tree.

@@ -1165,6 +1165,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 - Two surfaces, both generic.
   - There is no assumed folder layout anywhere, and no path outside them but one.
   - The one is the kit's cache folder, `~/.cache/workkit`: scratch, the run folders of `workkit prove`, `workkit proof red` and the ship's publish (when the folder differs from HEAD) under `proof/`, and the red-proof snapshots under `snapshot/` (`workflow/README.md`, `cacheDirOf` in `hooks/mods/log.js`).
+    - And under `test-runs/` one small file per test run going on, by which they share the computer's workers ([`tests.md`](tests.md) § The kit's runner).
 - **The kit clears its own leftovers**, with no command to type.
   - A snapshot goes at the flip to `status:complete` or the close that ends the last issue it was taken for ([`hooks.md`](hooks.md) § `workflow:snapshot`).
   - Once a day, the first session start in any opted-in repo starts a cleanup of the whole machine in the background ([`hooks.md`](hooks.md) § `workflow:standards`).

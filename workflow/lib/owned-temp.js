@@ -11,8 +11,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-// A name the kit makes, whole, its pid and its tag: a folder or a file, the hand-over page alone with an extension.
-const OWNED = /^.+workkit-([1-9]\d*)-([0-9a-f]{8})\.[A-Za-z0-9]{6}(?:\.html)?$/;
+// A name the kit makes, whole, its pid and its tag: a folder or a file, the hand-over page alone with an extension, and a folder on its way out (removeSoon) with `.gone`.
+const OWNED = /^.+workkit-([1-9]\d*)-([0-9a-f]{8})\.[A-Za-z0-9]{6}(?:\.html|\.gone)?$/;
 
 /** The check tag of a pid's names: the first 8 hex digits of the SHA-1 of `workkit-<pid>`. */
 const tagOf = (pid) => crypto.createHash('sha1').update(`workkit-${pid}`).digest('hex').slice(0, 8);

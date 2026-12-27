@@ -17,7 +17,7 @@ const {
 const { fmtCalls } = require('../lib/argv-log');
 const { followingRemoval } = require('../lib/link-follow');
 const {
-  homeOf, proofBase, runFolders, unlockRuns,
+  homeOf, runFolders, stuckRun, cleanup, unlockRuns,
 } = require('../lib/workflow-home');
 const {
   MESSAGE, SHIP_SAY, mkShipWorld, runShip, ship, shipCall, orderOf, dirty, noting, versionSeen,
@@ -28,8 +28,6 @@ const {
 
 const PLAN = path.join(__dirname, '..', '..', 'workflow', 'ship', 'plan.js');
 const { plan } = require(PLAN);
-
-const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
 
 const runPlan = (dir, ...extra) => {
   const res = spawnSync('node', [PLAN, '--dir', dir, ...extra], { encoding: 'utf8', timeout: SPAWN_TIMEOUT });
@@ -442,9 +440,9 @@ describe('ship publish: what HEAD holds, never the folder, from a copy', () => {
     cleanup(stub.dir);
   });
 
-  test('an npm that took write permission off the copy\'s node_modules, under a removal that follows links: the publish\'s exit, one kept line, the run folder kept, the live node_modules whole', {
+  test('an npm that took write permission off the copy\'s node_modules, under a removal that follows links: the publish\'s exit, its own lines alone on stderr, <run>.gone stays, the live node_modules whole', {
     skip: skipWithoutModes('a folder without write permission still lets its link go'),
-  }, () => {
+  }, async (t) => {
     const w = widgetRepo({ '.gitignore': 'node_modules/\n' });
     w.write('node_modules/tiny/index.js', 'module.exports = 5;\n');
     w.write('index.js', 'held\n');
@@ -457,16 +455,12 @@ describe('ship publish: what HEAD holds, never the folder, from a copy', () => {
     let res;
     try {
       res = runPublish(w.repo, { binDir: bin }, { ...w.env, ...followingRemoval() });
+      await stuckRun(t, homeOf(w));
     } finally {
       unlockRuns(homeOf(w));
     }
     assert.strictEqual(res.code, 0, `the publish's exit 0, stderr: ${res.stderr}`);
-    const runs = runFolders(homeOf(w));
-    assert.strictEqual(runs.length, 1, `the run folder is kept: ${res.stderr}`);
-    const run = `${proofBase(homeOf(w))}/${runs[0]}`;
-    assert.deepStrictEqual(res.stderr.split('\n').filter((l) => l.includes(' is kept')), [
-      `ship: could not unlink ${path.join(run, 'copy', 'node_modules', 'tiny')} in the copy (EACCES); ${run} is kept`,
-    ], `one kept line: ${res.stderr}`);
+    assert.strictEqual(res.stderr, `${differs(w, 1)}${WIDGET_PLAN}${WIDGET_PUBLISHED}`, 'the publish\'s own lines alone');
     assert.strictEqual(fs.readFileSync(path.join(w.repo, 'node_modules', 'tiny', 'index.js'), 'utf8'), 'module.exports = 5;\n', 'the live node_modules/tiny/index.js is still there');
     cleanup(w.dir);
   });

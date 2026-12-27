@@ -4,7 +4,7 @@
 // test/runner-folders.test.js, runner-filter.test.js, runner-color.test.js, runner-pool.test.js,
 // workspace-packages.test.js, app-cases.test.js, test/scripts/script-shell.test.js and script-shell-detached.test.js
 // (SUITE, RUNNER), runner-folders.test.js (stamped), test/runner.test.js (MEET, stamped, MOD_FILES, claudeStub),
-// runner-pool.test.js (MEET, meetCase, stamped), workspace-packages.test.js (MEET, meetCase, stamped), test/mod-case.test.js (MOD_FILES, claudeStub),
+// runner-pool.test.js and runner-share.test.js (meets, stamped, runWith), runner-filter.test.js (runWith), workspace-packages.test.js (MEET, meetCase, stamped, runWith), test/mod-case.test.js (MOD_FILES, claudeStub),
 // runner-narrow.test.js and runner-pattern.test.js (SUITE), wait-for.test.js (HARNESS, SUITE, MEET), stdout-guard.test.js (RUNNER, HARNESS) and tool-case.test.js (HARNESS, SUITE).
 
 const fs = require('fs');
@@ -50,6 +50,9 @@ const meetCase = (me, other, prefix = '') => `test('${me} meets ${other}', async
   await t.waitFor(() => assert.ok(seen('${prefix}${other}-ready'), '${other} never ran alongside ${me}'), { timeout: SPAWN_TIMEOUT });
 });`;
 
+/** A suite of the one case where `me` waits for `other` (meetCase): it passes only when the other's suite runs beside it. */
+const meets = (me, other) => SUITE(`${MEET}\n${meetCase(me, other)}`);
+
 // How long a stamped suite watches inside its span, the short bound of its negative wait.
 const WATCH_MS = 400;
 
@@ -59,18 +62,20 @@ const WATCH_MS = 400;
  * any suite in `watched`, failing on one, so a watched suite started beside it fails the run.
  * @param {string} name the suite's name in its stamps and its case
  * @param {string[]} [watched] the suites that must not start inside this span; none, no watch
+ * @param {string} [prefix] the path before stamps.txt, from the fixture root
  * @returns {string} the suite's text
  */
-const stamped = (name, watched = []) => SUITE(`${MEET}
+const stamped = (name, watched = [], prefix = '') => SUITE(`${MEET}
 const { waitTimedOut } = require(${JSON.stringify(HARNESS)});
+const stamps = '${prefix}stamps.txt';
 const watched = ${JSON.stringify(watched.map((other) => `start ${other}`))};
-const startedIn = () => seen('stamps.txt') && fs.readFileSync(path.join(root, 'stamps.txt'), 'utf8').split('\\n').some((line) => watched.includes(line));
+const startedIn = () => seen(stamps) && fs.readFileSync(path.join(root, stamps), 'utf8').split('\\n').some((line) => watched.includes(line));
 test('${name} stamps its span', async (t) => {
-  mark('stamps.txt', 'start ${name}\\n');
+  mark(stamps, 'start ${name}\\n');
   if (watched.length > 0) {
     await assert.rejects(t.waitFor(() => assert.ok(startedIn()), { interval: 1, timeout: ${WATCH_MS} }), waitTimedOut, 'a watched suite started inside ${name}\\'s span');
   }
-  mark('stamps.txt', 'end ${name}\\n');
+  mark(stamps, 'end ${name}\\n');
 });
 `);
 
@@ -131,6 +136,13 @@ const mkWorld = ({ git = true } = {}) => {
   };
 };
 
+/** A fresh world holding `files`, the runner run in it to its end: mkWorld's `run`, with the world's `read` and `root`. */
+const runWith = (files, args, opts) => {
+  const w = mkWorld();
+  w.write(files);
+  return { ...w.run(args, opts), read: w.read, root: w.root };
+};
+
 /**
  * A scratch bin holding a `claude` that prints `lines`, exits `code`, and records the
  * arguments of each start; `started()` says whether it was, `args()` is the last start's.
@@ -160,5 +172,5 @@ const claudeStub = ({ lines = [], code = 0, hang = false } = {}) => {
 };
 
 module.exports = {
-  RUNNER, HARNESS, SUITE, MEET, meetCase, stamped, MOD_FILES, mkWorld, claudeStub,
+  RUNNER, HARNESS, SUITE, MEET, meetCase, meets, stamped, MOD_FILES, mkWorld, runWith, claudeStub,
 };

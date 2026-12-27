@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const { SPAWN_TIMEOUT } = require('./harness');
 const { spawnSync } = require('./platform');
 const { mkRepo } = require('./git-repo');
-const { homeOf, runFolders } = require('./workflow-home');
+const { homeOf, runFolders, cleanup } = require('./workflow-home');
 
 const SCRIPT = path.join(__dirname, '..', '..', 'workflow', 'proof', 'red.js');
 
@@ -16,8 +16,6 @@ const SCRIPT = path.join(__dirname, '..', '..', 'workflow', 'proof', 'red.js');
 // tmp/ as their temp folder under every name, so the TMPDIR checks read the
 // folder a run wrote to on every platform.
 const FOR_NODE = { forNode: true };
-
-const cleanup = (dir) => fs.rmSync(dir, { recursive: true, force: true });
 
 const TEST_OF = (value) => [
   "const x = require('../src/x');",
@@ -57,7 +55,7 @@ const lines = (out) => out.split('\n').filter(Boolean);
 /** The value after `<tag> ` on the stdout line that starts with it. */
 const field = (out, tag) => (lines(out).find((l) => l.startsWith(`${tag} `)) || '').slice(tag.length + 1);
 
-/** The worktree is gone: one `git worktree list` line, no run folder left, nothing in TMPDIR. */
+/** The worktree is gone: one `git worktree list` line, no run folder left in its place, nothing in TMPDIR. */
 const assertNoWorktree = (w) => {
   assert.strictEqual(lines(w.git('worktree', 'list')).length, 1, 'git worktree list is back to one entry');
   assert.deepStrictEqual(runFolders(homeOf(w)), [], 'no run folder left under proof/');

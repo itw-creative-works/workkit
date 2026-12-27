@@ -60,7 +60,8 @@ export function userDirOf(env) {
 
 /**
  * The kit's cache folder, its one home: <home>/.cache/workkit, short and with no
- * crowded parent, holding the proof run folders and the red-proof snapshots. HOME
+ * crowded parent, holding the proof run folders, the red-proof snapshots and the
+ * test runs' files (RUNS_DIR in packages/core/test/lib/share.js). HOME
  * moves it; WORKKIT_USER_DIR does not, since ~/.workkit can be a link into a repo.
  * @param {object} env the variables the module read
  * @returns {string}

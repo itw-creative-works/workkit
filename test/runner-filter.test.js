@@ -12,7 +12,9 @@ const {
 const {
   linesOf, listsOf, marksOf, totalsOf,
 } = require('./lib/run-lists');
-const { HARNESS, SUITE, mkWorld } = require('./lib/runner-world');
+const {
+  HARNESS, SUITE, mkWorld, runWith,
+} = require('./lib/runner-world');
 const { STAYS } = require('./lib/supervise');
 
 // alpha and beta under describe('outer'), gamma outside it.
@@ -23,13 +25,6 @@ describe('outer', () => {
 });
 test('gamma', () => {});
 `);
-
-// The world holding `files`, run with `args`.
-const runWith = (files, args, opts) => {
-  const w = mkWorld();
-  w.write(files);
-  return w.run(args, opts);
-};
 
 describe('run.js: --filter matches a case\'s full name', () => {
   test('--filter=alpha runs only alpha, under [outer], and the totals read 1 passed', () => {

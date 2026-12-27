@@ -22,7 +22,9 @@
 | `lib/run.js` | The one Node home for starting a program |
 | `lib/tree-hash.js` | The one home of the tree ids the records hold: the working tree's, a package's own and the real index's, and the index's scratch copy and its tree `prove.js` takes; and of what the disk holds unlike HEAD, which the review marker records, CJS, requiring `lib/run.js`, `lib/scratch.js`, `lib/platform.js` and, for a package, `lib/workspaces.js` |
 | `lib/tree-copy.js` | The Node home of a tree copy: the copy less `.git`, every package's `node_modules` and the kit's own paths, the fill that links each package's `node_modules`, and the worktree a copy is made in, checked out and filled with the live repo's gitignored files, and removed with its run folder, its links unlinked first, CJS |
-| `lib/remove-copy.js` | The one recursive removal of a folder that may hold links, every link unlinked first, CJS, a leaf requiring only `lib/read.js` |
+| `lib/clone.js` | macOS's copy of a whole folder in one system call (`cloneAll`), CJS, requiring only `lib/run.js` and `lib/remove-copy.js` |
+| `lib/remove-copy.js` | The one recursive removal of a folder that may hold links, every link unlinked first, CJS, requiring only `lib/run.js` and `lib/read.js` |
+| `lib/remove-later.js` | A folder nobody needs any more gone from its place at once and removed in the background (`removeSoon`, `removeLater`), or here with its use mark last (`removeMarked`), and the process that removes it, `node remove-later.js <dir>`, CJS |
 | `lib/proof-dir.js` | A proof run's folder under `~/.cache/workkit/proof`, its one-day sweep, and the home of its own a run hands its copy, seeded with git's user-level config, omega's list of brands, the caller's downloaded browsers (`lib/browsers.js`) and, on a Mac, an empty keychain, CJS |
 | `lib/browsers.js` | The browsers Puppeteer and Playwright downloaded, put in a proof run's own home (`linkBrowsers`): each folder and note the run's own, only a browser's program folder a link, CJS, requiring nothing beyond Node |
 | `lib/in-use.js` | Who uses a snapshot, its copy or a proof run folder: the `used.<pid>` file a user leaves in it (`markUse`), and whether one counts (`inUse`), CJS, requiring `lib/run.js` and `lib/proc-state.js` |
@@ -161,7 +163,7 @@
 | `work/feed.js` | The `workflow:work` hook's program, never a verb: `feed.js '{"op","root","session","previous","clear"}'`, an opted-in root (else exit 1), a `start`'s null where the cwd's has not opted in: `start` the take, `previous` the session a `/clear`'s start follows, `keep` a held marker written again, `end` the release, none deleted for a `/clear`'s; one JSON line |
 | `work/show.js` · `work/new.js` · `work/take.js` | `workkit work show`: each work folder, `<work> [<holder>]: <its first ## Active line>`; `new <work>`: its `session.md` seeded from `templates/session.md`, other files kept, held here, refused when a `session.md` is there; `take <work>`: the folder held here, moved from any chat holding it; each refusing a name off the rule |
 | `proof/red.js` | The verifier's red run, `workkit proof red [--live] [--head] <path>... -- <command>...` |
-| `proof/place.js` | The place a red run's command runs in: the copy (`copyPlace`, or `headPlace` with `--head`), or the live swap with `--live` (`livePlace`, its versions from a worktree of HEAD at `<run>/head` with `--head`), each with its restore; `pathsAtTake` and `pathsSinceTake` read the paths changed at the snapshot's take and by the commits since, and `givenIn` the named ones among them |
+| `proof/place.js` | The place a red run's command runs in: the copy (`copyPlace`, or `headPlace` with `--head`), or the live swap with `--live` (`livePlace`, its versions from a worktree of HEAD at `<run>/head` with `--head`), which sets its restore; `pathsAtTake` and `pathsSinceTake` read the paths changed at the snapshot's take and by the commits since, and `givenIn` the named ones among them |
 | `proof/reading.js` | How a red run's output is read: the test summary and the modules that failed to load |
 
 - `labels.json`:
@@ -598,9 +600,9 @@
     - It marks the folder used by its own process (`markUse`, `lib/in-use.js`), a mark that stands until the folder goes.
   - `sweepRuns(now, say)` clears the old ones, since no system cleaner reaches the cache folder. `proofDir` runs it first, and so does the daily cleanup (`lib/leftovers.js`), whose log takes its lines through `say`.
     - It removes each run folder there nobody uses (`inUse`), last changed more than a day ago, through `removeCopy` (`lib/remove-copy.js`), every link in it unlinked first. A link standing there is passed over.
-    - So a run folder a run kept for a link that would not unlink is retried a day on; the prune of any later `worktreeRemove` in that repo drops its worktree entry once it is gone.
-    - One holding `live` is left, and named in the cleanup's log: a `--live` run that could not restore keeps the live files there. A run that put every live file back removes its `live/`, so a folder it kept for a stuck link is retried too.
-    - One it cannot remove is left, and never fails the run; a removed copy's worktree entry is left for that prune.
+    - So a `<run>.gone` its background removal left (`lib/remove-later.js`), for a link that would not unlink or since it was cut off, is retried a day on.
+    - One holding `live` is left, and named in the cleanup's log: a `--live` run that could not restore keeps the live files there. A run that put every live file back removes its `live/`, so what a stuck link left of its folder is retried too.
+    - One it cannot remove is left, and never fails the run; the worktree entry of a removed copy whose run was killed is left for the prune of any later `removeRun` in that repo.
   - `proofHome(dir)` makes `<dir>/home`, the home `workkit prove` hands its suite and `workkit proof red` its copy's command, so a tool that finds its machine state through the home reads and changes the run's; null when it cannot be made or seeded.
     - It holds only a copy of git's user-level config, a copy of omega's list of brands, the caller's downloaded browsers (the `lib/browsers.js` entry) and, on a Mac, an empty keychain (below).
     - Git's, each part when present: `<home>/.gitconfig`, and, with `XDG_CONFIG_HOME` unset or empty, `config`, `ignore` and `attributes` of `<home>/.config/git`, the home being the caller's (`homeOf`).
@@ -631,45 +633,60 @@
   - The kit sets no browser variable: a `PUPPETEER_CACHE_DIR`, a `PLAYWRIGHT_BROWSERS_PATH` or a repo's own Puppeteer config file still wins over the home, and a download then lands where it points.
 - `lib/in-use.js`:
   - `markUse(dir, pid)` writes the empty file `<dir>/used.<pid>`, this process's by default, and answers the function that removes it; a second call of that function, or one after the folder went, does nothing.
-    - Its callers: `proofDir` (`lib/proof-dir.js`) for a run folder, and `lib/snapshot.js` for a snapshot a proof reads, the copy a take builds and the one a removal moved aside.
+    - Its callers: `proofDir` (`lib/proof-dir.js`) for a run folder, `lib/snapshot.js` for a snapshot a proof reads, the copy a take builds and the one a removal moved aside, and `lib/remove-later.js`'s process for the folder it removes.
   - `inUse(dir)` is whether a process named there still runs (`pidAlive`). A folder that cannot be read counts as in use.
 - `lib/tree-copy.js`:
-  - The Node home of a tree copy, CJS, which `lib/snapshot.js`, `prove.js`, `proof/place.js`, `proof/red.js`, `ship/publish.js` and `publish.js` share; its removal is `lib/remove-copy.js`'s.
+  - The Node home of a tree copy, CJS, which `lib/snapshot.js`, `prove.js`, `proof/place.js`, `proof/red.js`, `ship/publish.js` and `publish.js` share; its clone is `lib/clone.js`'s, its removal `lib/remove-copy.js`'s and `lib/remove-later.js`'s.
   - `copyTree(src, root, dest, only)` copies every entry of `src` but `.git`, or only the paths in `only` whose parent `dest` holds.
     - It leaves out each package's `node_modules` the live repo `root` holds (`heldModules`) and the kit's paths inside it; the list and the walk: `../docs/hooks.md` § Platforms.
-    - Every entry it copies whole goes through `copyEntry`, on every platform; what is kept and what is not: `../docs/hooks.md` § Platforms.
-  - `copyEntry(from, to)` copies one entry in Node, the one copy the kit has, starting no program. `proof/place.js` copies its paths through it too.
+    - It hands every entry it copies whole to `cloneAll` (`lib/clone.js`) at once, and copies each one that answers back through `copyEntry`; what is kept and what is not: `../docs/hooks.md` § Platforms.
+  - `copyEntry(from, to)` copies one entry file by file in Node, starting no program. `proof/place.js` copies its paths through it too.
     - A folder is walked, then its mode and times are set.
-    - A file is cloned where the file system has clones (`COPYFILE_FICLONE`), else copied, its mode and times kept.
+    - A file is cloned on a Linux file system with clones (`COPYFILE_FICLONE`), else copied, its mode and times kept.
     - A link (a dangling one too) is made again as a link and never followed, its type set, never guessed: a junction for a folder with an absolute target, else a folder link, else a file link.
     - A FIFO, a socket and a device are left out. Owner, extended attributes and hard links are not carried.
-  - `fillCopy(src, root, dest, only)` is that copy, then each package's `node_modules` the live repo holds made a real folder wherever the copy holds its parent and lacks it.
+  - `linkHeld(root, dest)` makes each package's `node_modules` the live repo holds a real folder of links wherever the copy holds its parent and lacks it.
     - Each live entry is linked in absolutely; a workspace link points at the same path inside the copy; a scope folder and `.bin` are filled one level down.
     - On Windows a folder's link is a junction, which needs no privilege.
+  - `fillCopy(src, root, dest, only)` is `copyTree`, then `linkHeld`. `proof/place.js` (`copyPlace`) calls the two itself, with HEAD checked out in between.
   - `heldModules(root)` is each package's `node_modules` that exists: one beside a `package.json` git lists, tracked or untracked and not ignored, outside every `node_modules`.
   - `worktreeAdd(root, dest)` adds a detached worktree of HEAD with nothing checked out, tried three times a second apart against a racing add or prune.
   - `checkOut(copy, tree)` checks a tree or commit out into a worktree the add left empty (`read-tree`, then `checkout-index -a`); false when either fails, git's words on stderr.
+  - `checkOutMissing(copy, tree, but)` is that for a worktree already filled: only the files of `tree` it lacks are checked out, those in the Set `but` left missing, and its index is `tree`'s.
+    - `proof/place.js` (`copyPlace`) lays HEAD under its copy through it, after `copyTree`, since a folder is cloned whole only onto an empty place.
   - `fillIgnored(root, dest)` fills the copy from the live repo with only the paths an ignore pattern matches there, through `fillCopy`, so an untracked or unstaged file stays out; none fills nothing.
     - It lists them with `status --ignored=matching`, never refreshing the index, and throws `could not list the gitignored files of <root>` when git cannot.
     - A failed fill throws `could not fill the copy's gitignored files from <root>`, the fill's own words its `cause`.
     - `prove.js`, `ship/publish.js` and `proof/place.js` (`headPlace`) fill their copies through it.
-  - `worktreeRemove(root, dest)` unlinks every link in the copy first (`dropLinks`), never entering one, then removes it through git, else removes the folder (`removeCopy`); false when git's removal and the prune both fail.
-    - It prunes the list either way, so the entry of a copy kept earlier that the run folder sweep has removed since goes too.
-    - A link that will not unlink throws `could not unlink <path> in the copy` (`StuckLink`), having run no git and removed nothing: the folder and its list entry stay for the caller to keep.
-  - `stillListed(copy, root)` is the line for a worktree git still lists after its removal, `git still lists the removed worktree <copy> (run git -C <root> worktree prune)`, both paths as the caller prints them; `removeRun` and `proof/place.js`'s worktree restore say it.
-  - `removeRun(root, { tmp, copy }, say, spell)` is a run's end, the one `prove.js`, `proof/red.js`, `ship/publish.js` and `publish.js` share: the worktree removed (`worktreeRemove`), then its run folder (`removeCopy`), either null when there is none.
-    - A worktree git still lists says its `stillListed` line through `say`, the command's own voice and stream.
-    - A link that will not unlink keeps the run folder, removing nothing past it, and says its kept line (`StuckLink`'s `kept`).
+  - `removeRun(root, { tmp, copy }, say, spell)` is a run's end, the one `prove.js`, `proof/red.js`, `ship/publish.js` and `publish.js` share: the run folder `tmp` gone from its place, the worktree `copy` in it too (`removeSoon`), then git's worktree list pruned; either is null when there is none.
+    - The files go in the background, so a link in them that will not unlink says nothing: `<run>.gone` stays, and the sweep of the run folders retries it.
+    - A worktree git still lists says so through `say`, the command's own voice and stream: `git still lists the removed worktree <copy> (run git -C <root> worktree prune)`.
+    - A run folder that will not rename is removed on the spot. There a link that will not unlink keeps it, removing nothing past it, and says its kept line (`StuckLink`'s `kept`), the exit code unchanged and the worktree still listed.
     - `spell` prints the paths of either line: `nativePath` by default, and `proof/red.js` hands its own.
+- `lib/clone.js`:
+  - `cloneAll(pairs)` clones each `[from, to]`, a folder, a file or a link, on a Mac, and answers the pairs still to copy: every one elsewhere, and on a Mac each whose `to` is taken and each the disk refused.
+    - macOS's `clonefile` is one call for a whole folder. Node has no way to it, so one `osascript` makes the calls for all the pairs.
+    - It then puts right what a clone does not carry as the copy file by file does: each folder's times are set back, and a FIFO, a socket or a device goes from the copy.
+    - It walks the clone for that, since the source may change meanwhile, and takes Finder's lock off the clone when one stops it (`pastLocks` in `lib/remove-copy.js`).
+  - Its caller: `copyTree` (`lib/tree-copy.js`). What a clone is and what it carries: `../docs/hooks.md` § Platforms.
 - `lib/remove-copy.js`:
-  - The one recursive removal of a folder that may hold links, CJS, a leaf requiring only `lib/read.js`, so `lib/snapshot.js`, `lib/proof-dir.js` and the tower sync (`home/seed.js`) remove a folder without `lib/tree-copy.js`.
+  - The one recursive removal of a folder that may hold links, CJS, requiring only `lib/run.js` and `lib/read.js`, so `lib/snapshot.js`, `lib/proof-dir.js` and the tower sync (`home/seed.js`) remove a folder without `lib/tree-copy.js`.
   - `removeCopy(dir)` removes a folder, every link in it unlinked first; a missing folder is no failure, and a link that will not unlink throws, the folder left in place.
-    - Its callers: `worktreeRemove` and `removeRun` (`lib/tree-copy.js`), the second for each run folder and the dashboard publish's worktree; `lib/snapshot.js` for every snapshot and sibling; `lib/proof-dir.js` for every old run folder; `lib/leftovers.js` for every temp folder and file it clears.
+    - On a Mac a removal that fails is tried once more with Finder's lock taken off every file (`pastLocks`, `chflags -R nouchg`), since a clone carries that lock along.
+    - Its callers: `lib/remove-later.js` for each folder it removes; `lib/snapshot.js` for a copy of its own that failed or nobody needed; `lib/proof-dir.js` for every old run folder; `lib/leftovers.js` for every temp folder and file it clears.
     - And `proof/place.js` for each path it clears and the `live/` a restore emptied, the dashboard publish's fresh temp folder and mirror (`publish.js`), and the tower sync's retired folders (`home/seed.js`).
   - `dropLinks(at)` unlinks every link at or under a path, none entered; a path that is itself a link is unlinked alone, never read.
   - `StuckLink` is the throw of a link that will not unlink: `could not unlink <path> in the copy`, `at` the link, its `cause` the unlink's error.
     - `kept(dir, spell)` is the line a command says for the folder it keeps, in its own voice: `<voice>: could not unlink <path> in the copy (<code>); <run folder> is kept`, `<code>` the cause's (`EACCES`, `EPERM`, `EBUSY`), both paths as `spell` prints them (as given without it).
   - Each throws its step's own words, which its caller puts in its line.
+- `lib/remove-later.js`:
+  - `removeSoon(dir)`: when it returns, nothing is at `dir`. The folder is renamed `<dir>.gone`, which `removeLater` removes; a missing one is no failure.
+    - A folder that will not rename (on Windows, one a program still has open) is removed on the spot through `removeCopy`, whose throw is the caller's.
+    - Its caller: `removeRun` (`lib/tree-copy.js`), for each run folder and the dashboard publish's worktree.
+  - `removeLater(dir)` starts `node remove-later.js <dir>` detached and answers at once, for a folder its caller has renamed out of the way: `lib/snapshot.js` hands it the snapshot a take replaced.
+    - That process runs below the usual priority and marks the folder used (`markUse`), so no sweep meets it.
+    - It says nothing and nobody reads its end. What it leaves is a sweep's: `sweepRuns` (`lib/proof-dir.js`), `sweepSnapshots` (`lib/snapshot.js`), or the temp folder's (`lib/leftovers.js`).
+  - `removeMarked(dir)` removes a folder its own process marked: each entry through `removeCopy`, the mark last; a link is unlinked alone. `lib/snapshot.js` removes a dropped snapshot and an old sibling through it.
 - `lib/snapshot.js`:
   - The red-proof snapshot, CJS, as exports (`take`, `add`, `stale`, `drop`, and the three below) and as the command `workflow:snapshot` runs: `node snapshot.js take <root> [--repo=<owner/name>] [issue]... | add <root> <issue>... | stale <root> [repo] | drop <root>`.
     - `workingPaths`, the working diff's list, has one caller beside the snapshot's own: `proof/red.js`.
@@ -679,6 +696,7 @@
   - `take(root, issues, repo)` runs one at a time for a repo: its numbers on `<snapshot>.waiting`, its turn on the lock `<snapshot>.take`, then a join of the snapshot there or a fresh copy (`joinOrCopy`).
     - Both record every waiting number, so claims made at one moment make one copy with each number on its list. A join answers 0 and prints nothing.
     - Neither name ends in a dot and six characters, which is how a copy is told from the rest (`COPY`), so no sweep clears them.
+    - A snapshot it replaces is renamed aside, then handed to `removeLater` (`lib/remove-later.js`), so the take ends without waiting for the removal.
   - `drop` removes the snapshot only when the judge finds no reason to keep it (`snapshotVerdict`, below, with no age limit) and nobody uses it; it answers 0 whether or not the snapshot went, a failed removal one stderr line.
   - Its folder is `snapshotPath` in `hooks/mods/snapshot.js`, keyed by the root as git's top level spells it; what each mode does: `../docs/hooks.md` § `workflow:snapshot`.
   - Exit codes: the step's own; `stale` 0 stale, 1 live, 2 when `gh` cannot answer (`buildingList` in `hooks/mods/gh.js`); 64 with a `snapshot:` line for a usage fault; 129, 130 or 143 for a `take` ended by HUP, INT or TERM.
@@ -697,7 +715,7 @@
     - It starts nothing while a run goes, or once one ended on `leftovers: exit 0` that day.
     - For a last run that never finished, or that failed, it first says so in one line, once a day for the machine: the day it was last said is in `~/.workkit/logs/leftovers.told`.
   - `run` is one cleanup under the lock `~/.cache/workkit/leftovers.lock`, its lines written over the last one's `~/.workkit/logs/leftovers.log`, in this order:
-    - every snapshot and copy (`sweepSnapshots`), then the proof run folders (`sweepRuns`);
+    - every snapshot and copy (`sweepSnapshots`), then the proof run folders, a `<run>.gone` among them (`sweepRuns`);
     - the temp folder: each name of the kit's whose process is gone (`tempOwner`) and that is over a day old, and, at the same age, an old seed folder of an older workkit-core, which names no process;
       - A seed is `workkit-seed-<six characters>`, a real folder of mode exactly 0700, as mkdtemp makes one; a file, a link or a folder of another mode by that name is left.
     - the machine folder, its `logs/` and its `identity/`: the cut-off writes' temp files (`leftTempsIn`), a step of its own, so a folder of the kit's it cannot read never keeps the repos from their sweep;
@@ -1125,7 +1143,7 @@
       - the review marker (`review/mark.js`), the ship's progress (`ship/progress.js`), the repo's yes or no (`standards/state.js`) and the published list of repos (`publish/site-repos.js`).
     - `deploy-event.js` reads the root's `package.json` through it too, and the hooks module's twin is `readIfThere` in `hooks/engine.js`: change both together.
   - `readJsonOrNull(file)` is its parsed JSON, or null when it cannot be read or does not parse.
-  - `present(p)` is whether anything is there, a dangling link included, the shell's `-e || -L`; `lib/tree-copy.js`, `lib/remove-copy.js` and `proof/` read it, beside `isDir` in `lib/lock.js`.
+  - `present(p)` is whether anything is there, a dangling link included, the shell's `-e || -L`; `lib/tree-copy.js`, `lib/remove-copy.js`, `lib/remove-later.js` and `proof/` read it, beside `isDir` in `lib/lock.js`.
   - The one listing rule, every folder listing's here: a folder that is not there, or is no folder, lists nothing; one that cannot be read throws its read error.
     - Two best-effort sweeps keep their own catch, since a failed sweep must never fail its caller: the markers' (`pathsIn`, `lib/lock.js`) and `removeEmptyDirs` (`home/runner.js`).
     - A lock folder's reads (`lockNames`, `lib/lock.js`) also list nothing on Windows' `EPERM`, which a folder another process is removing answers.
@@ -1361,7 +1379,7 @@
   - `ownedFolder(prefix)` makes such a folder.
     - Its callers: `withScratch` (`lib/scratch.js`), the ship's inputs (`ship/ship.js`), the publish's worktree (`publish.js`) and workkit-core's `mkTmp`.
   - `tempOwner(name)` is the pid in a name of that form, else null. A tag that is not its pid's is null too, so a person's own file is never taken for the kit's. `lib/leftovers.js` reads it.
-    - One pattern reads folders and files alike, with `.html` after the six characters or nothing.
+    - One pattern reads folders and files alike, with `.html`, `.gone` (a folder on its way out, `removeSoon`) or nothing after the six characters.
   - The files named by `ownedTemp`: the `gh` shim's message bodies, prefix `workkit-gh-body.` (`identity/call.js`), the token mint's capture, `workkit-mint.`, and the handover page, `workkit-handover.`, which ends `.html` (`tempFile` in `workkit/secrets.js`).
 - `lib/scratch.js`:
   - `withScratch(run, prefix, unmade)` makes a folder under the temp folder (`prefix`, `workkit.` by default, in front of its owner's name: `ownedFolder`, `lib/owned-temp.js`), calls `run(scratch)` and hands back what it handed back.
@@ -1789,8 +1807,8 @@
     - A step that hands back a code ends the run with it; the worktree goes however the run ends.
   - An end signal (INT, TERM or HUP) does not cut the cleanup short: it is held (`holdSignals`, `lib/interrupt.js`).
     - The run stops at the step in hand; a wait under way (a git call, `build.js`) is handed the signal and stops there.
-    - Then the cleanup runs: the temp worktree is removed and unregistered, every link in it unlinked first, so a later publish never finds it still registered.
-    - The cleanup is the proof runs' own removal (`removeRun`, `lib/tree-copy.js`): a link in the worktree that will not unlink keeps it, removing nothing, and warns `publish: could not unlink <path> in the copy (<code>); <worktree> is kept`; the exit code stays the run's.
+    - Then the cleanup runs: the temp worktree goes from its place and from git's list, so a later publish never finds it still registered.
+    - The cleanup is the proof runs' own removal (`removeRun`, `lib/tree-copy.js`): the worktree's files go in the background, every link in it unlinked first, and what a link that will not unlink leaves is `<worktree>.gone`, with no warning; the exit code stays the run's.
     - The mirror's removal of the branch's old files goes through `removeCopy` too.
     - Then the process ends by that same signal, on Windows by its code.
     - A signal sent to the Node process alone first waits for a sync child in hand to end: home's catch-up, commit and push, or heal.
@@ -1990,8 +2008,8 @@
     - The caller's `~/.npmrc` is not read there, and the script shell is the `--script-shell` flag all the same.
   - On green, with the copy's tree unchanged, the index's tree is recorded for the real repo (`writeSuiteRecord` in `lib/records.js`).
   - The working folder and the index are never changed.
-  - The copy is removed on every exit, and its run folder with it (`removeRun`, the shared removal beside the add), but one.
-    - A link in them that will not unlink keeps the run folder, removing nothing, and prints `prove: could not unlink <path> in the copy (<code>); <run folder> is kept` on stdout before `prove: exit <code>`; the exit code stays the suite's, the record written on green, since the live tree is untouched.
+  - On every exit the run folder goes from its place, the copy in it, and its files in the background (`removeRun`, the shared removal beside the add).
+    - A line `removeRun` says (the `lib/tree-copy.js` entry) goes to stdout before `prove: exit <code>`; the exit code stays the suite's, and the record is written on green all the same.
   - It shares the root run's log and lock (`runPaths(root, 'suite')` in `lib/run-paths.js`), its body run through `run` (`lib/runs.js`) in process as this file again with `--body <root>`.
     - So one full run goes at a time. A second prints `prove: a root suite run is already running (pid <n>); its output is in <log>`, exit 1.
     - Its run is saved as the root run's is (the `script-shell.js` entry): `suite.log` copied to its saved log once it launched, named by the call's start and pid (`launchSaved`, `lib/saved-runs.js`).
@@ -2300,8 +2318,8 @@
       - Those files (a build output, `node_modules`) come from the folder, so a build output no publish script rebuilds is the folder's, not HEAD's.
       - The filled copy's tree must still be HEAD's (`treeId` against `indexTreeId` of the copy, `lib/tree-hash.js`); a file HEAD's ignore rules do not ignore, filled by the folder's, refuses it.
     - It prints `ship: the folder differs from HEAD (<N> paths), so this publishes from a copy of <sha7>.` on stderr (`1 path` for one), then runs the plan, the npm check and every publish there.
-    - The copy and its run folder are removed on every return, a failed publish included; a worktree git still lists after the removal prints `ship: git still lists the removed worktree <copy> (run git -C <root> worktree prune)` (`removeRun`).
-    - A link in them that will not unlink keeps the run folder, removing nothing, and prints `ship: could not unlink <path> in the copy (<code>); <run folder> is kept` on stderr; the exit code stays the publish's.
+    - On every return, a failed publish included, the run folder goes from its place, the copy in it, and its files in the background (`removeRun`).
+      - A line `removeRun` says (the `lib/tree-copy.js` entry) opens `ship:` on stderr; the exit code stays the publish's.
     - A copy it cannot make or fill exits 1 with `ship: could not make a copy of <sha7> to publish from (<why>); nothing was published.`, never falling back to the folder.
   - It is a library of the ship program, `publishTree(root, { before, after }, say)`, answering `{ code, published }`; it prints through the ship's `say`, the plan's lines included, so each of its lines opens `ship:`.
   - It says the plan through `say` (`report` in `plan.js`), then publishes it in order from the root: `npm publish`, `--workspace=<name>` in a workspaces repo, `--access public` when scoped.
@@ -2438,11 +2456,11 @@
     - A green from the snapshot prints the late-claim line right before its verdict when a named path was already changed at the take (`HELD_AT_TAKE`, `givenIn` over `pathsAtTake`'s one read of the snapshot's `paths`).
     - A red or a green from the snapshot prints the old-snapshot line there when a commit since the take changed a named path (`COMMITTED_SINCE`, `givenIn` over `pathsSinceTake`, the diff of the snapshot's `head` and HEAD, which the copy's fill reads too).
     - It marks the snapshot used (`useSnapshot`, `lib/snapshot.js`) from the moment it picks it until its place is built; with none there it stops with the no-snapshot line.
-    - Either mode's run folder is `proofDir`'s (`lib/proof-dir.js`), under `~/.cache/workkit/proof`, removed on every exit (`removeRun`) but two: a `--live` run that cannot restore the live tree keeps it, and so does a run with a link in it that will not unlink.
-      - That second one removes nothing and prints `red-proof: could not unlink <path> in the copy (<code>); <run folder> is kept` on stderr, once, both paths spelled as its other lines spell them; the exit code stays the verdict's.
-      - The place's restore records that error on the job (`job.stuck`) rather than throwing, so a `--live` restore that put every live path back is never cut short by its worktree's removal.
-      - A `--live` restore that put every live path back removes the emptied `live/`, so the sweep retries a folder kept for a stuck link (`lib/proof-dir.js`).
-    - Each place answers the folder the command runs in and a `restore()` that leaves the live tree and the worktree list as they were.
+    - Either mode's run folder is `proofDir`'s (`lib/proof-dir.js`), under `~/.cache/workkit/proof`. On every exit but one it goes from its place, its worktree with it, and its files in the background (`removeRun`).
+      - The one is a `--live` run that cannot restore the live tree: it keeps the folder and the worktree in it, and says so.
+      - A line `removeRun` says (the `lib/tree-copy.js` entry) goes to stderr, its paths spelled as the proof's other lines spell them; the exit code stays the verdict's.
+      - A `--live` restore that put every live path back removes the emptied `live/`, so the sweep takes what is left of the folder when its removal did not finish (`lib/proof-dir.js`).
+    - Each place answers the folder the command runs in, and puts the worktree it adds on the job (`job.copy`), for the run's end to remove. `livePlace` also puts its `restore()` there, which puts the live tree back.
     - In the copy mode the command's home is a folder of its own in the run folder (`proofHome`), its env `proofEnv`'s, as `prove.js` hands its suite; a `--live` command keeps the caller's environment, home included.
       - Git's repo variables reach neither: the program drops them once its arguments are read (`dropRepoVars`, the `lib/git.js` entry), so its own calls and the command's never write an index the caller names.
       - A home that cannot be made or seeded stops the proof before its command: `red-proof: could not make a home in <run folder>`, exit 2.

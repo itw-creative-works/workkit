@@ -18,6 +18,7 @@ const { signalCode, exitOf, END_SIGNALS } = require('./detach');
 const { sayAs } = require('./say');
 const { readOrNull, namesIn, entriesIn } = require('./read');
 const { removeCopy } = require('./remove-copy');
+const { removeLater, removeMarked } = require('./remove-later');
 const { takeLock, dropLock, isDir } = require('./lock');
 const { markUse, inUse } = require('./in-use');
 const {
@@ -155,11 +156,12 @@ const realDir = (at) => fs.lstatSync(at, { throwIfNoEntry: false })?.isDirectory
 
 /**
  * The snapshot renamed to a copy's name, `<dir>.<six characters>`, and marked used by
- * this process, so no sweep meets its removal; under the lock, once nobody uses it.
+ * this process, so no sweep meets its removal; under the lock, once nobody uses it. A link
+ * is renamed alone: a mark would land in the folder it points at.
  */
 const setAside = (dir) => {
   const aside = `${dir}.${Array.from(crypto.randomBytes(6), (b) => COPY_CHARS[b % COPY_CHARS.length]).join('')}`;
-  const unmark = markUse(dir);
+  const unmark = realDir(dir) ? markUse(dir) : () => {};
   try {
     fs.renameSync(dir, aside);
   } catch (err) {
@@ -167,12 +169,6 @@ const setAside = (dir) => {
     throw err;
   }
   return aside;
-};
-
-/** A copy this process marked removed, its tree first, so the mark stands through the long part; a link goes alone. */
-const removeMarked = (copy) => {
-  if (realDir(copy)) removeCopy(path.join(copy, 'tree'));
-  removeCopy(copy);
 };
 
 /**
@@ -307,11 +303,7 @@ const place = async (dir, part, issues, { old, unmark, stop }) => {
       return failed(err.message);
     }
     if (put.done) {
-      try {
-        if (put.aside !== undefined) removeMarked(put.aside);
-      } catch {
-        console.error(`the old snapshot at ${dir} could not be removed and was moved aside to ${put.aside}`);
-      }
+      if (put.aside !== undefined) removeLater(put.aside);
       return 0;
     }
     if (Date.now() >= until) return failed(`could not replace the snapshot at ${dir}`);

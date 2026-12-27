@@ -35,7 +35,8 @@ npm i -D workkit-core
 ## The run
 
 - A suite is a file named `*.test.js`, `*.test.mjs` or `*.test.cjs`, anywhere under the folder the run starts in, the package root under `npm test`.
-  - Each runs in its own process, as many at once as `--pool=<n>` says (below), else the machine's cores less one.
+  - Each runs in its own process, at most as many at once as `--pool=<n>` says (below), else the machine's cores less one.
+  - Test runs going at the same time share those cores, so beside another run yours takes fewer, always at least one. `WORKKIT_TEST_SHARE=off` in the environment turns that off ([docs/tests.md](https://github.com/itw-creative-works/workkit/blob/main/docs/tests.md), § The kit's runner, the share).
   - Never read: `node_modules`, a file or folder whose name starts with `.` or `_`, and a file git ignores; only a path after `--` that git itself ignores lifts that last rule, for every suite under it (below).
   - Nor a folder below the start folder that holds its own `package.json`: a nested package runs its own suites.
   - A start folder inside a git-ignored folder, at any depth, holds no suite, even one a path names.
@@ -64,10 +65,11 @@ npm i -D workkit-core
   - The workspace packages start as on a bare run, each handed the text (below); a filter with suite paths starts none.
 - `--pool=<n>`, once, anywhere among the arguments, runs at most `n` suite files at once in the parallel wave; `--pool=1` runs them one at a time, in sorted order.
   - The value is decimal digits alone, 1 or more. An empty one is `--pool needs a number`, the flag twice `--pool is given once`, any other value `--pool must be a whole number, 1 or more, got <value>`, each exit 1 before anything runs.
+  - A width above the machine's cores less one adds nothing, since every run shares those (above); with `WORKKIT_TEST_SHARE=off` it counts whole.
   - A package sets it in its own `test` script. A typed width never overrides the script's: `npm test -- --pool=4` on a script carrying `--pool=1` is the flag twice, exit 1. To try another width, edit the script.
   - From a workspace root it sets the width of the root's own wave and of its package pool (below), and never reaches a package: each package's width is the one its own `test` script sets.
 - A folder with no suite, and no workspace package to start, fails the run: `No test file found (*.test.js, *.test.mjs, *.test.cjs)`.
-- A run with no suite path, bare or under its flags alone (`--filter`, `--pool`), from a root whose `package.json` lists `workspaces` (a literal folder, or `dir/*`) then runs each workspace package's own `npm test` in a pool, as many at once as `--pool` says (else the machine's cores less one), in folder order.
+- A run with no suite path, bare or under its flags alone (`--filter`, `--pool`), from a root whose `package.json` lists `workspaces` (a literal folder, or `dir/*`) then runs each workspace package's own `npm test` in a pool, at most as many at once as `--pool` says (else the machine's cores less one), in folder order.
   - A package's stdout and stderr are held, read in arrival order, and print whole on the root's stdout under `▶ <package name>: npm test` once it and every package before it have ended, painted as a suite block is.
   - Once a package's `npm` exits, the root waits one grace for its pipes, then reports it, so a child its script left running never holds the run.
   - A package with no `test` script is not started. Each package must run this runner: one whose run writes no summary line fails as `✗ <name>: its test script did not run workkit's runner`, with ` (exit <code>)` after it when it exited other than 0.
@@ -117,6 +119,8 @@ toolCase('the end-to-end run', process.execPath, ['e2e/run.js']);
 - `WORKKIT_TEST_NO_MATCH=<file>`, which a root run sets for each workspace package it starts under a filter, has a run that ends with no matching case add one line to that file: the filter text, as a JSON string.
   - The runner takes it out of its environment at its start, as it does the summary file's, so a run a suite starts writes none.
 - `WORKKIT_ROOT_PACKAGE=1`, which a root run sets for each workspace package it starts, tells the kit's script shell to save no log of that package's run: the root run's saved log already holds the package's block.
+- `WORKKIT_TEST_COVERED=1`, which a root run sets for each workspace package it starts, tells that package's run that its first worker is counted in the root's part of the shared cores.
+  - The runner takes it out of its environment at its start, so a run a suite starts never reads it.
 - Every suite runs on Node's own runner, through its `run()`; no file's text is read to pick a shape, and the runner reads a file's text for its `suiteTimeout` call alone.
   - Its block heads a case with its `describe` path, `[outer › inner]`, and prints one line per case: `✓ name`, `✗ name`, or `⊘ name: reason` for a skip or a todo.
   - Under a failed case: each distinct message down its error's `cause` chain, one per line, then the first stack frame in the suite file found along that chain, so a timed-out `t.waitFor` prints `waitFor() timed out`, its last look's assertion and that assertion's line. A failed hook prints its thrown message.

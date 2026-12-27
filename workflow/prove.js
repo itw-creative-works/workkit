@@ -67,8 +67,8 @@ const npmTest = (dir, sh, env) => new Promise((resolve) => {
 /**
  * The detached run: copy, fill, run, record. Its last line is always
  * `prove: exit <code>` (bodyEnd); only a green run whose copy still holds the
- * index's tree writes the record. The worktree and the run folder go on every
- * exit, but one: a link in them that will not unlink keeps the run folder, said in one line.
+ * index's tree writes the record. The worktree and the run folder go from their
+ * place on every exit (removeRun), its lines said in prove's voice.
  * @param {string} root
  * @returns {Promise<number>} the exit code
  */

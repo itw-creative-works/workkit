@@ -392,6 +392,7 @@ const samePath = (a, b, platform) => {
  * @returns {object} the env to spawn with
  */
 const homeEnv = (home, env = {}) => ({
+  WORKKIT_TEST_SHARE: 'off',
   ...env,
   HOME: shellPath(home),
   USERPROFILE: home,

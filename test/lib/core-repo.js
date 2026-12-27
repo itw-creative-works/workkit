@@ -5,7 +5,7 @@
 // test/scripts/workkit-cli/test-verb.test.js, test/scripts/release.test.js,
 // test/scripts/red-proof.test.js (CORE, its packed copy and the npm precondition), test/workspace-packages.test.js
 // (those and the totals line), test/runner-folders.test.js (the totals line alone), test/door-types.test.js
-// (CORE, the npm precondition and the npm call), test/kit-module.test.js (the packed copy) and test/runner-pool.test.js (the precondition and the call).
+// (CORE, the npm precondition and the npm call), test/kit-module.test.js (the packed copy), test/runner-pool.test.js (the precondition and the call) and test/runner-share.test.js (the precondition).
 
 const fs = require('fs');
 const path = require('path');
