@@ -87,7 +87,6 @@ const runSuites = (suites, {
     const file = path.join(root, name);
     return [name, fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null];
   }));
-  fs.rmSync(root, { recursive: true, force: true });
   return { code: res.status, output: (res.stdout || '') + (res.stderr || ''), stderr: res.stderr || '', files };
 };
 
@@ -306,7 +305,6 @@ test('slow outlasts fast', async (t) => {
       whole('test/a-slow.test.js', ['    slow started', '    slow finished', '  ✓ slow outlasts fast']);
     } finally {
       await runner.end('SIGKILL');
-      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
@@ -482,7 +480,6 @@ for (let n = 1; n <= 10; n++) {
       await t.waitFor(() => assert.ok(!alive(pid), `worker ${pid} outlived its runner`), { timeout: SPAWN_TIMEOUT });
     } finally {
       await runner.end('SIGKILL');
-      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
@@ -515,7 +512,6 @@ ${SPINS} {}
       assert.strictEqual(status, 143, 'the runner\'s exit code');
     } finally {
       await runner.end('SIGKILL');
-      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
@@ -551,7 +547,6 @@ test('holds its worker', () => new Promise(() => {
       assert.strictEqual(status, 143, 'the runner exits by the second signal');
     } finally {
       await runner.end('SIGKILL');
-      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
@@ -591,7 +586,6 @@ test('holds its worker', () => new Promise(() => { ${STAYS}; }));
       assert.strictEqual(status, 143, 'the runner exits by the second signal');
     } finally {
       await runner.end('SIGKILL');
-      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
@@ -631,7 +625,6 @@ test('holds its worker', () => new Promise(() => {
       // A pid of 0 would signal this process group, so only a written pid is ended.
       const child = pidOf('child.pid');
       if (child > 0 && alive(child)) endTree(child, 'SIGKILL');
-      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
@@ -1321,7 +1314,6 @@ test('starts a second run', () => {
   assert.strictEqual(res.status, 0, 'the nested run exits 0');
 });`),
     }, { read: ['nested.out'] });
-    fs.rmSync(inner.root, { recursive: true, force: true });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const nested = linesOf(files['nested.out'] || '');
     assert.deepStrictEqual(headingsOf(files['nested.out'] || ''), ['test/inner.test.js'], `the nested run's heading, got: ${files['nested.out']}`);
@@ -1468,7 +1460,6 @@ describe('run.js: a suite runs alone by file', () => {
     const res = spawnSync(process.execPath, [path.join('test', 'a.test.js')], {
       cwd: root, encoding: 'utf8', env: aloneEnv(), timeout: SPAWN_TIMEOUT,
     });
-    fs.rmSync(root, { recursive: true, force: true });
     return { code: res.status, output: stripVTControlCharacters((res.stdout || '') + (res.stderr || '')) };
   };
 
