@@ -8,7 +8,9 @@ const assert = require('node:assert/strict');
 const {
   describe, test, before, after, mkTmp, run,
 } = require('../../lib/harness');
-const { joinPath, skipWithoutModes } = require('../../lib/platform');
+const {
+  IS_WINDOWS, gitPath, joinPath, skipWithoutModes,
+} = require('../../lib/platform');
 const { initRepo, writeAt } = require('../../lib/git-repo');
 const { makeGhStub } = require('../../lib/gh-stub');
 const { cacheBase } = require('../../lib/workflow-home');
@@ -57,7 +59,8 @@ const variantOf = (w, change) => {
   const repo = mkTmp('cloud-variant-');
   fs.cpSync(w.repo, repo, { recursive: true, verbatimSymlinks: true });
   const linkAt = path.join(repo, 'node_modules', 'workkit-core');
-  fs.unlinkSync(linkAt);
+  // On Windows the copy holds the linked folder itself.
+  fs.rmSync(linkAt, { recursive: true });
   fs.symlinkSync(path.join(repo, 'core'), linkAt, 'junction');
   change(repo);
   return repo;
@@ -150,7 +153,7 @@ describe('where a test run goes', { skip: skipWithoutWrapper() }, () => {
       assert.deepStrictEqual(folders.filter((folder, i) => folder !== folders[i - 1]), ['', ...['nine', 'pair', 'sixty', 'three', 'two'].map((name) => `packages/${name}`)]);
     });
 
-    test('case 15: with `busy` a long run goes at a load of 2 per core and stays under it, each with its line; a short one says none', () => {
+    test('case 15: with `busy` a long run goes at a load of 2 per core and stays under it, each with its line; a short one says none', { skip: IS_WINDOWS && 'Windows has no load average: its look has a case of its own below' }, () => {
       const at = (load, more = {}) => ({ ...more, vars: { ...machines.busy.vars, WORKKIT_CASE_LOAD: load } });
       const roads = roadsOf(w, [at('9.2'), at('0.8'), at('2'), at('1.9'), at('9.2', { dir: 'packages/three', words: C })]);
       assert.deepStrictEqual(roads.map(({ goes }) => goes), [true, false, true, false, false]);
@@ -396,7 +399,7 @@ describe('where a test run goes', { skip: skipWithoutWrapper() }, () => {
     w.red();
     const goesOn = await w.test();
     assert.deepStrictEqual(goesOn.ran, ['b here'], said(goesOn));
-    codes.push(goesOn.code, (await w.test(A)).code, (await w.test('', { ...three, vars: { WORKKIT_ROOT_RUN: fs.realpathSync(w.repo) } })).code);
+    codes.push(goesOn.code, (await w.test(A)).code, (await w.test('', { ...three, vars: { WORKKIT_ROOT_RUN: gitPath(fs.realpathSync(w.repo)) } })).code);
     assert.deepStrictEqual([codes, kept()], [[1, 0, 0, 0], []]);
     w.write('app.js', 'two\n');
     codes.push((await w.test()).code, (await w.test('', three)).code);

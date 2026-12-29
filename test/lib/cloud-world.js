@@ -174,7 +174,8 @@ const preloadFor = (dir, out, remote) => {
     'const { spawn } = children;',
     'children.spawn = (...call) => {',
     '  const child = spawn(...call);',
-    `  if ([call[1]].flat().includes('ls-remote') && fs.existsSync(${jsPath(nap)})) {`,
+    // Windows' launch has each word in quotes.
+    `  if ([call[1]].flat().some((word) => /^"?ls-remote"?$/.test(word)) && fs.existsSync(${jsPath(nap)})) {`,
     "    child.once('exit', () => {",
     `      fs.unlinkSync(${jsPath(remote)});`,
     `      fs.renameSync(${jsPath(nap)}, ${jsPath(clock)});`,

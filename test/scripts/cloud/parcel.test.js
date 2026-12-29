@@ -63,7 +63,7 @@ describe('the branch a test run goes up on', { skip: skipWithoutWrapper() }, () 
       files: { 'gone.js': 'one\n', 'staged.js': 'one\n', '.github/workflows/checks.yml': 'on: push\n' },
       kit: kitHere,
       answers: () => refuses(401),
-      onStart: ({ run }) => gitIn(w.out, gitEnv(), 'clone', '-q', '-b', `workkit-test/${run}`, w.bare, sent),
+      onStart: ({ run }) => gitIn(w.out, gitEnv(), 'clone', '-q', '-c', 'core.autocrlf=false', '-b', `workkit-test/${run}`, w.bare, sent),
     });
     t.after(w.end);
     const git = (...args) => gitIn(w.repo, gitEnv(), ...args);
