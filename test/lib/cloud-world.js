@@ -9,7 +9,7 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const {
-  mkTmp, seeded, run, start,
+  mkTmp, seeded, run, start, SPAWN_TIMEOUT,
 } = require('./harness');
 const {
   NODE_DIR, SYSTEM_PATH, RUN_JS, jsPath, joinPath, nodeHomeEnv, nodeTempEnv, stubToolJs, handOverJs,
@@ -43,6 +43,10 @@ const smallKit = () => {
 const HOME_REPO = 'owner/home';
 const HOME_ROUTE = `GET repos/${HOME_REPO}`;
 const TOKEN = 'a-token-for-nobody';
+
+// A run waits for its session, a whole program of its own, so the two get more time than one program does: on a busy Windows a
+// run of one short suite takes close to a minute. It stays under a case's own limit, so a run that hangs still shows its output.
+const RUN_TIMEOUT = 1.5 * SPAWN_TIMEOUT;
 
 // The processors of the world's computer, so its runs have three workers.
 const PROCESSORS = 4;
@@ -317,7 +321,7 @@ const cloudWorld = async ({
     gitIn(dir, env, 'clone', '-q', bare, clone);
     gitIn(clone, env, 'fetch', '-q', 'origin', `workkit-test/${id}`);
     gitIn(clone, env, 'worktree', 'add', '-q', '--detach', at, 'FETCH_HEAD');
-    sessions.push(start(process.execPath, [path.join(at, 'kit', 'workflow', 'cloud', 'session.js'), id, `${index}/${of}`], { cwd: clone, env }));
+    sessions.push(start(process.execPath, [path.join(at, 'kit', 'workflow', 'cloud', 'session.js'), id, `${index}/${of}`], { cwd: clone, env, timeout: RUN_TIMEOUT }));
   };
   const answer = (req, body, res) => {
     const say = (status, value, headers = {}) => {
@@ -402,6 +406,7 @@ const cloudWorld = async ({
     const script = JSON.parse(fs.readFileSync(file, 'utf8')).scripts.test;
     const started = start(process.execPath, [path.join(kit, 'workflow', 'script-shell.js'), '-c', `${script}${words && ` ${words}`}`], {
       cwd: folder,
+      timeout: RUN_TIMEOUT,
       env: {
         ...env, WORKKIT_SUPERVISED: '1', npm_lifecycle_event: 'test', npm_lifecycle_script: script, npm_package_json: file, ...vars,
       },

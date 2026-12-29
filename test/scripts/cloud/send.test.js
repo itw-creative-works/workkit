@@ -63,8 +63,9 @@ const watchedRun = (w) => {
 /** What a run needs whose script has npm start the packages: npm on <w>'s computer starts the kit's script shell for each, as `workkit setup` leaves it. */
 const npmVars = (w) => ({ NPM_CONFIG_USERCONFIG: scratchNpmrc(wireShell(w.machine.workflowHome)), ...(IS_WINDOWS ? { WORKKIT_CLAUDE_HOME: EXE_CLAUDE_HOME } : {}) });
 
-// Each case waits on a computer, a home repo and a server of its own, so four wait at once.
-describe('a test run that goes to cloud sessions', { skip: skipWithoutWrapper(), concurrency: 4 }, () => {
+// Each case waits on a computer, a home repo and a server of its own, so four wait at once, in each describe inside it too. On
+// Windows two, where the many programs of more at once each take three times as long as alone.
+describe('a test run that goes to cloud sessions', { skip: skipWithoutWrapper(), concurrency: IS_WINDOWS ? 2 : 4 }, () => {
   describe('a full run in three parts, all green there, and a narrowed one beside it that ends green here while it waits', () => {
     let w;
     let res;
