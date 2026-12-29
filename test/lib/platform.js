@@ -10,7 +10,7 @@ const { spawnSync } = require('child_process');
 const run = require('../../workflow/lib/run');
 // That file by absolute path, for a snippet a child runs to start its own children.
 const RUN_JS = require.resolve('../../workflow/lib/run');
-const { SPAWN_TIMEOUT, mkTmp } = require('./harness');
+const { QUIET_GIT, SPAWN_TIMEOUT, mkTmp } = require('./harness');
 
 const IS_WINDOWS = process.platform === 'win32';
 // Any checkout's shim folder, whatever spelling of its path a session put on PATH.
@@ -404,6 +404,12 @@ const samePath = (a, b, platform) => {
  */
 const homeEnv = (home, env = {}) => ({
   WORKKIT_TEST_SHARE: 'off',
+  ...QUIET_GIT,
+  // The kit's bounds on a gh and on a lock are what every other wait of a suite has, so a slow machine fails no case.
+  WORKKIT_GH_TIMEOUT: String(SPAWN_TIMEOUT),
+  WORKKIT_LOCK_TIMEOUT: String(SPAWN_TIMEOUT),
+  // libuv hands it to a child anyway; code the suite's own process runs under this env reads it too (shellDirOf).
+  ...(onWindows() ? { TEMP: process.env.TEMP } : {}),
   ...env,
   HOME: shellPath(home),
   USERPROFILE: home,

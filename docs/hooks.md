@@ -239,7 +239,7 @@
     - The facts carry no command text. The `gh` shim's gate and the git hooks' judge build theirs here too.
   - `slug.js`: the slug rule `slugFromRemote`.
   - `changed.js`: the files a repo's working tree changed since a moment (`changedSince`), and the capture file's path `CAPTURE_PATH`.
-  - `gh.js`: the `gh` calls, the issue view's argv `issueViewArgv`, `stageList`, the reach-guard's graphql node read `nodeRead` and its argv `nodeReadArgv`, the gh guards' `denyAfter` and `ghSkipped`, and `GH_TIMEOUT_MS`, the bound on one gh read: a hook's issue view, that of every caller of `ghView` (`workflow/public/lib.js`), and an issues read.
+  - `gh.js`: the `gh` calls, the issue view's argv `issueViewArgv`, `stageList`, the reach-guard's graphql node read `nodeRead` and its argv `nodeReadArgv`, the gh guards' `denyAfter` and `ghSkipped`, and `GH_TIMEOUT_MS`, the bound on one gh read (`WORKKIT_GH_TIMEOUT` over it in a program's): a hook's issue view, that of every caller of `ghView` (`workflow/public/lib.js`), and an issues read.
     - Beside it, the graphql issues read every reader of many issues of one repo shares: `workkit batch`'s catch-up (§ `workflow:batch`), `safety:commit-gate`'s checks 6 and 7, `safety:ship-guard`, `safety:proof-guard`, `safety:spec-guard`, and every caller of `ghIssues` (`workflow/public/lib.js`).
       - Its argv `issuesReadArgv(numbers, fields, repo)`, `repo` '' (the folder's) when left out, as `issueViewArgv` takes it: one `gh api graphql` request, one aliased `issueOrPullRequest(number:)` per number (`i0`, `i1`...), so a pull request answers as `gh issue view` answers one.
         - Each alias asks the `fields` (`ISSUE_READ_FIELDS`: `state`, `labels`, `url`, `title`, `body`, `comments`, each list's first 100 as gh's view asks).
@@ -253,7 +253,8 @@
         - Its callers keep their own shapes: `issueViews` here, `ghIssues` (`workflow/public/lib.js`, for the kit's own programs) and `askIssues` (`workflow/batch/lib.js`).
       - `issueViews(run, numbers, fields, { repo })` is the guards' form: each issue's answer as `{ text, why }` in a Map, the text its fields' JSON as `gh issue view --json` prints it, so the verdicts read the same text one view each gave them.
       - `ghIssues` keeps each unread issue's `error`; the ship's release commit and close print it as `gh api graphql failed: <error>` (`issueReadFailed`).
-      - `issuesReadBound(cloud)` is the bound a bounded caller puts on one request: `GH_TIMEOUT_MS`, and in a cloud session the waves of REST reads the shim answers it with, two per issue (`READS_AT_ONCE`, `docs/cloud.md`).
+      - `issuesReadBound(cloud, bound)` is the bound a bounded caller puts on one request: `bound`, `GH_TIMEOUT_MS` by default, and in a cloud session the waves of REST reads the shim answers it with, two per issue (`READS_AT_ONCE`, `docs/cloud.md`).
+        - `boundedRead` (`workflow/public/lib.js`) hands it `ghTimeout`'s (`workflow/lib/bounded.js`), so `WORKKIT_GH_TIMEOUT` moves it. A hook that runs inside Claude Code reads no such variable and keeps `GH_TIMEOUT_MS`.
       - `settledAtMost(jobs)` is the one pool that holds a fan-out to `READS_AT_ONCE` (16) jobs at once, each next job started as one ends: the cloud's REST reads and the tower's health reads (`tower/README.md`).
       - `issuesQueryOf(query)` reads back the numbers and fields of a query `issuesReadArgv` built, null for any other: the cloud's REST answer reads it (`docs/cloud.md`).
     - It also holds `buildingList`, the `status:building` list no guard reads: the snapshot's `stale` (`workflow/lib/snapshot.js`) and the full-suite hold (`workflow/lib/hold.js`) read it. `BUILDING` is that label's one spelling.
@@ -410,6 +411,7 @@
   - `docs.bullets` and `docs.paths` (`docs:board-guard`, through `bulletsOn` and `shapePaths`);
   - `tests.budget` (the commit gate);
   - `tests.check` (`workflow/lib/detach.js`, the minutes between the supervisor's checks of a run, default 5);
+  - `tests.cloud` (`workflow/cloud/provider.js`, through `cloudTests` in `hooks/mods/settings.js`, for `workflow/cloud/where.js`, `setup --cloud-tests` and `workkit doctor`): when a long test run goes to cloud sessions, [`tests.md`](tests.md) § A run in the cloud;
   - `batch.maxBatches` and `batch.maxSize` (`workflow/batch/add.js`, and `maxSize` alone for a claim, `claimCap` in `workflow/batch/lib.js`, both through `batchCap` in `hooks/mods/settings.js`, the most batches not complete the plan holds and the most issues one batch holds);
   - `snapshot.keepDays` (`sweepSnapshots` in `workflow/lib/snapshot.js`, through `snapshotDays` in `hooks/mods/settings.js`, the days the daily cleanup keeps a snapshot nobody claimed, default 7: § `workflow:snapshot`);
   - `logs.dir`, the folder a repo's logs go to, default `.workkit/logs`: [`project-state.md`](project-state.md) § The model, its logs bullet;
@@ -418,8 +420,9 @@
   - `commit.attribution` (`safety:commit-attribution`, and the release's thanks fill, `thanksResolver` in `workflow/changelog/changelog-links.js`, both through `attributionOff`);
   - `public` (`workflow:public-mirror`, `workflow/public/lib.js`);
   - `proof.rootOnly` (`safety:proof-guard`);
+  - `proof.homeFiles` (`proofHome` in `workflow/lib/proof-dir.js`, through `proofHomeFiles`);
   - the `manager` block (`managerConfig` in `hooks/mods/manager.js`);
-  - `hooks.<event>` (`runHooks` in `workflow/lib/hooks.js`, every event's one runner: each write command's `before<Name>` and `after<Name>`, the ship stages' and CI's `beforeInstall` and `afterInstall`; `EVENTS` lists them).
+  - `hooks.<event>` (`runHooks` in `workflow/lib/hooks.js`, every event's one runner: each write command's `before<Name>` and `after<Name>`, the ship stages', CI's `beforeInstall` and `afterInstall`, and `afterCloudTest`; `EVENTS` lists them).
     - The mechanism, the event table and the rule that every hook stays idempotent: [`project-state.md`](project-state.md) § The model, the `hooks` bullet.
   - `identity.tokenUrl` (`workflow/identity/token.js`);
   - `site.repo` (`docs:session`, `tower/api/lib/repos.js` and `summaries.js`, `workflow/publish/site-repos.js`, `jobs/morning/brief/cc-news.js`).
@@ -1092,7 +1095,7 @@
 - Runs the engine's heal in a participating repo, once per repo per day.
   - The call is `node workflow/standards.js <root>` under `WORKKIT_QUIET=1` and `WORKKIT_AUTO_HEAL=1`, through `$.process.run`; the hook starts no `bash`.
     - The participation read before it is `node workflow/standards.js --state <root>`, and `--announce <root>` prints an undecided repo's offer, or an unreadable one's line; the setup pester's plugin cache read is `--in-cache` (below).
-      - `--announce` runs under `WORKKIT_AUTO_HEAL=1` too, so each GitHub read of the wait line ends within `GH_TIMEOUT_MS`, and a `gh` that hangs never holds a session start.
+      - `--announce` runs under `WORKKIT_AUTO_HEAL=1` too, so each GitHub read of the wait line ends within `WORKKIT_GH_TIMEOUT` (`GH_TIMEOUT_MS` by default), and a `gh` that hangs never holds a session start.
   - It runs under that call's ten-minute ceiling, past the heal's worst case.
   - What the heal writes: `workflow/README.md`. The standard it heals to: the spec § Enforcement.
 - The heal includes the one check that is the hook layer's own (`workflow/standards/hooks.js`):
@@ -1272,7 +1275,7 @@
   - each owner ask, even mid-build, runs its own flow beside the running work: its issues filed, joined to an open batch first, specced there, and built on the owner's go ([`agents.md`](agents.md) § Batches);
   - authorized issues spawn now, in parallel groups, each a pair and a verifier, with one `workkit:review` full panel per batch;
     - authorized: as [`project-state.md`](project-state.md) § Queue semantics, the Batches bullet, defines it;
-  - every background run started supervised and acted on at its end ([`agents.md`](agents.md) § Watching a run);
+  - never a wait for a quieter computer, and every background run started supervised and acted on at its end ([`agents.md`](agents.md) § Watching a run);
   - how often the owner is asked, and the home of that rule: `decisions.ask is <level>: ask the owner by docs/project-state.md § Who decides.`;
     - a value that is none of the three levels: `decisions.ask must be all, some or few (got <value>), so ask the owner every choice and tell him (docs/project-state.md § Who decides).`, never a throw, which would drop the whole instruction;
   - an owner question rides beside running work, never ahead of it, and takes the `workkit:interview` shape: item N's question numbered `N.1`, lettered choices under it, the recommended `a.` first;
@@ -1662,7 +1665,7 @@
     - That is the token client refusing or throwing, the network dropping, the real `gh` or a cloud session's REST run exiting non-zero.
     - A give-back that cannot write its pass is one line naming the grants lost: `<guard>: the grant this call used (<lines>) is lost, since <why>.` It never masks the call's own code or error.
     - `gh` can exit non-zero after GitHub made the item (a timeout after the write): that call gets back one grant too many.
-    - A lock not taken in time edits anyway, the rule every take shares (`editMarker`): within `takeLock`'s wait (50 tries, 100 ms apart), or for this hook's program within its one budget (below).
+    - A lock not taken in time edits anyway, the rule every take shares (`editMarker`): within `takeLock`'s wait (`WORKKIT_LOCK_TIMEOUT` ms, 5000 by default, a try every 100), or for this hook's program within its one budget (below).
 - A pass is no forgery check: it is a file an agent could write. It stops a slip, not an attack.
 - It never blocks a prompt or a stop; the prompt waits on the reader, up to two minutes in all (§ Owner words), when a word of the table is mentioned outside a bare line, an item of the reply names another repo or anything is open that no plain match settles, and on the pass program, up to 60 seconds more (`TRY_LIMIT_MS`).
   - The stop waits the same two minutes at most on the model's read, only when the plain match left a question. A message he sends meanwhile waits for it (§ Owner words), so it finds that reply's asks recorded.
@@ -2407,7 +2410,7 @@
   - A query file the gate cannot read blocks the call, fail closed, since it may hold a mutation; so does any body file a creating call sends that the gate cannot read (`-F <key>=@<file>`, a variable from stdin the shim could not hold), since the repository's id may ride in it (the call's `unread`, `withBodies` in `workflow/identity/gate.js`).
     - Its refusal names the files: `reach-guard: BLOCKED this gh api graphql: a body file it sends (<file>) could not be read, so the guard cannot tell whether it writes, or on which repo.`
     - Then: `Run it again with each body in a file the gate can read, or its value in a field.`
-  - One read through the real gh the gate runs finds each Repository id's repo (`nodeRead` and its argv `nodeReadArgv` in `hooks/mods/gh.js`, bound by `GH_TIMEOUT_MS`): `gh api graphql`, one `node(id:)` per id answering `nameWithOwner` on a repository alone.
+  - One read through the real gh the gate runs finds each Repository id's repo (`nodeRead` and its argv `nodeReadArgv` in `hooks/mods/gh.js`, bound by `GH_TIMEOUT_MS`, or `WORKKIT_GH_TIMEOUT` where the gate runs as a program): `gh api graphql`, one `node(id:)` per id answering `nameWithOwner` on a repository alone.
   - Every repo found is judged as a `gh issue create`'s repo. Any other id names none: an issue's or a pull request's repo is where a transfer or a branch comes from, never where the new item lands, so a `transferIssue` out of another repo into the session's own runs, as `gh issue transfer` there does. An id GitHub does not find names none.
   - A creation whose ids name no repository blocks the call, fail closed, since a creation always names where it lands by a Repository id: none read in the call (no node read runs), or none the read answers as one.
     - Its refusal: `reach-guard: BLOCKED this gh api graphql: it makes a new issue or pull request, and it names no repository node id the guard can read, so the guard cannot tell which repo it lands in.`
@@ -2658,7 +2661,7 @@
 - It acts on the chat's own claims and releases (`facts.lines`, § The hooks module, the post-call row's detail): with several chats open, one claim is one take.
 - One take of a repo runs at a time (`take` in `workflow/lib/snapshot.js`), so claims made at one moment make one copy:
   1. It writes its numbers to `<dir>.waiting`, one a line, `<dir>` the repo's snapshot folder.
-  2. It waits for the lock `<dir>.take`, held to the take's end. Each ask waits up to five seconds (`takeLock`) and takes over a lock whose process is gone.
+  2. It waits for the lock `<dir>.take`, held to the take's end. Each ask waits up to `WORKKIT_LOCK_TIMEOUT` ms, 5000 by default (`takeLock`), and takes over a lock whose process is gone.
      - The wait has no limit but the hook's 600 seconds.
   3. With the lock it looks before it copies, and joins the snapshot there, copying nothing, in two cases:
      - it is another one than when the take started, so the take it waited for made it;
@@ -2729,7 +2732,7 @@
     - One that cannot write its numbers copies nothing: `could not write beside <dir>`.
   - An old snapshot is renamed to a `<dir>.XXXXXX` sibling first, and removed in the background once the new one stands, so the take ends without waiting for it (§ Platforms, the removal).
   - While a proof still reads the old one, the take waits for it up to two minutes, then keeps the old one with the notice `could not replace the snapshot at <dir>`.
-  - A take ended by `TERM`, `INT` or `HUP` exits 143, 130 or 129 once its current step is done, its sibling gone. One that waits for its turn ends at its next ask, within about five seconds.
+  - A take ended by `TERM`, `INT` or `HUP` exits 143, 130 or 129 once its current step is done, its sibling gone. One that waits for its turn ends at its next ask, within about `takeLock`'s wait.
   - A sibling older than 10 minutes that nobody uses, left by a take ended without a signal it can catch (a `SIGKILL`) or by a removal cut off, goes at the repo's next take or the daily cleanup.
     - A link standing where one would be is left alone.
 - Whoever uses a snapshot, its sibling or a proof run folder leaves an empty file in it, `used.<pid>`, while it does (`markUse` in `workflow/lib/in-use.js`), and no drop, claim or sweep takes a folder in use:
@@ -2740,7 +2743,7 @@
   - The file counts while its process runs, so a killed one uses nothing. A pid another program took over since reads as in use, and so does a folder that cannot be read: the folder stays for another day.
 - A lock keeps a use and a removal from crossing: the mark of a snapshot's use, and the last check ahead of a snapshot's or a sibling's removal, are each made under `<dir>.lock` (`locked` in `workflow/lib/snapshot.js`, over `takeLock`).
   - Each write to an `issues` list and to `<dir>.waiting` is made under it too. It is held for moments, where `<dir>.take` is held through a copy.
-  - Two go ahead when they cannot get it in five seconds (`takeLock`'s wait): a proof marking its use, and a claim writing its numbers. A removal never goes ahead without the lock.
+  - Two go ahead when they cannot get it within `takeLock`'s wait: a proof marking its use, and a claim writing its numbers. A removal never goes ahead without the lock.
   - A snapshot is renamed aside under it, and the long delete runs after, so one cut off halfway never leaves half a snapshot under the final name.
 - The fill that turns a folder into a runnable copy is `fillCopy(src, root, dest, only)` in `workflow/lib/tree-copy.js`.
   - `dest` is filled from the folder `src`, only the named paths when any are given.
@@ -3010,7 +3013,7 @@
   - The reads are GitHub's GraphQL API, one `gh api graphql` request per `ISSUES_PER_READ` (100) issues of one repo, each issue an aliased `issueOrPullRequest(number:)` asking its state and labels (`issuesReadArgv` and the one reader `readIssues` in `hooks/mods/gh.js`; `askIssues` in `workflow/batch/lib.js`).
     - A cloud session answers the same request over REST (`workflow/identity/rest.js`, `docs/cloud.md`), so the catch-up reads there as it does on a machine.
     - A number no issue can have (`issueNumberOk`) is never sent: that issue is unread, `no issue can have the number <n>`, and the rest of its request reads.
-    - Every request of a call starts at once, each bound from its own start by `issuesReadBound` in `hooks/mods/gh.js`: `GH_TIMEOUT_MS`, 5000 ms, on a machine. So a plan of 112 issues of one repo is two requests at once, read in about a second.
+    - Every request of a call starts at once, each bound from its own start by `issuesReadBound` in `hooks/mods/gh.js`: `WORKKIT_GH_TIMEOUT` ms, 5000 by default, on a machine. So a plan of 112 issues of one repo is two requests at once, read in about a second.
     - In a cloud session the bound is 70 seconds: the shim answers each request with up to two REST reads per issue (the issue and its first page of comments), 16 issues at a time, and a request of 100 measured about 3 seconds from a Mac straight to GitHub, so the 5 of one GraphQL request leaves the proxy's hop too little room.
     - gh exits 1 when any issue of a request is not found, yet prints the rest, so its JSON is read whatever its exit (`issuesAnswered`): an issue answered null is unread, carrying its own error's message.
     - A request with no JSON answer (a refusal, the network, no gh, a request past the bound) leaves every issue of it unread, carrying gh's cause.
@@ -3195,7 +3198,7 @@
   - So `Next: commit (4 files changed), then push, release, then build batch 2 (naming pass)`, `Next: push (2 commits), then release`, `Next: build batch 2 (naming pass)`, `Next: plan a batch from 5 open issues`, `Next: plan a batch from 5 open issues (2 high priority)`.
   - A repo with no `origin` has no push anywhere in the line: `Next: commit (1 file changed), then release`.
 - **The open issues** come from one GitHub list asked each time the line is made, and no file keeps a copy: `stageList` with no stage (`hooks/mods/gh.js`), `gh issue list --repo <repo> --state open --limit 1000 --json number,labels`. A batch in hand comes before the plan step, so the list is asked only with none.
-  - The repo is the one gh acts on from the root (`ghRepoSlug`), and the call is bounded by `GH_TIMEOUT_MS` (`hooks/mods/gh.js`).
+  - The repo is the one gh acts on from the root (`ghRepoSlug`), and the call is bounded by `GH_TIMEOUT_MS` (`hooks/mods/gh.js`), or by `WORKKIT_GH_TIMEOUT` where a program makes it.
   - The issues at `status:inbox` or `status:specced` (`issuesAt`) are the ones counted, less the ones a batch of any work folder's plan holds now (`plansOf` in `workflow/work/lib.js`), so a `workkit batch add` shows at once.
     - The same list's labels give the high count: the counted ones that carry `priority:high`.
     - Every plan is read only once a list came back; one that does not read fails the program, `next: the batch plan at <path> does not read: <why>`, never a count that takes its issues for unplanned.

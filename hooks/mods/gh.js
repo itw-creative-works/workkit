@@ -12,7 +12,7 @@
 import { isPlain, parseJson } from './settings.js';
 import { firstErrLine } from './text.js';
 
-/** The bound on one gh read, in ms: an issue view, whoever makes it, and an issues read. */
+/** The bound on one gh read, in ms, an issue view or an issues read; a program takes WORKKIT_GH_TIMEOUT over it. */
 export const GH_TIMEOUT_MS = 5000;
 
 // The most issues one issues read asks for (issuesReadArgv): readIssues makes one request per this many of a repo (readRuns).
@@ -47,13 +47,14 @@ export async function settledAtMost(jobs) {
 const READS_PER_ISSUE = 2;
 
 /**
- * The bound on one issues read, in ms: GH_TIMEOUT_MS, the one GraphQL request's; in a cloud session, where the
- * shim answers it with READS_PER_ISSUE REST reads per issue, READS_AT_ONCE issues at a time and each read bound to
- * GH_TIMEOUT_MS, the bound of every wave a read of ISSUES_PER_READ takes, so the read fails only where its own reads would.
+ * The bound on one issues read, in ms: <bound>, the one GraphQL request's; in a cloud session, where the
+ * shim answers it with READS_PER_ISSUE REST reads per issue, READS_AT_ONCE issues at a time and each read under
+ * <bound>, the bound of every wave a read of ISSUES_PER_READ takes, so the read fails only where its own reads would.
  * @param {boolean} cloud whether the read runs in a cloud session
+ * @param {number} [bound] the bound on one request, GH_TIMEOUT_MS by default
  * @returns {number}
  */
-export const issuesReadBound = (cloud) => (cloud ? Math.ceil(ISSUES_PER_READ / READS_AT_ONCE) * READS_PER_ISSUE * GH_TIMEOUT_MS : GH_TIMEOUT_MS);
+export const issuesReadBound = (cloud, bound = GH_TIMEOUT_MS) => (cloud ? Math.ceil(ISSUES_PER_READ / READS_AT_ONCE) * READS_PER_ISSUE * bound : bound);
 
 /** The cause a gh read that succeeded with nothing names, since gh gave none. */
 export const GH_EMPTY = 'gh returned nothing';
@@ -175,8 +176,9 @@ export function nodeReadArgv(ids) {
 }
 
 /**
- * The node read (nodeReadArgv), bounded by GH_TIMEOUT_MS. Its whole run comes back, since gh
- * answers ids it does not find with exit 1 and the JSON beside its error line.
+ * The node read (nodeReadArgv), bounded by GH_TIMEOUT_MS, or WORKKIT_GH_TIMEOUT where a program makes
+ * it. Its whole run comes back, since gh answers ids it does not find with exit 1 and the JSON beside
+ * its error line.
  * @param {function} run runs `(argv, init)`, resolving `{ exitCode, stdout, stderr }`
  * @param {string[]} ids the node ids
  * @param {{cwd?: string}} [init] the run's options

@@ -40,8 +40,12 @@ export const DEFAULTS = {
   enabled: false,
   autoEnable: false,
   public: null,
-  proof: { rootOnly: null },
-  tests: { budget: null, check: 5 },
+  proof: { rootOnly: null, homeFiles: [] },
+  tests: {
+    budget: null, check: 5, cloud: {
+      provider: 'claude', when: 'never', minutes: 2, load: 2, parts: 8, maxPerHour: 30,
+    },
+  },
   decisions: { ask: 'some' },
   findings: { file: false },
   logs: { dir: '.workkit/logs' },
@@ -94,6 +98,7 @@ export const DEFAULTS = {
     afterDeploy: [],
     beforeInstall: [],
     afterInstall: [],
+    afterCloudTest: [],
   },
   ci: { windows: false },
   batch: { maxBatches: 10, maxSize: 40 },

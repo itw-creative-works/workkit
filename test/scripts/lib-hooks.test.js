@@ -1,8 +1,9 @@
 // Tests for workflow/lib/hooks.js, the one hook mechanism every command, ship
 // stage and CI step fires through: `runHooks(root, event, version)` runs the
 // commands the merged settings declare under `hooks.<event>`, in order, from the
-// root, only where the repo's own file says `"enabled": true`, each with the five
-// WORKKIT_* context variables; `withHooks(root, name, work, version)` wraps a unit
+// root, only where the repo's own file says `"enabled": true`, each with the six
+// WORKKIT_* context variables; a fourth argument hands afterCloudTest its session ids and
+// each command a time; `withHooks(root, name, work, version)` wraps a unit
 // of work in its before and after pair. Each case calls it in a child node, since the hooks
 // share the caller's stdio, and each fixture command leaves a mark on disk.
 
@@ -14,31 +15,35 @@ const {
   describe, test, mkTmp, WORKKIT_DIR, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
-  IS_WINDOWS, SYSTEM_PATH, homeEnv, spawnSync,
+  IS_WINDOWS, SYSTEM_PATH, homeEnv, shellPath, spawnSync,
 } = require('../lib/platform');
 const { enabledWith, lines } = require('../lib/ship-world');
 const { mkRepo } = require('../lib/git-repo');
+const { STAYS } = require('../lib/supervise');
 
 const LIB = path.join(__dirname, '..', '..', 'workflow', 'lib', 'hooks.js');
 
 // Every event, typed from the issue's event table: each command's, the ship's,
-// each ship stage's and CI's install pair.
+// each ship stage's and CI's install pair, then the one a cloud test run fires, which has no before.
 const HOOK_EVENTS = [
   'Setup', 'Update', 'SitePublish', 'Brief', 'PublicIntake', 'PublicMirror', 'PublicClose',
   'IssueComment', 'IssueCreate', 'IssueEdit', 'IssueClose', 'IssueTransfer', 'Enable', 'Heal', 'Note', 'Ship',
   'Commit', 'Push', 'Merge', 'Release', 'Publish', 'Deploy', 'Install',
-].flatMap((name) => [`before${name}`, `after${name}`]);
+].flatMap((name) => [`before${name}`, `after${name}`]).concat('afterCloudTest');
 
 // The context a hook runs with; SEES is a hook writing each as NAME=value, `<unset>` for one unset.
 const CONTEXT = ['WORKKIT_EVENT', 'WORKKIT_REPO', 'WORKKIT_VERSION', 'WORKKIT_TAG', 'WORKKIT_PREVIOUS_TAG'];
 const SEES = `printf '%s\\n' ${CONTEXT.map((v) => `"${v}=$\{${v}-<unset>}"`).join(' ')} >> context.txt`;
 const GITHUB_ORIGIN = 'https://github.com/acme/app.git';
+// The time given to a hook that never ends by itself.
+const SHORT_MS = 300;
 const SHALLOW = 'hooks: this clone is shallow, so WORKKIT_PREVIOUS_TAG is unset; git fetch --unshallow gives the hooks the full history';
 
-// Calls runHooks(root, event, version) and exits with what it returned; any return but 0 or 1 is exit 9.
+// Calls runHooks(root, event, version, options), an empty version none and the options JSON, and exits with what it returned;
+// any return but 0 or 1 is exit 9.
 const DRIVER = [
-  'const [lib, root, event, version] = process.argv.slice(1);',
-  'Promise.resolve(require(lib).runHooks(root, event, version))',
+  'const [lib, root, event, version, options] = process.argv.slice(1);',
+  'Promise.resolve(require(lib).runHooks(root, event, version || undefined, options && JSON.parse(options)))',
   '  .then((code) => process.exit(code === 0 || code === 1 ? code : 9));',
 ].join('\n');
 
@@ -139,6 +144,9 @@ const runAll = (w, source, args, PATH, env) => {
 
 /** runHooks with both streams in one: `version` is its third argument. */
 const run = (w, event = 'afterPublish', PATH = SYSTEM_PATH, env = {}, version = null) => runAll(w, DRIVER, [event, ...(version ? [version] : [])], PATH, env);
+
+/** runHooks for afterCloudTest, `options` its fourth argument, both streams in one. */
+const afterCloudTest = (w, options, env = {}) => runAll(w, DRIVER, ['afterCloudTest', '', JSON.stringify(options)], SYSTEM_PATH, env);
 
 /** runHooks with its two streams apart. */
 const runPiped = (w, event = 'afterPublish') => {
@@ -402,6 +410,34 @@ describe('hooks: a command failing', () => {
     assert.strictEqual(code, 1, `1, got: ${all}`);
     assert.ok(lines(all).includes('hooks: afterPublish echo one >> order.txt could not be run, ENOENT'), `the failure line, got: ${all}`);
     assert.strictEqual(w.mark('order.txt'), null, 'neither command ran');
+  });
+});
+
+describe('hooks: afterCloudTest, which hands on session ids and is given a time', () => {
+  const IDS = `printf '%s\\n' "\${WORKKIT_CLOUD_SESSIONS-<unset>}" >> sessions.txt`;
+
+  test('its hooks get the ids in WORKKIT_CLOUD_SESSIONS, separated by spaces; another event\'s hook sees none, a caller\'s own value included', () => {
+    const w = mkWorld(enabledWith({ afterCloudTest: [IDS], afterShip: [IDS] }));
+    const outer = { WORKKIT_CLOUD_SESSIONS: 'outer' };
+    const cloud = afterCloudTest(w, { sessions: ['session_01A', 'session_01B'] }, outer);
+    assert.strictEqual(cloud.code, 0, `afterCloudTest: 0, got: ${cloud.all}`);
+    const ship = run(w, 'afterShip', SYSTEM_PATH, outer);
+    assert.strictEqual(ship.code, 0, `afterShip: 0, got: ${ship.all}`);
+    assert.strictEqual(w.mark('sessions.txt'), 'session_01A session_01B\n<unset>\n', 'the ids, then none');
+  });
+
+  test('a command that runs past the time it is given is ended: one line naming it, 1, the later commands never run', () => {
+    const program = path.join(mkTmp('lib-hooks-stays-'), 'stays.js');
+    fs.writeFileSync(program, `${STAYS};\n`);
+    const stays = `exec "${shellPath(process.execPath)}" "${shellPath(program)}"`;
+    const w = mkWorld(enabledWith({ afterCloudTest: [stays, 'echo two >> order.txt'] }));
+    const { code, all } = afterCloudTest(w, { sessions: ['session_01A'], timeout: SHORT_MS });
+    assert.strictEqual(code, 1, `1, got: ${all}`);
+    const [announced, ...rest] = lines(all);
+    assert.strictEqual(announced, `hooks: afterCloudTest [1/2] ${stays}`, 'the command announced');
+    assert.strictEqual(rest.length, 1, `one line after it, got: ${all}`);
+    assert.ok(rest[0].startsWith(`hooks: afterCloudTest ${stays} `), `the line names the command, got: ${rest[0]}`);
+    assert.strictEqual(w.mark('order.txt'), null, 'the second never ran');
   });
 });
 

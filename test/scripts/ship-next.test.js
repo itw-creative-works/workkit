@@ -286,6 +286,7 @@ describe('ship next: the work after the ship', () => {
   test('gh answering past its time bound, with nothing to ship: no plan step, no line, exit 0', () => {
     const w = mkShipWorld();
     ghRunning(w, "setTimeout(() => process.stdout.write('[{\"number\":20,\"labels\":[{\"name\":\"status:inbox\"}]}]'), 30000);");
+    w.env = { ...w.env, WORKKIT_GH_TIMEOUT: '500' };
     shipped(w);
     assert.strictEqual(lineOf(w), '', 'a gh that never answers in time');
   });

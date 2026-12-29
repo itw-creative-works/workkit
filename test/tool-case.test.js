@@ -15,7 +15,7 @@ const {
   linesOf, messageOf, marksOf, totalsOf,
 } = require('./lib/run-lists');
 const { HARNESS, SUITE, mkWorld } = require('./lib/runner-world');
-const { STAYS } = require('./lib/supervise');
+const { STAYS, reap } = require('./lib/supervise');
 
 // A host suite on the door whose last line is `call`.
 const hostSuite = (call) => SUITE(`const { toolCase, modCase, suiteTimeout } = require(${JSON.stringify(HARNESS)});\n${call}`);
@@ -85,8 +85,7 @@ describe('toolCase: the tool\'s end decides the case', () => {
       };
     });
     t.after(() => {
-      if (!fs.existsSync(pids)) return;
-      for (const pid of fs.readFileSync(pids, 'utf8').split(' ').map(Number)) if (alive(pid)) process.kill(pid, 'SIGKILL');
+      if (fs.existsSync(pids)) reap(...fs.readFileSync(pids, 'utf8').split(' ').map(Number));
     });
     const { code, output } = w.run(['test/tool.test.js']);
     assert.strictEqual(code, 1, `exit 1, got: ${output}`);

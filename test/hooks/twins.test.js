@@ -861,7 +861,7 @@ describe('the repo slug and the kit checkout, repoSlug, ghRepoSlug, ghCountedHos
       const names = Object.keys(dirs);
       return Promise.all(names.map(async (n) => [n, engine(dirs[n], env), await module(dirs[n], facts)]));
     };
-    const env = { ...process.env, GH_CONFIG_DIR: ghConfig };
+    const env = { ...process.env, GH_CONFIG_DIR: ghConfig, CLAUDE_CODE_REMOTE: undefined };
     assert.deepStrictEqual(await both(env), [
       ['origin', 'me/fork', 'me/fork'], ['fork', 'acme/widgets', 'acme/widgets'], ['lab', 'me/fork', 'me/fork'],
       ['ghe', 'acme/enterprise', 'acme/enterprise'], ['local', '', ''], ['bare', '', ''], ['missing', '', ''],
@@ -1140,7 +1140,7 @@ describe('twins: the kit\'s hooks folder, wk_githooks_kit, wk_githooks_kitlike a
     const { githooksKit } = participationJs();
     const differ = pairs.flatMap(([name, root, folder], i) => {
       const node = githooksKit(root, folder);
-      const same = shell[i] === null || node === null ? shell[i] === node : samePath(shell[i], node, process.platform);
+      const same = shell[i] === null || node === null ? shell[i] === node : samePath(shell[i], shellPath(node), process.platform);
       return same ? [] : [`${name}: bash ${JSON.stringify(shell[i])}, node ${JSON.stringify(node)}`];
     });
     assert.deepStrictEqual(differ, [], 'the folders wk_githooks_kit and githooksKit answer differently');

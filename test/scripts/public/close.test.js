@@ -75,15 +75,16 @@ describe('workkit public close', () => {
     assert.deepStrictEqual(world.gh.writes(), [], 'nothing was written');
   });
 
-  test('a gh slower than the bound on its issue view: close warns the issue was not closed and exits 1, before the slow view answers', () => {
+  test('a gh slower than the bound on its issue view: close warns the issue was not closed and exits 1, before the slow view answers', (t) => {
     const world = mkPublicWorld({
-      viewWaitMs: 10000,
+      held: true,
       issues: {
         private: [{ number: 12, body: `${publicLine(44)}\n\nThe fix.`, labels: ['status:complete'] }],
         public: [{ number: 44, labels: ['status:complete'] }],
       },
     });
-    const res = world.run(['close', '1.4.0', '12']);
+    t.after(world.gh.release);
+    const res = world.run(['close', '1.4.0', '12'], { WORKKIT_GH_TIMEOUT: '500' });
     assert.strictEqual(res.code, 1, `close exits 1 (${said(res)})`);
     assert.ok(res.err.includes('public: the public issue of #12 was not closed'), said(res));
     assert.strictEqual(world.gh.issue(PUBLIC, 44).state, 'open', 'the public issue is still open');

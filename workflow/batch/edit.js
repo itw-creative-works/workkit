@@ -5,6 +5,7 @@
 // A number the list lacks, a batch out of the plan, or a field outside its words (namingRefusal)
 // refuses the call, and nothing is written; the same edit run twice writes no new text.
 
+const { unreadPathStop } = require('../lib/platform');
 const { sayAs } = require('../lib/say');
 const {
   planCall, refusedCall, isBatchNumber, NAMING_FLAGS, namingFlag, shownBatch,
@@ -77,5 +78,5 @@ const main = async (args) => {
 };
 
 if (require.main === module) {
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => { process.exitCode = unreadPathStop(err); });
 }

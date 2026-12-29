@@ -11,11 +11,14 @@ const path = require('path');
 const { linkBrowsers } = require('./browsers');
 const { markUse, inUse } = require('./in-use');
 const { DAY_MS } = require('./lock');
+const { REFUSED_MS } = require('./platform');
 const { entriesIn } = require('./read');
 const { removeCopy } = require('./remove-copy');
 const { execFileSync } = require('./run');
+const { settingsAt } = require('./settings');
 const { cacheDirOf, homeOf } = require('../../hooks/mods/log.js');
 const { shellEnvOf } = require('../../hooks/mods/markers.js');
+const { proofHomeFiles } = require('../../hooks/mods/settings.js');
 
 // The days a run folder nobody uses outlives its last change; sweepRuns removes older.
 const PROOF_KEEP_DAYS = 1;
@@ -24,8 +27,8 @@ const PROOF_KEEP_DAYS = 1;
 const GIT_HOME_FILE = '.gitconfig';
 const GIT_XDG_FILES = ['config', 'ignore', 'attributes'].map((name) => `.config/git/${name}`);
 
-// omega's list of the brands on the machine, by which it finds a brand's company. Its folder can hold keys, so nothing beside it is copied.
-const OMEGA_BRANDS_FILE = '.omega/brands.json';
+// Where mkcert keeps its root certificate under a home; on Windows, and with XDG_DATA_HOME set, a variable points at it.
+const MKCERT_FOLDERS = { darwin: 'Library/Application Support/mkcert', linux: '.local/share/mkcert' };
 
 /**
  * The folder every proof run folder lives under, `~/.cache/workkit/proof`:
@@ -98,6 +101,18 @@ const makeKeychain = (home) => {
   execFileSync('/usr/bin/security', ['default-keychain', '-s', file], options);
 };
 
+/** proof.homeFiles of the machine's settings, below the home <real>. One that does not fit ends the run in its own line, as a refused time variable does. */
+const homeFiles = (real) => {
+  try {
+    const files = proofHomeFiles(settingsAt(null));
+    const folder = files.find((file) => fs.statSync(`${real}/${file}`, { throwIfNoEntry: false })?.isDirectory());
+    if (folder !== undefined) throw new Error(`proof.homeFiles names files, and ${folder} is a folder`);
+    return files;
+  } catch (err) {
+    throw Object.assign(err, { code: REFUSED_MS });
+  }
+};
+
 /**
  * The home of what a proof run starts in its copy, `<dir>/home`, gone with the
  * run folder, so a tool that finds its machine state through the home (the
@@ -105,15 +120,16 @@ const makeKeychain = (home) => {
  * present, every link followed, so a write never lands in the caller's file: git's user-level
  * config, so git in the copy reads the ignore rules the copy was filled by (`.config/git` only
  * with XDG_CONFIG_HOME unset or empty, an empty `.gitconfig` when the caller has none), and
- * omega's `.omega/brands.json`. Linked: the caller's downloaded browsers (linkBrowsers). Made,
- * on a Mac: an empty keychain (makeKeychain).
+ * each file proof.homeFiles names in the machine's own settings. Linked: the caller's downloaded
+ * browsers (linkBrowsers). Made, on a Mac: an empty keychain (makeKeychain).
  * @param {string} dir a run folder proofDir made
  * @returns {string|null} the folder, null when it cannot be made or seeded
+ * @throws {Error} a proof.homeFiles that does not fit
  */
 const proofHome = (dir) => {
   const home = `${dir}/home`;
   const real = homeOf(shellEnvOf(process.env, process.platform));
-  const parts = [GIT_HOME_FILE, ...(process.env.XDG_CONFIG_HOME ? [] : GIT_XDG_FILES), OMEGA_BRANDS_FILE];
+  const parts = [GIT_HOME_FILE, ...(process.env.XDG_CONFIG_HOME ? [] : GIT_XDG_FILES), ...homeFiles(real)];
   try {
     fs.mkdirSync(home);
     for (const part of parts) {
@@ -132,16 +148,29 @@ const proofHome = (dir) => {
   }
 };
 
+/** The folder of the root certificate mkcert made for the caller, null where a variable says it or there is none. */
+const mkcertFolder = (env) => {
+  const at = MKCERT_FOLDERS[process.platform];
+  if (!at || env.CAROOT || env.XDG_DATA_HOME) return null;
+  const folder = `${homeOf(shellEnvOf(env, process.platform))}/${at}`;
+  return fs.existsSync(`${folder}/rootCA.pem`) ? folder : null;
+};
+
 /**
  * The environment of a command a proof run starts in its copy: `env` with HOME
  * and USERPROFILE both `home`, on every platform, and WORKKIT_USER_DIR and
- * WORKKIT_CLAUDE_HOME removed, so each falls to its place under that home.
+ * WORKKIT_CLAUDE_HOME removed, so each falls to its place under that home. In an
+ * empty home mkcert would make a new root certificate and ask for an administrator
+ * to trust it, so it gets the caller's own (CAROOT), and puts none in any trust store.
  * @param {object} env the caller's environment, never changed
  * @param {string} home the home proofHome made
  * @returns {object}
  */
 const proofEnv = (env, home) => {
-  const out = { ...env, HOME: home, USERPROFILE: home };
+  const root = mkcertFolder(env);
+  const out = {
+    ...env, HOME: home, USERPROFILE: home, TRUST_STORES: 'none', ...(root && { CAROOT: root }),
+  };
   delete out.WORKKIT_USER_DIR;
   delete out.WORKKIT_CLAUDE_HOME;
   return out;

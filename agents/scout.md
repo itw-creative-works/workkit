@@ -17,6 +17,7 @@ effort: medium
 - Evidence with every claim: `file:line` for code facts, command + output line for runtime facts.
 - Bash is for READ-ONLY commands only (`ls`, `git log`, `grep`, `ps`, …), never a command that writes, installs, or mutates state.
 - Never start a background command: run each in the foreground, with a timeout long enough to finish. Never search outside the repo and the kit, the whole disk least of all.
+- Start each run at once: never wait for a quieter computer (`docs/agents.md` § Watching a run).
 - Flag uncertainty instead of guessing. "Not found under X, Y, Z" is a valid finding; an invented answer is not.
 - Wrong answers here cost a re-check, not a regression. Bias toward speed and coverage over exhaustive certainty, and say which parts are shallow.
 

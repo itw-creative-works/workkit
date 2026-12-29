@@ -77,8 +77,10 @@ const log = (kit, ...args) => {
     return 0;
   }
   const bytes = fs.readFileSync(file);
+  // The follow listens for INT before a line shows, so a Ctrl-C right after the first one ends it too.
+  const code = following ? follow(file, bytes.length) : 0;
   writeOut(lastLines(bytes, lines));
-  return following ? follow(file, bytes.length) : 0;
+  return code;
 };
 
 module.exports = { log };

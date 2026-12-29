@@ -20,6 +20,9 @@ const { mods } = require('../../lib/mods-inputs');
 
 const OTHER = 'sess2';
 
+// The wait of a run whose lock is held past it.
+const SHORT_WAIT = { WORKKIT_LOCK_TIMEOUT: '500' };
+
 /** Each gh call's command, its first two words. */
 const commandsOf = (world) => world.gh.calls().map((argv) => argv.slice(0, 2).join(' '));
 
@@ -280,16 +283,18 @@ describe('batch feed: events, a park of a listed issue', () => {
   test('the park\'s reads are made with no lock held: an events run started while they wait ends before any answers, and the plan holds both changes', async (t) => {
     // Batch one is full, so the claim's change is a batch of its own beside the park's.
     const world = mkBatchWorld({
-      viewWaitMs: 2000,
+      held: true,
       issues: { [APP]: [ghIssue(12, ['status:qa']), ghIssue(13, ['status:qa'])] },
       plans: { app: { batches: [batchOf('one', 'building', issue(12), issue(13))] } },
       settings: { batch: { maxSize: 2 } },
     });
+    t.after(world.gh.release);
     const parked = endedRun(world.startFeed(eventsOf(world, [event(13, 'park')])));
     await t.waitFor(() => assert.ok(world.gh.asked() > 0, 'the park asked GitHub'), { timeout: SPAWN_TIMEOUT });
-    const fed = await endedRun(world.startFeed(eventsOf(world, [event(20, 'claim')])));
+    const fed = await endedRun(world.startFeed(eventsOf(world, [event(20, 'claim')]), { env: SHORT_WAIT }));
     assert.strictEqual(fed.code, 0, `the claim's run exits 0 (${said(fed)})`);
     assert.deepStrictEqual(world.gh.answered(), [], 'no slow read had answered when the claim\'s run ended');
+    world.gh.release();
     const done = await parked;
     assert.strictEqual(done.code, 0, `the park's run exits 0 (${said(done)})`);
     assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'complete', issue(12), issue(13)), batchOf('app#20', 'building', issue(20))] });
@@ -299,17 +304,19 @@ describe('batch feed: events, a park of a listed issue', () => {
 describe('batch feed: events, a claim of an issue a plan lists', () => {
   test('a claim of an issue of a waiting batch, GitHub showing it at status:building: GitHub is asked with no lock held, and the plan holds that batch at building', async (t) => {
     const world = mkBatchWorld({
-      viewWaitMs: 2000,
+      held: true,
       issues: { [APP]: [ghIssue(12, ['status:building']), ghIssue(13, ['status:specced']), ghIssue(20, ['status:building'])] },
       plans: { app: { batches: [batchOf('one', 'waiting', issue(12), issue(13))] } },
     });
+    t.after(world.gh.release);
     let ended = false;
     const claimed = endedRun(world.startFeed(eventsOf(world, [event(12, 'claim')]))).then((res) => { ended = true; return res; });
     await t.waitFor(() => assert.ok(world.gh.asked() > 0 || ended, 'GitHub asked, or the claim\'s run ended'), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(world.gh.asked() > 0, true, 'GitHub asked');
-    const fed = await endedRun(world.startFeed(eventsOf(world, [event(20, 'claim')])));
+    const fed = await endedRun(world.startFeed(eventsOf(world, [event(20, 'claim')]), { env: SHORT_WAIT }));
     assert.strictEqual(fed.code, 0, `the run started meanwhile exits 0 (${said(fed)})`);
     assert.deepStrictEqual(world.gh.answered(), [], 'no slow read had answered when the run started meanwhile ended');
+    world.gh.release();
     const done = await claimed;
     assert.strictEqual(done.code, 0, `the claim's run exits 0 (${said(done)})`);
     assert.deepStrictEqual(answerOf(done), {}, 'its answer');
@@ -435,14 +442,17 @@ describe('batch feed: events, a change older than its issue\'s last move in or o
 
   test('app#20 at status:blocked, so a show takes it out: a claim made before GitHub was asked leaves it out, and one made while GitHub was answering puts it in', async (t) => {
     const world = mkBatchWorld({
-      viewWaitMs: 1000,
+      held: true,
       issues: { [APP]: [ghIssue(11, ['status:building']), ghIssue(20, ['status:blocked'])] },
       plans: { app: { batches: [HELD] } },
     });
+    t.after(world.gh.release);
     const before = event(20, 'claim');
     const shown = endedRun(world.startRun(['show']));
     await t.waitFor(() => assert.ok(world.gh.asked() > 0, 'the show asked GitHub'), { timeout: SPAWN_TIMEOUT });
     const since = event(20, 'claim');
+    assert.deepStrictEqual(world.gh.answered(), [], 'no slow read had answered when the second claim was made');
+    world.gh.release();
     ran('show', await shown);
     fed(world, before);
     assert.deepStrictEqual(world.plan('app'), { batches: [ONE] }, 'the claim from before');
@@ -589,7 +599,7 @@ describe('batch feed: start', () => {
     const before = world.planText('app');
     const lock = await world.holdLock(t);
     t.after(() => lock.release());
-    const res = await endedRun(world.startFeed({ op: 'start', folder: world.folderOf('app'), session: SESSION }));
+    const res = await endedRun(world.startFeed({ op: 'start', folder: world.folderOf('app'), session: SESSION }, { env: SHORT_WAIT }));
     assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
     const { notes } = answerOf(res);
     assert.strictEqual(notes.length, 1, said(res));
@@ -703,8 +713,8 @@ describe('batch feed: the one plan lock', () => {
     const lock = await world.holdLock(t);
     t.after(() => lock.release());
     const [fed, added] = await Promise.all([
-      endedRun(world.startFeed(eventsOf(world, [event(20, 'claim')]))),
-      endedRun(world.startRun(['add', '13', '--new'])),
+      endedRun(world.startFeed(eventsOf(world, [event(20, 'claim')]), { env: SHORT_WAIT })),
+      endedRun(world.startRun(['add', '13', '--new'], { env: SHORT_WAIT })),
     ]);
     for (const [what, res] of [['the program', fed], ['add', added]]) {
       assert.notStrictEqual(res.code, 0, `${what} exits non-zero (${said(res)})`);
@@ -721,16 +731,18 @@ describe('batch feed: no GitHub read inside the lock', () => {
   test('a start waiting on a slow gh: an events run started meanwhile ends before the slow read answers, and the plan holds both changes', async (t) => {
     // Batch one is full, so the claim's change is a batch of its own beside the catch-up's.
     const world = mkBatchWorld({
-      viewWaitMs: 2000,
+      held: true,
       issues: { [APP]: [ghIssue(12, ['status:qa']), ghIssue(13, ['status:qa'])] },
       plans: { app: { batches: [batchOf('one', 'building', issue(12), issue(13))] } },
       settings: { batch: { maxSize: 2 } },
     });
+    t.after(world.gh.release);
     const catchUp = endedRun(world.startFeed({ op: 'start', folder: world.folderOf('app'), session: SESSION }));
     await t.waitFor(() => assert.ok(world.gh.asked() > 0, 'the catch-up asked GitHub'), { timeout: SPAWN_TIMEOUT });
-    const fed = await endedRun(world.startFeed(eventsOf(world, [event(20, 'claim')])));
+    const fed = await endedRun(world.startFeed(eventsOf(world, [event(20, 'claim')]), { env: SHORT_WAIT }));
     assert.strictEqual(fed.code, 0, `the events run exits 0 (${said(fed)})`);
     assert.deepStrictEqual(world.gh.answered(), [], 'no slow read had answered when the events run ended');
+    world.gh.release();
     const started = await catchUp;
     assert.strictEqual(started.code, 0, `the catch-up exits 0 (${said(started)})`);
     assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'complete', issue(12), issue(13)), batchOf('app#20', 'building', issue(20))] }, 'the claim\'s batch and the catch-up\'s complete batch');
@@ -764,16 +776,20 @@ describe('batch feed: no GitHub read inside the lock', () => {
 });
 
 describe('batch feed: one GitHub request per 100 issues of a repo', () => {
-  test('a catch-up of a plan of 101 issues, app#1 in a complete batch and reopened at status:specced: two issues reads, both asked before either answers, every issue read and the complete batch back at building', () => {
+  test('a catch-up of a plan of 101 issues, app#1 in a complete batch and reopened at status:specced: two issues reads, both asked before either answers, every issue read and the complete batch back at building', async (t) => {
     const numbers = Array.from({ length: 101 }, (_, i) => i + 1);
     const rest = numbers.slice(1).map((n) => issue(n));
-    // The wait gives the second request time to start on a loaded machine, and stays under GH_TIMEOUT_MS.
     const world = mkBatchWorld({
-      viewWaitMs: 2000,
+      held: true,
       issues: { [APP]: [ghIssue(1, ['status:specced']), ...numbers.slice(1).map((n) => ghIssue(n, ['status:qa']))] },
       plans: { app: { batches: [batchOf('done', 'complete', issue(1)), batchOf('one', 'building', ...rest)] } },
     });
-    const res = world.run(['show']);
+    t.after(world.gh.release);
+    const shown = endedRun(world.startRun(['show']));
+    await t.waitFor(() => assert.strictEqual(world.gh.asked(), 2, 'both issues reads asked'), { timeout: SPAWN_TIMEOUT });
+    assert.deepStrictEqual(world.gh.answered(), [], 'neither had answered when both were asked');
+    world.gh.release();
+    const res = await shown;
     assert.strictEqual(res.code, 0, `show exits 0 (${said(res)})`);
     assert.deepStrictEqual(commandsOf(world), ['api graphql', 'api graphql'], 'two issues reads, no gh issue view');
     assert.deepStrictEqual(world.gh.answered(), [2, 2], 'each answer saw both requests asked');

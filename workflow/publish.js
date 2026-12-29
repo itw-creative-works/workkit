@@ -49,6 +49,8 @@ const { manifestsOf, sync } = require('./home/seed');
 const { chomp } = require('../hooks/mods/text.js');
 const { GH_MISSING, ghSaid } = require('../hooks/mods/gh.js');
 
+const USAGE = 'usage: workkit publish [--quiet]';
+
 const BUILD = path.join(__dirname, 'publish', 'build.js');
 
 // How many of a failed step's last lines follow its warning.
@@ -528,9 +530,13 @@ const STEPS = [
 /**
  * The publish, every step in its one order.
  * @param {string[]} args
- * @returns {Promise<number>} 0, or 1 for a failed source push, install, mint or build
+ * @returns {Promise<number>} 0, or 1 for a failed source push, install, mint or build; 2 for a word it does not know, nothing done
  */
 const main = async (args) => {
+  if (args.some((arg) => arg !== '--quiet')) {
+    writeErr(`${USAGE}\n`);
+    return 2;
+  }
   // First, so no git call in the clone or its worktree writes an index the caller names.
   dropRepoVars();
   const run = newRun(args);

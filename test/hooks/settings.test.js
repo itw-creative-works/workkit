@@ -433,3 +433,55 @@ describe('settings: batchCaps over the merged view', () => {
     assert.throws(() => mods('settings').batchCaps({ batch: { maxBatches: 0, maxSize: 'x' } }), { message: 'batch.maxBatches must be a whole number above 0 (got 0)' }, 'the maxBatches line');
   });
 });
+
+describe('settings: proofHomeFiles over the merged view', () => {
+  test('proofHomeFiles: none by default, and a list of files below the home as it is given', async () => {
+    const { proofHomeFiles } = mods('settings');
+    assert.deepStrictEqual(proofHomeFiles(await view(world({ repo: { enabled: true } }))), []);
+    assert.deepStrictEqual(proofHomeFiles({ proof: { homeFiles: ['.tool/list.json'] } }), ['.tool/list.json']);
+  });
+
+  test('proofHomeFiles: anything but a list of such paths throws, naming the key and the value', () => {
+    const { proofHomeFiles } = mods('settings');
+    for (const value of ['.tool/list.json', null, [''], [3], ['/etc/hosts'], ['C:\\x'], ['../beside'], ['.tool/../../beside'], ['~/.tool/list.json']]) {
+      assert.throws(() => proofHomeFiles({ proof: { homeFiles: value } }), (err) => err.message.startsWith('proof.homeFiles ') && err.message.endsWith(`(got ${JSON.stringify(value)})`), JSON.stringify(value));
+    }
+  });
+});
+
+describe('settings: cloudTests over the merged view', () => {
+  const DEFAULT_CLOUD = {
+    when: 'never', minutes: 2, load: 2, parts: 8, maxPerHour: 30, provider: 'claude',
+  };
+
+  test('cloudTests: the six kit defaults; the machine file sets one for a repo that sets none, and a repo value wins over it', async () => {
+    const { cloudTests } = mods('settings');
+    const user = { tests: { cloud: { when: 'busy', parts: 4 } } };
+    assert.deepStrictEqual(cloudTests(await view(world({ repo: { enabled: true } }))), DEFAULT_CLOUD, 'the defaults');
+    assert.deepStrictEqual(cloudTests(await view(world({ user, repo: { enabled: true } }))), { ...DEFAULT_CLOUD, when: 'busy', parts: 4 }, 'the machine values');
+    assert.deepStrictEqual(cloudTests(await view(world({ user, repo: { enabled: true, tests: { cloud: { when: 'never', minutes: 0.5 } } } }))), {
+      ...DEFAULT_CLOUD, when: 'never', minutes: 0.5, parts: 4,
+    }, 'the repo values, a fraction of a minute among them');
+  });
+
+  test('cloudTests: a when, minutes, load, parts, maxPerHour or provider that does not fit throws, naming the key and the value', () => {
+    const { cloudTests } = mods('settings');
+    const read = (key, value) => cloudTests({ tests: { cloud: { ...DEFAULT_CLOUD, [key]: value } } });
+    const wrong = {
+      when: [['sometimes', '"sometimes"'], [true, 'true']],
+      minutes: [[0, '0'], [-1, '-1'], ['five', '"five"'], [Infinity, 'Infinity']],
+      load: [[0, '0'], [-0.5, '-0.5'], ['2', '"2"']],
+      parts: [[0, '0'], [31, '31'], [2.5, '2.5'], ['8', '"8"']],
+      maxPerHour: [[0, '0'], [-1, '-1'], [1.5, '1.5'], ['30', '"30"']],
+      provider: [['', '""'], [null, 'null'], [true, 'true']],
+    };
+    for (const [key, values] of Object.entries(wrong)) {
+      for (const [value, shown] of values) {
+        assert.throws(() => read(key, value), (err) => err.message.startsWith(`tests.cloud.${key} `) && err.message.endsWith(`(got ${shown})`), `${key} ${shown}: the line`);
+      }
+    }
+    for (const [key, value] of [['when', 'always'], ['load', 0.5], ['parts', 1], ['parts', 30], ['maxPerHour', 1], ['provider', 'other']]) {
+      assert.strictEqual(read(key, value)[key], value, `${key} ${value} fits`);
+    }
+  });
+});

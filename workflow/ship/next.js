@@ -28,8 +28,9 @@ const PLAN_STAGES = ['status:inbox', 'status:specced'];
 
 /**
  * The open issues of the repo gh acts on from <root> at each PLAN_STAGES stage, from one
- * list of every open issue (stageList, no stage) bounded by GH_TIMEOUT_MS; null when no repo
- * is named or gh gave no list, an outside condition that leaves the plan step out of the line.
+ * list of every open issue (stageList, no stage) bounded by WORKKIT_GH_TIMEOUT, GH_TIMEOUT_MS by
+ * default; null when no repo is named or gh gave no list, an outside condition that leaves the plan
+ * step out of the line.
  * @param {string} root
  * @returns {Promise<Array<{repo: string, number: number, high: boolean}>|null>} `high` for one labelled priority:high
  */

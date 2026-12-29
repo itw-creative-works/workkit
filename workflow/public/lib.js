@@ -1,7 +1,7 @@
 // workflow/public/lib.js: what the three `workkit public` verbs share: the
 // pairing key, the `Public:` link line, the status labels, the line writers, and
 // `gh` called by name so the shim and a test's stub answer it, its issue view
-// bound to GH_TIMEOUT_MS here alone (workflow/README.md, the
+// bound here alone (workflow/README.md, the
 // public/ row; docs/project-state.md § Capture, the public pairing).
 // Usage: const { pairing, publicLink, gh } = require('./lib');
 
@@ -9,7 +9,7 @@ const { spawnSync } = require('../lib/run');
 const git = require('../lib/git');
 const { unreadPathStop } = require('../lib/platform');
 const { settingsAt } = require('../lib/settings');
-const { bounded } = require('../lib/bounded');
+const { bounded, ghTimeout } = require('../lib/bounded');
 const { isCloud } = require('../lib/cloud');
 // ghSaid's one home is gh.js, the guards' as well; it is handed on here to the verbs and the heal.
 const {
@@ -32,21 +32,22 @@ class PublicError extends Error {
 }
 
 /**
- * Runs `gh` by name with the arguments as given, `input` its stdin when given;
- * a run past `timeoutMs`, when given, is ended and fails on the bound's line (boundedGh).
+ * Runs `gh` by name with the arguments as given, `input` its stdin when given; given `timeoutMs`,
+ * a run past the bound (ghTimeout, `timeoutMs` its fallback) is ended and fails on the bound's line (boundedGh).
  * @param {string[]} args
  * @param {{cwd: string, input?: string, timeoutMs?: number}} opts
  * @returns {{ok: boolean, stdout: string, stderr: string}}
  */
 const runGh = (args, { cwd, input, timeoutMs }) => {
+  const bound = timeoutMs === undefined ? undefined : ghTimeout(process.env, timeoutMs);
   const r = spawnSync('gh', args, {
-    cwd, input, encoding: 'utf8', timeout: timeoutMs,
+    cwd, input, encoding: 'utf8', timeout: bound,
   });
   const timedOut = r.error?.code === 'ETIMEDOUT';
   if (r.error && !timedOut) return { ok: false, stdout: r.stdout || '', stderr: r.error.message };
   return boundedGh({
     status: r.status, stdout: r.stdout || '', stderr: r.stderr || '', timedOut,
-  }, timeoutMs);
+  }, bound);
 };
 
 /**
@@ -86,7 +87,7 @@ const viewArgs = (n, fields, repo) => issueViewArgv(n, fields, repo).slice(1);
 
 /**
  * The bounded issue view: an issue's JSON through the runner, a read past
- * GH_TIMEOUT_MS a failed one.
+ * runGh's bound, GH_TIMEOUT_MS by default, a failed one.
  * @param {function} gh the runner (runGh's shape)
  * @param {string|number} n the issue
  * @param {string} fields the `--json` fields, comma-joined
@@ -104,7 +105,7 @@ const ghView = (gh, n, fields, repo, cwd) => ghJson(gh, viewArgs(n, fields, repo
  * @returns {function(string[]): Promise<{ok: boolean, stdout: string, stderr: string}>} `gh` first, boundedGh's shape
  */
 const boundedRead = (cwd) => async ([gh, ...args]) => {
-  const bound = issuesReadBound(isCloud());
+  const bound = issuesReadBound(isCloud(), ghTimeout(process.env, GH_TIMEOUT_MS));
   return boundedGh(await bounded(gh, args, { bound, cwd }), bound);
 };
 

@@ -14,7 +14,7 @@ const {
 const {
   RUN_JS, gitPath, joinPath, jsPath, skipWithoutModes,
 } = require('../lib/platform');
-const { mkRepo, commitGh } = require('../lib/git-repo');
+const { mkRepo, initRepo, commitGh } = require('../lib/git-repo');
 const { heldGh } = require('../lib/held-gh');
 const { snapshotBase, treeOf } = require('../lib/red-snapshot');
 const { homeOf, cacheBase, proofBase, daysAgo, agedFile, plantRun } = require('../lib/workflow-home');
@@ -453,6 +453,16 @@ describe('leftovers: the rest of the machine', () => {
     assert.deepStrictEqual(left(dead, live), [live], 'its process is gone, so nobody finishes that write');
   });
 
+  test('in the machine folder, its logs and the two folders that hold a secret, a killed write\'s temp file goes and the file beside it stays', () => {
+    const w = mkWorld();
+    const [cut, kept] = [`x.json.tmp.${deadPid()}`, 'x.json'].map((name) => ['', 'logs', 'identity', 'cloud'].map((dir) => {
+      fs.mkdirSync(path.join(w.workflowHome, dir), { recursive: true });
+      return agedFile(path.join(w.workflowHome, dir, name), 2);
+    }));
+    cleaned(w);
+    assert.deepStrictEqual([left(...cut), left(...kept)], [[], kept]);
+  });
+
   test('in a work folder, a killed write\'s temp file goes; a folder of such a name stands with what it holds', () => {
     const w = mkWorld();
     const work = path.join(w.repo, '.workkit', 'state', 'harness');
@@ -472,14 +482,68 @@ describe('leftovers: the rest of the machine', () => {
     assert.deepStrictEqual(treeOf(target), { 'a.txt': 'file ', 'b.txt': 'file ' }, 'it is no lock folder of the kit\'s');
   });
 
-  test('a marker file and the session start\'s day files go 7 days after their last write', () => {
+  test('a marker file and the session start\'s day files go 7 days after their last write, a package\'s test times 30 days after', () => {
     const w = mkWorld();
-    const kinds = [path.join(w.workflowHome, 'markers', 'claude-review-marker'),
-      ...['workflow-standards', 'state-check', 'state-check-format'].map((name) => path.join(w.home, '.claude', 'logs', name))];
-    const old = kinds.map((dir) => agedFile(path.join(dir, 'old'), 8));
-    const newer = kinds.map((dir) => agedFile(path.join(dir, 'newer'), 6));
+    const kinds = [[path.join(w.workflowHome, 'markers', 'claude-review-marker'), 7],
+      ...['workflow-standards', 'state-check', 'state-check-format'].map((name) => [path.join(w.home, '.claude', 'logs', name), 7]),
+      [path.join(w.home, '.cache', 'workkit', 'test-times'), 30]];
+    const old = kinds.map(([dir, days]) => agedFile(path.join(dir, 'old'), days + 1));
+    const newer = kinds.map(([dir, days]) => agedFile(path.join(dir, 'newer'), days - 1));
     cleaned(w);
-    assert.deepStrictEqual(left(...old, ...newer), newer, 'the week-old ones went');
+    assert.deepStrictEqual(left(...old, ...newer), newer, 'the old ones went');
+  });
+});
+
+describe('leftovers: the home repo\'s branches of test runs', () => {
+  /** A run's id begun <hours> ago, and the two branches it has on the home repo. */
+  const branchesOf = (hours) => {
+    const id = `${new Date(Date.now() - hours * 60 * 60 * 1000).toISOString().replace(/[-:.]/g, '')}-1a2b3c`;
+    return [`workkit-test/${id}`, `claude/workkit-test-${id}-1`];
+  };
+  const [old, recent] = [branchesOf(3), branchesOf(1)];
+  const others = ['main', 'workkit-test/notes'];
+
+  /** A world whose settings name a home repo that holds all of them, with the task's file unless `hasTask` is false. `branches()` is what it holds, `isAsked()` whether git was started on it. */
+  const withHomeRepo = ({ hasTask }) => {
+    const w = mkWorld();
+    const bare = initRepo(path.join(w.dir, 'home.git'), { bare: true });
+    w.git('push', '-q', bare, ...[...old, ...recent, ...others].map((name) => `HEAD:refs/heads/${name}`));
+    fs.writeFileSync(path.join(w.workflowHome, 'settings.json'), `${JSON.stringify({ site: { repo: 'owner/home' } })}\n`);
+    if (hasTask) {
+      const cloud = path.join(w.workflowHome, 'cloud');
+      fs.mkdirSync(cloud, { mode: 0o700 });
+      fs.writeFileSync(path.join(cloud, 'test-task.json'), '{ "url": "https://api.anthropic.com/v1/claude_code/routines/trig_fixture/fire", "token": "a-token-for-nobody" }\n', { mode: 0o600 });
+    }
+    const trace = path.join(w.dir, 'git-trace');
+    return {
+      clean: () => cleaned(w, { WORKKIT_HOME_REMOTE: bare, GIT_TRACE: gitPath(trace) }),
+      branches: () => linesOf(w.git('--git-dir', bare, 'for-each-ref', '--format=%(refname:short)', 'refs/heads')).sort(),
+      isAsked: () => fs.readFileSync(trace, 'utf8').includes(path.basename(bare)),
+      vanish: () => fs.renameSync(bare, `${bare}.gone`),
+    };
+  };
+
+  test('case 33: both of a run 3 hours old go; those of one 1 hour old, a branch of another name and main stay', () => {
+    const w = withHomeRepo({ hasTask: true });
+    const said = w.clean();
+    assert.deepStrictEqual(w.branches(), [...recent, ...others].sort(), said.join(' | '));
+    assert.strictEqual(said.at(-1), 'leftovers: exit 0', said.join(' | '));
+    assert.strictEqual(w.isAsked(), true);
+  });
+
+  test('case 33: a computer with no task file asks the home repo nothing', () => {
+    const w = withHomeRepo({ hasTask: false });
+    const said = w.clean();
+    assert.strictEqual(said.at(-1), 'leftovers: exit 0', said.join(' | '));
+    assert.strictEqual(w.isAsked(), false);
+    assert.deepStrictEqual(w.branches(), [...old, ...recent, ...others].sort(), 'so they all stand');
+  });
+
+  test('a home repo that does not answer, as with no network, is one line of the log, and the cleanup ends well all the same', () => {
+    const w = withHomeRepo({ hasTask: true });
+    w.vanish();
+    const said = w.clean();
+    assert.deepStrictEqual([said.length, said.at(-1), w.isAsked()], [2, 'leftovers: exit 0', true], said.join(' | '));
   });
 });
 
@@ -627,7 +691,8 @@ describe('leftovers: once a day', () => {
     const w = mkWorld();
     aged(handLock(path.join(cacheBase(w.home), 'leftovers.lock'), { [`id.${tagOf(deadPid())}`]: '' }), 3);
     const later = folder(path.join(w.tmp, `x-${ended()}`), 2);
-    assert.strictEqual(cleaned(w).at(-1), 'leftovers: exit 0', 'it ran');
+    // Such a lock is taken over at the wait's end alone.
+    assert.strictEqual(cleaned(w, { WORKKIT_LOCK_TIMEOUT: '500' }).at(-1), 'leftovers: exit 0', 'it ran');
     assert.deepStrictEqual(left(later), [], 'and cleaned');
   });
 

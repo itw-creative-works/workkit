@@ -15,7 +15,7 @@ const { marksOf } = require('./lib/run-lists');
 const { CORE, skipWithoutNpm } = require('./lib/core-repo');
 const { coreBin } = require('./lib/workkit-bin');
 const {
-  RUNNER, SUITE, MEET, meets, stamped, computer, mkWorld, runWith,
+  RUNNER, SUITE, MEET, meets, stamped, packageOf, computer, mkWorld, runWith,
 } = require('./lib/runner-world');
 const { partOf, RUNS_DIR } = require('../packages/core/test/lib/share');
 const { cacheDirOf } = require('../hooks/mods/log.js');
@@ -150,15 +150,10 @@ test('starts a run of its own', () => {
 
   // Each package's suites stamp the root's one file, so the four spans read in the order they ran.
   test('a workspace root of two packages of two suites, beside a live run that leaves nothing over: all four suites run one after the other, exit 0', { skip: skipWithoutNpm() }, () => {
-    const pkg = (name) => ({ name, private: true, scripts: { test: 'workkit test' } });
     const { code, output, read } = runWith({
       'package.json': { name: 'root', private: true, workspaces: ['packages/*'] },
-      'packages/a/package.json': pkg('a'),
-      'packages/a/test/a1.test.js': stamped('a1', ['a2', 'b1', 'b2'], '../../'),
-      'packages/a/test/a2.test.js': stamped('a2', ['b1', 'b2'], '../../'),
-      'packages/b/package.json': pkg('b'),
-      'packages/b/test/b1.test.js': stamped('b1', ['b2'], '../../'),
-      'packages/b/test/b2.test.js': stamped('b2', [], '../../'),
+      ...packageOf('a', { a1: stamped('a1', ['a2', 'b1', 'b2'], '../../'), a2: stamped('a2', ['b1', 'b2'], '../../') }),
+      ...packageOf('b', { b1: stamped('b1', ['b2'], '../../'), b2: stamped('b2', [], '../../') }),
     }, [], { bins: [coreBin()], env: sharing(crowded()) });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const spans = ['a1', 'a2', 'b1', 'b2'].flatMap((name) => [`start ${name}`, `end ${name}`]);

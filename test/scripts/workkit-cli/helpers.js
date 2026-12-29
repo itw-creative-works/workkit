@@ -104,13 +104,14 @@ const setRefusal = (name) => `refusing to set ${name}: ${RESERVED_NAME}`;
  * `authTokenFails` are gh's stderr refusing the ref read, every build read and `gh auth token`, and
  * `pagesRefHangs` a ref read that never answers. `login`, `accountId` and `accountName` are the account
  * `gh api user` answers (no login, nothing printed, or NOT_LOGGED_IN unauthed; a login alone: id 1,
- * no name). Both openers record and copy the page they were handed, so no real browser opens.
+ * no name). Both openers record and copy the page they were handed, so no real browser opens. `clipboard`
+ * is whether this machine's clipboard program takes a text.
  */
 const mkWorld = ({
   pluginInstalled = false, ghAuthed = true, claude = true, binOnPath = false,
   secrets = null, secretsFails = '', authToken = '', claudeToken = '', mintExit = 0,
   pagesRef = '', pagesRefFails = '', pagesRefHangs = false, pagesBuilds = [], pagesBuildsFails = '',
-  authTokenFails = '', login = '', accountId = 1, accountName = null,
+  authTokenFails = '', login = '', accountId = 1, accountName = null, clipboard = true,
 } = {}) => {
   const root = mkTmp('workkit-cli-');
   const bin = path.join(root, 'bin');
@@ -258,6 +259,14 @@ const mkWorld = ({
     ].join('\n'));
   }
 
+  // The clipboard, by every name a system puts a text on it with, so no case ever changes the person's own.
+  const clipboardFile = path.join(root, 'clipboard.txt');
+  for (const name of ['pbcopy', 'clip', 'wl-copy', 'xclip']) {
+    stubToolJs(bin, name, clipboard
+      ? `const fs = require('fs');\nfs.writeFileSync(${JSON.stringify(clipboardFile)}, fs.readFileSync(0));`
+      : 'process.exitCode = 1;');
+  }
+
   const agents = path.join(home, 'Library', 'LaunchAgents');
   const localBin = path.join(home, '.local', 'bin');
 
@@ -283,6 +292,8 @@ const mkWorld = ({
       return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
     },
     openerCalls: () => readArgv(openerLog),
+    // The text on the clipboard, or undefined when nothing was copied.
+    clipboard: () => (fs.existsSync(clipboardFile) ? fs.readFileSync(clipboardFile, 'utf8') : undefined),
     // The page the opener was handed, copied aside before the CLI removed it:
     // its text and the mode it carried, or undefined when nothing was opened.
     openedPage: () => (fs.existsSync(openedFile) ? {
@@ -531,7 +542,10 @@ const seedSettings = (world, site) => {
 const signIn = (world) => writeLogin(world.home, { token: 'ghu_doctoruser', login: 'octocat' }, world.workflowHome);
 
 // The workflow/ entries of the command and of every module it loads; the programs it starts stay out.
-const COMMAND_FILES = ['workkit.js', 'workkit.cmd', 'workkit', 'lib', 'user-dir.js', 'slug.js'];
+const COMMAND_FILES = [
+  'workkit.js', 'workkit.cmd', 'workkit', 'lib', 'user-dir.js', 'slug.js',
+  path.join('cloud', 'provider.js'), path.join('cloud', 'providers', 'claude.js'), path.join('identity', 'login.js'), path.join('identity', 'app.js'),
+];
 
 /** The whole hooks/ folder and what it loads outside it (copyHooksReach), which the command's settings and roster reads load, into the kit copy at `kit`. */
 const copyHooks = (kit) => {

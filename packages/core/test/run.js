@@ -5,15 +5,16 @@
 // slowest first, then the serial tail (the suites named `*.serial.test.js`), then the
 // workspace packages' own `npm test` in a pool, totalled; non-zero on any failure. Suite
 // paths after `--` narrow the run, `--filter=<text>` its cases and each
-// package's, `--pool=<n>` the most suites or packages at once (else POOL),
+// package's, `--pool=<n>` the most suites or packages at once (else widthOf's),
 // never inside a package. A repo reaches it through `workkit test`, the package's bin.
 
 import fs from 'node:fs';
 import { constants } from 'node:os';
+import { once } from 'node:events';
 import { fork } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
-import { suiteName, POOL } from './lib/suites.js';
+import { suiteName } from './lib/suites.js';
 import { readFilter, readPool, writtenPaths } from './lib/suite-path.js';
 import { pickSuites } from './lib/pick.js';
 import { packagesOf, runPackage, packageOutcome, PlanError } from './lib/workspace-packages.js';
@@ -23,8 +24,9 @@ import {
 import { heldOutput } from './lib/held-output.js';
 import { suiteTimeoutOf, fileTimeout, FILE_TIMEOUT_VAR } from './lib/suite-timeout.js';
 import { suiteMemoryOf, watchMemory } from './lib/suite-memory.js';
-import { suiteTimes } from './lib/suite-times.js';
+import { suiteTimes, knownCases } from './lib/suite-times.js';
 import { doneSuites } from './lib/done-suites.js';
+import { widthOf, takePart, casesFirst } from './lib/run-part.js';
 import { endTree, endGroup, groupLives } from './lib/spawn.js';
 import { indentRest } from './lib/log.js';
 import { paint } from './lib/paint.js';
@@ -51,9 +53,9 @@ const live = new Set();
 let stopping = false;
 let ending = [];
 
-// The repo the run covers, the cwd, the filter text (null without the flag),
-// the pool's width (POOL without the flag) and the suite paths it was handed:
-// `--` dropped, every other argument a suite path. A misused flag ends the run before any suite.
+// The repo the run covers, the cwd, the filter text and the pool's width (each
+// null without its flag) and the suite paths it was handed: `--` dropped, every
+// other argument a suite path. A misused flag ends the run before any suite.
 const parseArgs = (argv) => {
   const filtered = readFilter(argv);
   const pooled = readPool(filtered.rest);
@@ -63,7 +65,7 @@ const parseArgs = (argv) => {
     process.exit(1);
   }
   return {
-    root: process.cwd(), paths: writtenPaths(pooled.rest), filter: filtered.filter, pool: pooled.pool ?? POOL,
+    root: process.cwd(), paths: writtenPaths(pooled.rest), filter: filtered.filter, pool: pooled.pool,
   };
 };
 
@@ -209,15 +211,17 @@ const runOne = async (suite, root, filter) => {
   });
 };
 
-// One suite in a worker process, handed the ms read from its text (empty for none) and any filter
-// text: everything it wrote, both streams in arrival order, its message (null when it ended without
-// one), its wall time in ms and why the runner ended its process group (null when it did not):
+// One suite in a worker process, handed the ms read from its text (empty for none) and what to run of it, a
+// filter text or the full names of its cases: everything it wrote, both streams in arrival order, its message (null when
+// it ended without one), its wall time in ms and why the runner ended its process group (null when it did not):
 // <timeout> ms passed first, or its memory passed what the run's <watch> (watchMemory) allows.
 const runWorker = (suite, { root, filter }, { own, timeout }, watch) => new Promise((resolve) => {
   // A run a signal is ending starts no more workers; its exit ends the wait.
   if (stopping) return;
   const began = Date.now();
-  const argv = ['--worker', suite, root, String(own ?? ''), ...(filter === null ? [] : [filter])];
+  // Names go as a message, since a list of them may be longer than an argument can: an empty text stands for them.
+  const names = Array.isArray(filter) ? filter : null;
+  const argv = ['--worker', suite, root, String(own ?? ''), ...(filter === null ? [] : [names ? '' : filter])];
   // Its own process group off Windows, so endGroup reaches what the suite started in it.
   const child = fork(import.meta.filename, argv, {
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: process.platform !== 'win32',
@@ -254,6 +258,7 @@ const runWorker = (suite, { root, filter }, { own, timeout }, watch) => new Prom
   child.on('exit', () => { live.delete(child.pid); });
   child.on('close', (code, signal) => settle({ code, signal }));
   child.on('error', (err) => settle({ code: null, signal: null, error: err.message }));
+  if (names) child.send(names);
 });
 
 // Off Windows each worker leads its own group, which a signal to the runner's
@@ -291,7 +296,7 @@ const crashMessage = ({ output, code, signal, error, cut }) => {
 /**
  * One run over a repo: the whole of what `npm test` prints and exits with.
  * @param {string[]} argv `[--] [--filter=<text>] [--pool=<n>] [suite paths...]`, or a
- *   worker's `--worker <suite> <start folder> <own ms, or empty> [<filter text>]`
+ *   worker's `--worker <suite> <start folder> <own ms, or empty> [<filter text, empty for names sent as a message>]`
  * @returns {Promise<void>}
  */
 export const main = async (argv) => {
@@ -305,8 +310,8 @@ export const main = async (argv) => {
   // The file a root run names for a package's no-match line, taken out alike.
   const noMatchFile = process.env.WORKKIT_TEST_NO_MATCH;
   delete process.env.WORKKIT_TEST_NO_MATCH;
-  // The file npm's script shell names for what ended green on this code, taken out
-  // alike, so no suite and no package's run leaves anything out by it.
+  // The file npm's script shell names for what ended green on this code, taken out alike, so
+  // no suite and, unless other computers share it, no package's run leaves anything out by it.
   const doneFile = process.env.WORKKIT_TEST_DONE;
   delete process.env.WORKKIT_TEST_DONE;
   // The file it names for the count of skipped cases, taken out alike: with none told, no later run is answered from this one.
@@ -328,7 +333,7 @@ export const main = async (argv) => {
     process.env[FILE_TIMEOUT_VAR] = argv[3];
     leaveShare();
     passRunFolder();
-    await runOne(argv[1], argv[2], argv[4] ?? null);
+    await runOne(argv[1], argv[2], argv[4] === '' ? (await once(process, 'message'))[0] : argv[4] ?? null);
     return;
   }
 
@@ -348,16 +353,27 @@ export const main = async (argv) => {
   const { root, filter } = args;
   // Ahead of the suites' search: a call that stops there has left its start in the file all the same.
   const done = doneSuites(doneFile, args);
-  const picked = startOf(args);
-  const toRun = (suite) => !done.isGreen('suite', suiteName(root, suite));
+  const width = widthOf(done);
+  const pool = args.pool ?? width;
+  const picked = takePart(root, startOf(args), done.part);
+  if (picked.line !== null) showLine(picked.line);
+  // How many cases of each suite in <dir> ran before, and how many this computer knows; a filter leaves some out itself.
+  const casesIn = (dir) => ({ ran: done.ranIn(dir), known: filter === null ? knownCases(dir) : {} });
+  const own = casesIn(root);
+  // A green end stands for a suite, or for a package, only where each of its suites ran as many as are known.
+  const isUneven = ({ ran, known }, names = Object.keys(known)) => names.some((name) => name in ran && name in known && ran[name] !== known[name]);
+  const toRun = (suite) => !done.isGreen('suite', suiteName(root, suite)) || isUneven(own, [suiteName(root, suite)]);
   const suites = picked.suites.filter(toRun);
   const serial = picked.serial.filter(toRun);
-  const packages = picked.packages.filter((pkg) => !done.isGreen('package', pkg.rel));
+  const packages = picked.packages.filter((pkg) => !done.isGreen('package', pkg.rel) || isUneven(casesIn(pkg.dir)));
   const timeouts = timeoutsOf(root, suites);
-  const share = joinShare(POOL);
+  const share = joinShare(width);
   // The folder the run's suites and packages share what they need in (lib/run-folder.js).
   openRunFolder();
-  const times = suiteTimes(root);
+  const times = suiteTimes(root, done.part?.times);
+  // What to keep of each suite that ran whole: its ms, as of each package, and how many cases it had.
+  const wholeMs = new Map();
+  const wholeCases = new Map();
 
   const suiteFailures = [];
   const skippedCases = [];
@@ -376,7 +392,12 @@ export const main = async (argv) => {
     if (filter !== null && res && res.passed + res.failed + res.skips.length === 0) return;
     reported++;
     timings.push({ rel, ms: outcome.ms });
-    if (done.note('suite', rel, endOf(res?.failed !== 0, res?.skips.length > 0))) turned.suite.push(rel);
+    if (outcome.ran === undefined) {
+      wholeMs.set(rel, outcome.ms);
+      // A red one may have ended before its last case, or a case before the ones inside it.
+      if (res?.failed === 0) wholeCases.set(rel, res.passed + res.failed + res.skips.length);
+    }
+    if (done.note('suite', rel, endOf(res?.failed !== 0, res?.skips.length > 0), res?.skips.map((s) => s.cases), outcome.ran ?? res?.passed)) turned.suite.push(rel);
     show(`\n▶ ${rel} (${secondsOf(outcome.ms)})\n${outcome.output}`);
     if (!res) {
       failed++;
@@ -397,15 +418,24 @@ export const main = async (argv) => {
   const packagesOut = picked.packages.length - packages.length;
   const someLeftOut = suitesOut + packagesOut > 0;
   if (someLeftOut) showLine(`${suitesOut} suites and ${packagesOut} packages were green on exactly this code in the run before, so they are left out`);
+  // What each suite that skipped cases on another computer has left to run here: those cases.
+  const casesLeft = new Map(suites.map((suite) => [suite, done.casesOf(suiteName(root, suite))]).filter(([, cases]) => cases !== null));
+  if (casesLeft.size > 0) showLine(`${casesLeft.size} suite${casesLeft.size === 1 ? ' runs' : 's run'} only the cases that were skipped there`);
   if (filter !== null) showLine(`filter: ${filter}`);
 
-  // The parallel wave: at most `--pool`'s width, else POOL, workers at a time, the
-  // slowest first where more than one runs, each block printed as its suite ends.
-  // Then the serial tail, one at a time, in the sorted list's order.
+  // The parallel wave: at most <pool> workers at a time, the slowest first where
+  // more than one runs, each block printed as its suite ends. Then the serial
+  // tail, one at a time, in the sorted list's order.
   const inSerial = new Set(serial);
   const wave = suites.filter((suite) => !inSerial.has(suite));
-  const startSuite = (suite) => runWorker(suite, args, timeouts.get(suite), memory.watch);
-  await inPool(args.pool > 1 ? times.slowestFirst(wave) : wave, args.pool, startSuite, report, share);
+  const startSuite = (suite) => {
+    const rel = suiteName(root, suite);
+    const run = (cases) => runWorker(suite, { root, filter: cases ?? filter }, timeouts.get(suite), memory.watch);
+    if (!casesLeft.has(suite) && !done.isGreen('suite', rel)) return run(null);
+    const left = { cases: casesLeft.get(suite) ?? [], ran: own.ran[rel], known: own.known[rel] };
+    return casesFirst(rel, left, run, (line) => { if (!stopping) showLine(line); });
+  };
+  await inPool(pool > 1 ? times.slowestFirst(wave) : wave, pool, startSuite, report, share);
 
   if (serial.length > 0) share.want(1);
   for (const suite of serial) {
@@ -441,20 +471,23 @@ export const main = async (argv) => {
   // killed later still leaves it. A run a signal is ending starts no more; its exit ends the wait.
   const startPackage = async (pkg) => {
     if (stopping) await new Promise(() => {});
-    const end = await runPackage(pkg, filter, { spawn, live });
+    const began = Date.now();
+    const end = await runPackage(pkg, filter, { spawn, live, doneFile: done.isShared ? doneFile : null });
+    // By a shared file the package may have left something out itself.
+    if (!done.isShared) wholeMs.set(pkg.rel, Date.now() - began);
     const outcome = packageOutcome(pkg.name, end);
     const ended = endOf(outcome.failure !== null, SKIP_LINE.test(stripVTControlCharacters(end.output)));
     if (ended === 'skips') skippingPackages++;
     if (!stopping && !end.noMatch && done.note('package', pkg.rel, ended)) turned.package.push(pkg.name);
     return { ...end, outcome };
   };
-  await inPool(packages, args.pool, startPackage, inOrder(packages, reportPackage), share);
+  await inPool(packages, pool, startPackage, inOrder(packages, reportPackage), share);
   // Every suite is over, so what they shared ends too; a signal's own end does it itself.
   if (!stopping) await endPrograms();
   if (stopping) return;
 
-  // A filtered suite's time is not its own, so it is not kept.
-  if (filter === null && timings.length > 0) times.keep(new Map(timings.map(({ rel, ms }) => [rel, ms])));
+  // A filtered suite's time and its cases are not its own, so they are not kept.
+  if (filter === null && wholeMs.size > 0) times.keep(wholeMs, wholeCases);
   const elapsed = secondsOf(Date.now() - start);
   const caseNote = skippedCases.length ? `, ${skippedCases.length} case${skippedCases.length === 1 ? '' : 's'} skipped` : '';
   const packageNote = rows.length ? `, ${rows.length} package${rows.length === 1 ? '' : 's'}` : '';

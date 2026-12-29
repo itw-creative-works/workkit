@@ -151,7 +151,7 @@ flowchart TB
 - Nothing in the copy is cleared or written through a link that leads out of it, so no live file is touched.
   - A changed path under such a link is skipped, since the link shows its live version.
   - A source path under one is a stop, exit 2: `red-proof: cannot name <path>: the copy links to the live folder there`.
-- The copy's command runs with a home of its own in the run folder, holding only a copy of git's user config, a copy of omega's list of brands, the browsers Puppeteer and Playwright downloaded and, on a Mac, an empty keychain; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry. `--live` keeps the real home.
+- The copy's command runs with a home of its own in the run folder, holding only a copy of git's user config, a copy of each file `proof.homeFiles` names, the browsers Puppeteer and Playwright downloaded and, on a Mac, an empty keychain; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry. `--live` keeps the real home.
 - A repo with no snapshot exits 2 with `red-proof: not runnable: no snapshot for this repo (the claim to status:building takes it); --head proves red against the last commit`; the `--head` form reads none (below).
 - A snapshot whose `head` or `paths` cannot be read exits 2 with `red-proof: the snapshot at <snap> records no head or no paths`, with `--live` too.
 - A run marks the snapshot it reads as used until its copy is filled or, with `--live`, its versions are swapped in, so no claim or cleanup takes the snapshot away meanwhile (`hooks.md` § `workflow:snapshot`, the use marks).
@@ -392,6 +392,10 @@ flowchart TB
 
 ### Watching a run
 
+- **A test run starts at once.** No chat and no agent waits for a quieter computer: no loop on the load, no calm minutes, no queue or lock of its own.
+  - What a run needs from the runs beside it is the runner's business: they share the cores, and none waits for another (`tests.md` § The kit's runner, the share).
+  - One thing alone holds a run, and it answers at once: the full-suite hold (`project-state.md` § The proof).
+  - A run that ends red because another run took a port, or because something started slowly, is run again, once. After a root run, on the same code, only what was red runs (`project-state.md` § The proof).
 - A run the manager starts in the background, a lane or a build, is one the supervisor reads through `workkit supervise -- <command>`, never a bare background command; a test run is a worker's (§ File-handoff convention, the handoff table).
 - Any `npm test` npm's script shell runs, the root's and a narrowed `npm test -- <files>` alike, `workkit test` and `workkit prove` are supervised runs already.
   - Wrapping one in `workkit supervise` changes nothing: it runs inside that one supervised run (`workflow/README.md`, the `supervise.js` entry).

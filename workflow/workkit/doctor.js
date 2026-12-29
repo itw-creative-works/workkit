@@ -16,6 +16,7 @@ const { checkGh, repoState, warnUnreadable } = require('./install');
 const { scriptShell } = require('./npm-shell');
 const { reportAllowRules } = require('./allow');
 const { identityReport } = require('./identity');
+const { reportCloudTests } = require('./cloud-tests');
 const { secretsReport } = require('./secrets');
 const { reportGlobals } = require('./roster');
 const { cloudNa, gitHooksLine, homeReady } = require('./setup');
@@ -41,6 +42,7 @@ const machine = async (kit) => {
   attention += reportAllowRules(kit);
   attention += reportSchedule(kit);
   attention += await identityReport(kit, 'machine');
+  attention += await reportCloudTests(kit);
   reportGlobals(kit);
   return attention;
 };

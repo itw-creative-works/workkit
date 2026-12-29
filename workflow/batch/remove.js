@@ -3,6 +3,7 @@
 // of the plan, a batch left empty with them. An issue the plan does not hold
 // is said and passed over, so running it twice equals running it once.
 
+const { unreadPathStop } = require('../lib/platform');
 const { sayAs } = require('../lib/say');
 const { planCall, issuesOf } = require('./lib');
 const { verbFolder } = require('../work/lib');
@@ -49,5 +50,5 @@ const main = async (args) => {
 };
 
 if (require.main === module) {
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => { process.exitCode = unreadPathStop(err); });
 }

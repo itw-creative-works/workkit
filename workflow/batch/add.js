@@ -7,6 +7,7 @@
 // (admit), then the batch's status set from GitHub (planCaughtUp). One refusal refuses the call; before any read, so
 // does a settings fault (capsAt) or a passed cap (capRefusal), and under the plan lock another plan's issue (elsewhereOf).
 
+const { unreadPathStop } = require('../lib/platform');
 const { sayAs } = require('../lib/say');
 const { settingsAt, faultsAt } = require('../lib/settings');
 const {
@@ -228,5 +229,5 @@ const main = async (args) => {
 };
 
 if (require.main === module) {
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => { process.exitCode = unreadPathStop(err); });
 }

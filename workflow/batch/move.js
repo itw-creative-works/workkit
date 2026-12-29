@@ -7,6 +7,7 @@
 // batch already there changes nothing. A move that changed the order blanks the session's list, so the
 // next number comes from a new `show`.
 
+const { unreadPathStop } = require('../lib/platform');
 const { sayAs } = require('../lib/say');
 const {
   planCall, refusedCall, isBatchNumber, shownBatch,
@@ -84,5 +85,5 @@ const main = async (args) => {
 };
 
 if (require.main === module) {
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => { process.exitCode = unreadPathStop(err); });
 }

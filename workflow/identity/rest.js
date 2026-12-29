@@ -8,7 +8,7 @@
 const fs = require('fs');
 const { handOver } = require('./shim');
 const { spawnSync } = require('../lib/run');
-const { bounded } = require('../lib/bounded');
+const { bounded, ghTimeout } = require('../lib/bounded');
 const { writeErr } = require('../lib/say');
 const {
   subAt, subOf, flagWord, asksHelp,
@@ -576,16 +576,17 @@ const labelEdit = (ctx, argv) => {
 };
 
 /**
- * A GET's JSON as its own bounded child (GH_TIMEOUT_MS), so many run at once. A non-zero exit throws GhFailure,
- * a run past the bound naming it.
- * @param {{gh: string, env?: object}} ctx
+ * A GET's JSON as its own bounded child (ghTimeout, GH_TIMEOUT_MS by default), so many run at once. A non-zero
+ * exit throws GhFailure, a run past the bound naming it.
+ * @param {{gh: string, env: object}} ctx
  * @param {string} route
  * @param {string[]} [extra]
  * @returns {Promise<any>}
  */
 const getAsync = async (ctx, route, extra = []) => {
-  const r = await bounded(ctx.gh, ['api', route, ...extra], { bound: GH_TIMEOUT_MS, env: ctx.env });
-  const read = boundedGh(r, GH_TIMEOUT_MS);
+  const bound = ghTimeout(ctx.env, GH_TIMEOUT_MS);
+  const r = await bounded(ctx.gh, ['api', route, ...extra], { bound, env: ctx.env });
+  const read = boundedGh(r, bound);
   if (!read.ok) throw new GhFailure({ status: r.status, stdout: read.stdout, stderr: read.stderr.endsWith('\n') ? read.stderr : `${read.stderr}\n` });
   return JSON.parse(read.stdout);
 };

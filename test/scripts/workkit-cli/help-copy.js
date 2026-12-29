@@ -44,6 +44,10 @@ const HELP_SETUP = `  setup                from zero on this machine: the plugin
                        is Claude or unset, the workkit and gh symlinks and
                        npm's script-shell; every other step is a
                        not-applicable line, asking nothing
+  setup --cloud-tests  set up the cloud that long test runs go to, once: it
+                       opens the page, says what to do there one step at a
+                       time, tries it, and keeps what starts it in
+                       ~/.workkit/cloud. At a terminal alone
 `;
 
 const HELP_NOTE = `  note <text...>       append one bullet to the nearest capture file, or file it
@@ -86,7 +90,7 @@ ${HELP_SETUP}  update [--auto]      re-run the machine-side installs: the engine
                        hook runs once a day
   doctor               report what is set up, what has drifted, and the command
                        that fixes anything out of reach
-  publish              build the dashboard and publish it from the home repo
+  publish [--quiet]    build the dashboard and publish it from the home repo
                        (the daily job does this after the morning brief)
   brief [--local]      ask for today's brief now: the same cloud run the 9am
                        schedule dispatches. --local runs the local morning
@@ -107,9 +111,11 @@ ${HELP_SETUP}  update [--auto]      re-run the machine-side installs: the engine
                        or nogit
   repos                print the opted-in repos on this machine's roster, one
                        absolute path per line; changes nothing
-${HELP_NOTE}  test [paths] [--filter=<text>] [--pool=<n>]
+${HELP_NOTE}  test [paths] [--filter=<text>] [--pool=<n>] [--cloud|--local]
                        hand the paths and the flags to this repo's npm test, run
-                       at its root, so the script shell records the run
+                       at its root, so the script shell records the run. --cloud
+                       sends it to cloud sessions and --local keeps it here,
+                       whatever tests.cloud says
   tools                print each command this repo's suites name through
                        needs(), one per line, sorted, for a setup to install
 ${HELP_PROVE}  supervise -- <command> [args...]

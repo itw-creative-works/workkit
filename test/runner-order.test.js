@@ -11,15 +11,8 @@ const {
 } = require('./lib/harness');
 const { listsOf, marksOf } = require('./lib/run-lists');
 const {
-  SUITE, MEET, WORKERS, computer, mkWorld, runWith,
+  SUITE, MEET, WORKERS, computer, onAccount, timesIn, mkWorld, runWith,
 } = require('./lib/runner-world');
-const { cacheDirOf } = require('../hooks/mods/log.js');
-
-/** The env of a run that shares with no other going on, as the account whose home is `account`, on a computer wide enough for every case. */
-const onAccount = (account) => ({ WORKKIT_TEST_SHARE: mkTmp('runner-share-'), ...computer({ processors: 4, account }) });
-
-/** The folder of the times files under the home `account`. */
-const timesIn = (account) => path.normalize(`${cacheDirOf({ HOME: account })}/test-times`);
 
 /** A suite whose one case writes `name` down as it starts, then runs `body` on its context `t`. */
 const starts = (name, body = '') => SUITE(`${MEET}

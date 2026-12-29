@@ -1,8 +1,9 @@
 /**
  * workflow/lib/flows.js: the questions asked at a terminal: whether one is
- * there, a yes or no, the Enter gate before a browser opens, and a poll.
+ * there, a yes or no, a line, a line the terminal never shows, the Enter gate
+ * a step ends or a browser opens on, and a poll; and a text put on the clipboard.
  * Each takes `io`, `{ stdin, stderr }`, the process's own by default.
- * Usage: const { interactive, askYes, readLine, enterToOpen, opener, openUrl, poll } = require('../lib/flows');
+ * Usage: const { interactive, askYes, readLine, readHidden, waitForEnter, enterToOpen, opener, openUrl, copyText, poll } = require('../lib/flows');
  */
 
 const { onPath, spawnSync } = require('./run');
@@ -16,6 +17,9 @@ const IO = { stdin: process.stdin, stderr: process.stderr };
 
 // The answers askYes takes as yes.
 const YES = new Set(['y', 'Y', 'yes', 'YES']);
+
+// One key as a raw terminal sends it: a sequence (an arrow), a line end, or a character.
+const RAW_KEY = /\x1b(?:\[[0-?]*[ -/]*[@-~]|O[ -~])|\r\n?|[^]/gu;
 
 // What a stream holds past the last answer read from it, kept for the next
 // read, as a pipe keeps it.
@@ -35,9 +39,9 @@ const say = (io, text) => {
  * when the stream closes first, `{ timeout }` after <ms>. <pick> answers
  * `{ answer, rest }`, `answer` undefined to wait on with `rest` kept.
  * @param {import('stream').Readable} stdin
- * @param {(text: string) => {answer?: string, rest: string}} pick
+ * @param {(text: string) => {answer?: *, rest: string}} pick
  * @param {number} [ms]
- * @returns {Promise<{answer?: string, end?: boolean, timeout?: boolean}>}
+ * @returns {Promise<{answer?: *, end?: boolean, timeout?: boolean}>}
  */
 const take = (stdin, pick, ms) => new Promise((resolve) => {
   let held = unread.get(stdin) ?? '';
@@ -97,6 +101,66 @@ const readLine = async (io = IO) => {
     return line(text);
   });
   return read.end ? line(`${seen}\n`).answer : read.answer;
+};
+
+/** Whether <stdin> is a terminal that can be put in raw mode, where nothing typed is shown and no key ends the process. */
+const canBeRaw = (stdin) => Boolean(stdin.isTTY) && typeof stdin.setRawMode === 'function';
+
+/** What <read> answers with <stdin> in raw mode where it can be, its mode put back whatever <read> did. */
+const inRawMode = async (stdin, read) => {
+  if (!canBeRaw(stdin)) return read();
+  const was = stdin.isRaw;
+  stdin.setRawMode(true);
+  try {
+    return await read();
+  } finally {
+    stdin.setRawMode(was);
+  }
+};
+
+/** A raw terminal's Ctrl-C raised as the terminal would: on the process group, on Windows this process alone. */
+const raiseTyped = () => process.kill(process.platform === 'win32' ? process.pid : 0, 'SIGINT');
+
+/**
+ * One line of a raw terminal, read from its keys each time more came, so a paste
+ * may come in pieces: Enter ends it, Backspace takes one character back, Ctrl-D is
+ * no line and Ctrl-C an interrupt. Every other control key and sequence is dropped.
+ */
+const hiddenLine = (text) => {
+  const typed = [];
+  for (const { 0: pressed, index } of text.matchAll(RAW_KEY)) {
+    const rest = text.slice(index + pressed.length);
+    if (pressed === '\x03') return { answer: { isInterrupt: true }, rest: '' };
+    if (pressed === '\x04') return { answer: { line: '' }, rest };
+    if (/^[\r\n]/.test(pressed)) return { answer: { line: typed.join('').trim() }, rest };
+    if (pressed === '\x7f' || pressed === '\b') typed.pop();
+    else if (pressed >= ' ') typed.push(pressed);
+  }
+  return { rest: text };
+};
+
+/**
+ * <prompt> on stderr, then one line read that the terminal never shows, for a
+ * secret: raw from before the prompt, so what comes after it is not echoed. A
+ * typed Ctrl-C goes on as one once the terminal's mode is back; at INT and TERM
+ * Node puts it back itself. A stdin with no raw mode is read as readLine reads it.
+ * @param {string} prompt
+ * @param {{stdin: object, stderr: object}} [io]
+ * @returns {Promise<string>} the line trimmed, '' for Ctrl-D, a closed stdin and an interrupt the process outlived
+ */
+const readHidden = async (prompt, io = IO) => {
+  if (!canBeRaw(io.stdin)) {
+    say(io, prompt);
+    return readLine(io);
+  }
+  const read = await inRawMode(io.stdin, () => {
+    say(io, prompt);
+    return take(io.stdin, hiddenLine);
+  });
+  // The key that ended the line was not shown either.
+  say(io, '\n');
+  if (read.answer?.isInterrupt) raiseTyped();
+  return read.answer?.line ?? '';
 };
 
 /**
@@ -168,8 +232,33 @@ const openUrl = (url, io = IO) => {
 };
 
 /**
- * <what> and the URL on stderr, the green `?` Enter gate
- * naming <label>, one line read whatever it holds, then openUrl.
+ * The green `?` Enter gate on stderr, then one line read whatever it holds.
+ * @param {string} prompt what Enter does or says, `Press Enter once it is on`
+ * @param {{stdin: object, stderr: object}} [io]
+ */
+const waitForEnter = async (prompt, io = IO) => {
+  say(io, `${painted('?', 'GREEN')} ${prompt}... `);
+  await take(io.stdin, line);
+};
+
+// The programs that put their stdin on the clipboard, by system, the first one here that works.
+const CLIPBOARDS = {
+  darwin: [['pbcopy']],
+  win32: [['clip']],
+  linux: [['wl-copy'], ['xclip', '-selection', 'clipboard']],
+};
+
+/**
+ * <text> put on this machine's clipboard.
+ * @param {string} text plain ASCII, since Windows' `clip` reads no other alike
+ * @returns {boolean} false where no program here takes it
+ */
+const copyText = (text) => (CLIPBOARDS[process.platform] ?? CLIPBOARDS.linux).some(([name, ...args]) => (
+  onPath(name) && spawnSync(name, args, { input: text, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true }).status === 0
+));
+
+/**
+ * <what> and the URL on stderr, the Enter gate naming <label>, then openUrl.
  * @param {string} url
  * @param {string} label what the URL is, in the gate's words
  * @param {string} what what to do there
@@ -178,8 +267,7 @@ const openUrl = (url, io = IO) => {
  */
 const enterToOpen = async (url, label, what, io = IO) => {
   say(io, `\n${indent()}${what}\n${indent()}URL: ${painted(url, 'CYAN')}\n\n`);
-  say(io, `${painted('?', 'GREEN')} Press Enter to open ${label} in your browser... `);
-  await take(io.stdin, line);
+  await waitForEnter(`Press Enter to open ${label} in your browser`, io);
   return openUrl(url, io);
 };
 
@@ -189,16 +277,9 @@ const enterToOpen = async (url, label, what, io = IO) => {
  * @returns {Promise<'enter'|'s'|'int'|'timeout'>}
  */
 const keyWithin = async (stdin, ms) => {
-  const raw = Boolean(stdin.isTTY) && typeof stdin.setRawMode === 'function';
-  const was = raw && stdin.isRaw;
-  if (raw) stdin.setRawMode(true);
-  try {
-    const read = await take(stdin, key, ms);
-    if (read.end) return 's';
-    return read.timeout ? 'timeout' : read.answer;
-  } finally {
-    if (raw) stdin.setRawMode(was);
-  }
+  const read = await inRawMode(stdin, () => take(stdin, key, ms));
+  if (read.end) return 's';
+  return read.timeout ? 'timeout' : read.answer;
 };
 
 /**
@@ -215,13 +296,11 @@ const keyWithin = async (stdin, ms) => {
 const poll = async (message, ms, check, io = IO) => {
   say(io, `\n${indent()}${painted('(enter)=check now, (s)=skip', 'DIM')}\n\n`);
   let stop = null;
-  // A real SIGINT is raised again on this process, as the trap does; a raw
-  // terminal's Ctrl-C goes to the process group, as the terminal sends it.
-  const interrupt = (target = process.pid) => {
+  // A real SIGINT is raised again on this process, as the trap does.
+  const onSigint = () => {
     stop?.();
-    process.kill(target, 'SIGINT');
+    process.kill(process.pid, 'SIGINT');
   };
-  const onSigint = () => interrupt();
   process.once('SIGINT', onSigint);
   try {
     for (;;) {
@@ -233,7 +312,7 @@ const poll = async (message, ms, check, io = IO) => {
       stop = null;
       if (pressed === 'int') {
         process.off('SIGINT', onSigint);
-        interrupt(process.platform === 'win32' ? process.pid : 0);
+        raiseTyped();
         return false;
       }
       if (pressed === 's') return false;
@@ -244,5 +323,5 @@ const poll = async (message, ms, check, io = IO) => {
 };
 
 module.exports = {
-  interactive, askYes, readLine, enterToOpen, opener, openUrl, poll,
+  interactive, askYes, readLine, readHidden, waitForEnter, enterToOpen, opener, openUrl, copyText, poll,
 };

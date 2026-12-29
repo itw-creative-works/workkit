@@ -53,7 +53,7 @@ const SAVED_ID = /^\d{8}T\d{9}Z-\d+$/;
 /**
  * A test run's id, `<start>-<pid>`, the end of its saved log's name: its start in UTC as `20261204T101530123Z`, so names sort by it.
  * @param {Date} started
- * @param {number} pid the call's, the slot of a narrowed run
+ * @param {number|string} pid the call's, the slot of a narrowed run; for a run in the cloud six hex digits (workflow/cloud/names.js)
  * @returns {string}
  */
 export const savedRunId = (started, pid) => `${started.toISOString().replace(/[-:.]/g, '')}-${pid}`;

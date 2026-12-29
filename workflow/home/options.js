@@ -7,17 +7,14 @@
 
 const fs = require('fs');
 const path = require('path');
-const { isPlain } = require('../../hooks/mods/settings.js');
 const { chomp } = require('../../hooks/mods/text.js');
 const { siteOption, homeSlug } = require('../lib/settings');
 const { userDir, towerDir, USER_SETTINGS_SEED } = require('../user-dir');
 const { gitIn, currentBranch } = require('../lib/git');
 const { repoSlug } = require('../lib/repo');
 const { slugFromRemote } = require('../slug');
-const {
-  isFile, takeLock, dropLock, stateLockPath,
-} = require('../lib/lock');
-const { editJson } = require('../lib/write');
+const { isFile } = require('../lib/lock');
+const { writeOption } = require('../lib/option');
 const { physical } = require('../lib/link');
 
 // Pages serves this branch's root, so no build output is committed as source.
@@ -83,13 +80,6 @@ const siteSidebar = () => siteOption('sidebar');
  */
 const homeBranch = () => currentBranch(towerDir()) ?? 'main';
 
-/** The settings' value with `site.repo` set, as jq's `.site = ((.site // {}) + { repo: $s })`. */
-const withRepo = (value, repo) => {
-  const site = value.site === null || value.site === undefined || value.site === false ? {} : value.site;
-  if (!isPlain(site)) throw new TypeError('settings: site is not an object');
-  return { ...value, site: { ...site, repo } };
-};
-
 /**
  * The one key a machine writes in the hand-edited settings, under the state
  * lock. A missing file is seeded as the heal seeds it first.
@@ -106,11 +96,7 @@ const setSlug = async (repo) => {
       return false;
     }
   }
-  const lock = stateLockPath(userDir());
-  const locked = await takeLock(lock);
-  const written = editJson(file, (value) => withRepo(value, repo));
-  if (locked) dropLock(lock);
-  return written;
+  return writeOption(userDir(), ['site', 'repo'], repo);
 };
 
 /**

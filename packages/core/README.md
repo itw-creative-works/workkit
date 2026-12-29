@@ -46,9 +46,10 @@ npm i -D workkit-core
   - A suite's printed name is its path from the start folder, with `/` on every platform (`test/hooks/x.test.js`).
 - The suites that run side by side, the parallel wave, start by how long each last took, the longest first, a suite with no time before them all. At `--pool=1` the order is by name.
   - A suite's block prints whole as soon as it ends, under its name and its time, `▶ test/x.test.js (1.2s)`. The failures and the skipped cases below the totals are listed by suite name.
-  - Each run keeps its suites' times in `~/.cache/workkit/test-times/<package name>.json` (the folder's name where there is none), one write at its end. A run under `--filter` writes none, and one with `WORKKIT_TEST_SHARE=off` neither reads nor writes them.
+  - Each run keeps the times of its suites, and of its workspace packages by their folders, in `~/.cache/workkit/test-times/<package name>.json` (the folder's name where there is none), one write at its end. A run under `--filter` writes none, and one with `WORKKIT_TEST_SHARE=off` neither reads nor writes them.
+    - Beside them it keeps how many cases each suite had when it last ran whole and green, by which a run in cloud sessions finds one that only this computer has.
 - A suite named `*.serial.test.js` (`.mjs` and `.cjs` too) runs alone, after the parallel wave: the serial suites run one at a time, in sorted order, whatever the width `--pool` sets.
-- The runner runs Node suites and nothing else, and reads no list file. A case that must not run on a machine skips itself in its own suite.
+- The runner runs Node suites and nothing else, and reads no list file. A case that must not run on a machine skips itself in its own suite, each by a `skip` value of its own.
 - A path after `--` is read from the start folder too, a `\` in it read as `/`: a suite file, or a folder naming every suite under it by the bare run's rule.
   - A folder named beside a path inside it steps aside, so only the inner path's suites run: `workkit test dist-test dist-test/a.test.js` runs `dist-test/a.test.js` alone, whatever the order, for a tracked folder or a git-ignored one at any depth.
     - So `npm test -- <file>` narrows a test script that names a folder (`"test": "<build> && workkit test dist-test"`).
@@ -121,10 +122,13 @@ toolCase('the end-to-end run', process.execPath, ['e2e/run.js']);
   - The runner looks every 2 seconds (every 10 on Windows) at the memory of each worker's process group and the output it holds for it. One past the limit is ended as a timeout ends it, and the run goes on; where no look could be made, a line after the totals says so.
     - Its file is one failure, `run <suite>`: `took more than <n> MB of memory (<m> MB seen); last output: ...`, and its block holds the last 1 MB of its output.
   - A child the suite starts detached leads its own group, so it is not counted. How the looking works and what it costs: [docs/tests.md](https://github.com/itw-creative-works/workkit/blob/main/docs/tests.md), § The kit's runner.
-- `WORKKIT_TEST_DONE=<file>`, which the workkit plugin's script shell sets for a bare `npm test` in a Claude Code session, names the file of what ended green on exactly this code since its last full green run.
+- `WORKKIT_TEST_DONE=<file>`, which the workkit plugin's script shell sets for a bare `npm test` in a Claude Code session, names the file of what ended green on exactly this code since its last full green run. It sets one for each run that goes to cloud sessions too.
   - The run leaves those suites and workspace packages out, says so first, and adds each one it runs as it ends; one that skipped a case is not green there, so it runs again. One that was red before and is green now is named after the totals: `red before, green now with no change: <suite or package>`.
   - A script may call the runner several times: a call under another variable, filter, folder or Node version goes on from its own ends. Two calls alike in all of these cannot be told apart, so each of them runs everything.
-  - The runner takes the variable out of its environment at its start, so no suite and no package's run reads it. Unset, the run is whole.
+  - A run in cloud sessions shares such a file between computers. Each session runs its part of the suites and packages, two per core at once with no `--pool`; here a suite then runs only the cases it skipped there, and each package gets the file too.
+    - A suite with another number of cases there than its last whole green run here had runs whole, since a case registered only here leaves no other trace: `<suite>: 12 cases ran there and 15 are known here, so the whole file runs`.
+    - The file, the parts and what of them runs here: [docs/tests.md](https://github.com/itw-creative-works/workkit/blob/main/docs/tests.md), § The kit's runner and § A run in the cloud.
+  - The runner takes the variable out of its environment at its start, so no suite reads it, and no package's run any but a shared one. Unset, the run is whole.
 - `WORKKIT_TEST_SUMMARY=<file>`, which `workkit proof red` sets for its command and a root run sets for each workspace package it starts, has the run add one line to that file on every exit it makes itself: `{"passed":<n>,"failed":<n>}`, the totals line's counts, the packages' included.
   - A forced end (`SIGKILL`, any signal on Windows) writes none.
   - A run that stops before any suite ran writes both as 0. Unset, no file is written.
@@ -153,6 +157,8 @@ toolCase('the end-to-end run', process.execPath, ['e2e/run.js']);
 - A run a case starts (`workkit test` in a scratch folder) is a run of its own: the runner drops `NODE_TEST_CONTEXT`, under which Node's runner runs nothing.
   - A case that starts a suite file with `node <file>` passes an env without that variable.
 - Under Node's runner (`NODE_TEST_CONTEXT` set), a child a suite starts that would get the suite's stdout (`stdio: 'inherit'`, a `fork` with no `stdio`) gets its stderr, so its output never lands among the result frames Node reads; the library and the runner's preload both load that guard, and a child given a pipe or a file keeps it.
+- A git a suite starts runs with git's own `maintenance.auto` off, so a commit in a test's repo starts no `git maintenance` beside it. The library and the runner's preload both put it in the suite's environment, in the variables git reads (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`).
+  - It goes behind the settings already given there, once, and a `maintenance.auto` among them stands. A workspace package's `npm test` is started without it.
 
 ## The library
 
@@ -252,6 +258,7 @@ before(async () => {
     - For a group where `/proc` exists, each member it still shows follows, with its stat state: `; still in its group: <pid> (<state>), <pid> (<state>)`.
     - Both live in `test/lib/proc-state.js`, outside `workkit-core/test`: the text is `survivedText(who, pid, members)`, the members `groupMembers(pgid)`, `[{ pid, state }]`, empty without `/proc`.
   - `alive(pid)` is false for anything but a positive integer, and for a process that ended and is not yet collected. `groupLives(pid)` is false once every member of the group is.
+- `QUIET_GIT`: those three git variables holding `maintenance.auto` off, for an environment a suite builds from nothing (`{ ...QUIET_GIT, PATH }`).
 - Suite discovery: `findSuites(root, named)` (every suite under the start folder, absolute paths, sorted; `named`, absolute paths inside it, adds the suites under each one git ignores, as the run's paths do), `suiteName(root, file)` (its printed name), `POOL` (the width a run takes with no `--pool`, the machine's cores less one).
 - Another tool's run as one case: `toolCase(name, command, args, { cwd, env, skip })` registers one case, `name`, that starts the tool through `start`, detached, so ending it ends its whole process tree.
   - What is left of that tree once the tool ends is ended before the case reports. On Windows that end reaches no grandchild once the tool has exited, `start`'s `end()` limit ([docs/tests.md](https://github.com/itw-creative-works/workkit/blob/main/docs/tests.md), § The kit's runner).

@@ -262,6 +262,11 @@ describe('gh.js: the issues read', () => {
     assert.strictEqual(issuesReadBound(true), 70000);
   });
 
+  test('case 45: an issues read whose one request is bound to 700 ms is bound to 700, and in a cloud session to 9800, 14 times that', () => {
+    const { issuesReadBound } = mods('gh');
+    assert.deepStrictEqual([issuesReadBound(false, 700), issuesReadBound(true, 700)], [700, 9800]);
+  });
+
   test("readIssues gives a view that fails or does not parse the view's cause", async () => {
     const node = { comments: { totalCount: 101, nodes: [] } };
     const graphql = { ok: true, stdout: JSON.stringify({ data: { repository: { i0: node } } }), stderr: '' };

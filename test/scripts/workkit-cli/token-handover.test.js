@@ -52,10 +52,7 @@ describe('workkit setup: the token handover', () => {
     assert.strictEqual(calls[0].length, 1, 'with one argument, the page and nothing beside it');
     assert.ok(calls[0][0].endsWith('.html'), `under a name a browser will take: ${calls[0][0]}`);
     const page = world.openedPage();
-    // Windows carries no POSIX mode, so the file it reports says nothing about
-    // who can read the page: the question is asked where it can be answered.
-    if (IS_WINDOWS) await t.test('the page is readable by this user and nobody else', { skip: 'Windows keeps no POSIX file mode' });
-    else assert.strictEqual(page.mode, 0o600, 'the page is readable by this user and nobody else');
+    await t.test('the page is readable by this user and nobody else', { skip: IS_WINDOWS && 'Windows keeps no POSIX file mode' }, () => assert.strictEqual(page.mode, 0o600));
     assert.ok(page.text.includes(`${SETTINGS_URL}#token=${HANDOVER}`), `and redirects to Settings with the token in the fragment, got: ${page.text}`);
     assert.ok(!out.includes(HANDOVER), `no line of output carries the token, got: ${out}`);
     assert.ok(!fmtCalls(calls).includes(HANDOVER), `and no argument carries it either: ${fmtCalls(calls)}`);
@@ -198,6 +195,13 @@ describe('workkit setup: the token handover', () => {
     assert.match(said, /the token handover waits for a publish that finished/, `and the handover says what it waits for, got: ${said}`);
     assert.strictEqual(pagesPolls(world).length, 0, `Pages was never polled: ${fmtCalls(world.ghCalls())}`);
     cleanup(world.root); cleanup(kit);
+  });
+
+  test('workkit publish with a word it does not know ends with 2 and the usage line alone', () => {
+    const world = mkPagesWorld(PUBLISHED);
+    const { code, said } = runCli(world, ['publish', 'now']);
+    assert.deepStrictEqual([code, said.trim()], [2, 'usage: workkit publish [--quiet]']);
+    cleanup(world.root);
   });
 
   test('three empty reads end the wait, with both causes named', () => {

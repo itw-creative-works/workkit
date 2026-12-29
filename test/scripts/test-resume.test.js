@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test, before } = require('../lib/harness');
-const { IS_WINDOWS, samePath } = require('../lib/platform');
+const { IS_WINDOWS, jsPath, samePath } = require('../lib/platform');
 const { skipWithoutWrapper, repoSeed, assertRecord } = require('../lib/script-shell');
 const { treeHash } = require('../lib/suite-record');
 const {
@@ -31,6 +31,9 @@ const twoPackages = repoSeed({ private: true, workspaces: ['packages/*'], script
 const twoSuites = repoSeed({ scripts: { test: testScript('root') } }, {
   ...OPTED_IN, '.gitignore': 'local.json\n', 'local.json': 'one\n', ...suites('a', 'b'),
 });
+
+// Suites a and b beside a program package.json names.
+const oneProgram = repoSeed({ bin: 'cli.js', scripts: { test: testScript('root') } }, { ...OPTED_IN, 'cli.js': 'one', ...suites('a', 'b') });
 
 // Suites a and b under a script of two equal passes over them, the first of them only while no file beside the repo says to skip it.
 const twoPasses = repoSeed({ scripts: { test: passesScript([{ state: 'one', skip: 'skip-one' }, { state: 'two' }]) } }, { ...OPTED_IN, ...suites('a', 'b') });
@@ -174,6 +177,21 @@ describe('a full run after one that ended red or was stopped, on the same code',
     assertRun(last, ['a', 'b'], 0);
     assertNames(last, 'app.js');
     assertRecord(last.record, treeHash(w.repo), 'a full green run');
+  });
+
+  test('a program of the package edited for a second while b ran, then put back with its old time, and the run ended red: both run next', { skip: IS_WINDOWS && 'Windows keeps no mode' }, () => {
+    const w = mkRerunWorld(oneProgram);
+    const file = path.join(w.repo, 'cli.js');
+    fs.chmodSync(file, 0o755);
+    w.does('b', `const { mtime } = fs.statSync(${jsPath(file)}); fs.writeFileSync(${jsPath(file)}, '// between'); await new Promise((r) => { setTimeout(r, 1000); }); fs.writeFileSync(${jsPath(file)}, 'one'); fs.utimesSync(${jsPath(file)}, mtime, mtime);`, RED);
+    // The same for both runs, since the seal holds it.
+    const looks = { WORKKIT_CODE_LOOK_INTERVAL: '50' };
+    const red = w.call('', looks);
+    assertRun(red, ['a', 'b'], 1);
+    assertNames(red, 'cli.js');
+    assert.strictEqual(red.kept, false, 'the file of what ended green is gone');
+    w.does('b');
+    assertRun(w.call('', looks), ['a', 'b'], 0);
   });
 
   test('case 15: a run killed whole, its supervisor and its script shell first, while b runs, after a took a second: the next leaves a out and runs b, naming it as no red one, and the record\'s ms holds that second', { skip: NO_PID }, () => {

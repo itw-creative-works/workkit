@@ -5,6 +5,7 @@
 // **[<work> • Batch N/M • <name> • `<status>`]** line, after bringing the plan up to date from GitHub. The plan printed
 // is saved as this session's list (listOf), which every batch number it gives a verb is read from.
 
+const { unreadPathStop } = require('../lib/platform');
 const { sayAs } = require('../lib/say');
 const { planCall } = require('./lib');
 const { verbFolder } = require('../work/lib');
@@ -52,5 +53,5 @@ const main = async (args) => {
 };
 
 if (require.main === module) {
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => { process.exitCode = unreadPathStop(err); });
 }

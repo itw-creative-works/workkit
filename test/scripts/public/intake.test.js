@@ -129,10 +129,11 @@ describe('workkit public intake', () => {
     assert.ok(pub.labels.includes('status:inbox'), `the public issue carries status:inbox, got: ${pub.labels}`);
   });
 
-  test('a gh slower than the bound on its issue view of a report already filed: intake warns it was not fully taken in and exits 1, before the slow view answers', () => {
+  test('a gh slower than the bound on its issue view of a report already filed: intake warns it was not fully taken in and exits 1, before the slow view answers', (t) => {
     const filed = { number: 8, title: REPORT.title, body: `${publicLine(44)}\n\nThe report.`, labels: ['status:inbox'] };
-    const world = mkPublicWorld({ viewWaitMs: 10000, issues: { public: [REPORT], private: [PRIVATE_OPEN, filed] } });
-    const res = world.run(['intake']);
+    const world = mkPublicWorld({ held: true, issues: { public: [REPORT], private: [PRIVATE_OPEN, filed] } });
+    t.after(world.gh.release);
+    const res = world.run(['intake'], { WORKKIT_GH_TIMEOUT: '500' });
     assert.strictEqual(res.code, 1, `intake exits 1 (${said(res)})`);
     assert.ok(res.err.includes(`public: ${PUBLIC}#44 was not fully taken in`), said(res));
     assert.deepStrictEqual(world.gh.issue(PUBLIC, 44).labels, ['bug'], 'the public issue is not marked taken');

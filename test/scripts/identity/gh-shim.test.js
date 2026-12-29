@@ -15,7 +15,7 @@ const {
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, BASH, NO_RC, NODE_DIR, skipWithoutFileLink, skipWithoutCaughtSignal, skipWithoutModes, shellPath, gitPath, jsPath, which, spawnBash,
-  systemPathWith, joinPath, homeEnv, nodeTempEnv, basePathWithout, stubToolJs, samePath,
+  systemPathWith, joinPath, homeEnv, nodeTempEnv, basePathWithout, stubToolJs, linkTool, samePath,
 } = require('../../lib/platform');
 const { lockFile, NOT_WRITTEN, OPENS } = require('../../lib/ship-pass');
 const {
@@ -1670,8 +1670,14 @@ describe('identity/gh: the hand-over to the real gh', () => {
       const world = mkWorld();
       const dir = path.join(world.root, 'env-gh');
       fs.mkdirSync(dir);
-      // A real gh with no Node in it: a Node reads the --env-file on its own command line as it starts, emptying it.
-      fs.writeFileSync(path.join(dir, 'gh'), '#!/bin/sh\nfor last; do :; done\ncat "${last#--env-file=}"\n', { mode: 0o755 });
+      // A Node reads each --env-file on its command line as it starts, up to a `--`, and that empties it. So this stand-in's
+      // `#!` line ends in a `--`, which stubToolJs never writes. Its Node is a link beside it, a path with no space in it.
+      fs.writeFileSync(path.join(dir, 'gh'), [
+        `#!${linkTool(dir, process.execPath)} --`,
+        "const file = process.argv.at(-1).replace(/^--env-file=/, '');",
+        "process.stdout.write(require('fs').readFileSync(file, 'utf8'));",
+        '',
+      ].join('\n'), { mode: 0o755 });
       for (const flag of ['--env-file ', '--env-file=']) {
         const { code, stdout, stderr } = runShim(world, [], { extraDirs: [dir], script: `gh secret set ${flag}<(printf 'A=1\\nB=2\\n')` });
         assert.deepStrictEqual([code, stdout], [0, 'A=1\nB=2\n'], `${flag}(stderr: ${stderr.trim()})`);

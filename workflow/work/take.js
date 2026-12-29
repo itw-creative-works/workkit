@@ -5,7 +5,7 @@
 // folder, or on the owner's naming; a folder another chat holds is taken on the owner's naming alone.
 
 const { sayAs, writeOut } = require('../lib/say');
-const { nativePath } = require('../lib/platform');
+const { nativePath, unreadPathStop } = require('../lib/platform');
 const { lockBusy } = require('../batch/lib');
 const { chatCall, releasedLines, workRequest } = require('./lib');
 const { workNameRefusal } = require('../../hooks/mods/work.js');
@@ -53,5 +53,5 @@ const main = async (argv) => {
 };
 
 if (require.main === module) {
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => { process.exitCode = unreadPathStop(err); });
 }

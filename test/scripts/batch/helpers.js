@@ -79,19 +79,19 @@ const batchOf = (name, status, ...issues) => ({ name, status, issues });
  * A copied world: GitHub holding `issues` (`{ [slug]: fixtures }`, each label list as names), the slugs in
  * `unreadable` failing every issue read, each repo's plan file in its work folder WORK written from `plans` (`{ app, lib }`,
  * absent: no file; a string is the file's text as given), `app` and `lib` enabled on the machine's roster, `settings` the
- * keys `app`'s .workkit/settings.json holds beside its opt-in, and every issues read waiting `viewWaitMs`.
+ * keys `app`'s .workkit/settings.json holds beside its opt-in, and with `held` every issues read waiting for `gh.release()`.
  * @returns {object} `run(args, { cwd, session, env })` runs `workkit batch <args>`, `env` laid over the world's, from a
  *   repo's folder (`app` by default), a session holding the folder `hold` gave it, else its cwd repo's work folder; `startRun` without
- *   waiting, `show(opts)` is a run of `show` asserted to exit 0; `feed(request)` runs the hook's program from `app` (a string request as given, else its JSON), `startFeed` without waiting; `closeIssue(number)` closes that issue of `app` on GitHub, `relabel(number, { add, remove })` changes its labels;
+ *   waiting, `show(opts)` is a run of `show` asserted to exit 0; `feed(request, { env })` runs the hook's program from `app` (a string request as given, else its JSON), `startFeed` without waiting; `closeIssue(number)` closes that issue of `app` on GitHub, `relabel(number, { add, remove })` changes its labels;
  *   `plan(name)` (the stamps and each id left out), `ids(name)`, `planText(name)` read a plan back, `writePlan(plan, name)` writes one, `planFile(name)` its path;
  *   `hold(name, session)` writes that session's work marker holding repo `name`'s work folder, `folderOf(name)` that folder as a feed request names it; `listFile(session)`
  *   the file of that session's list, the terminal's for none; `holdLock(t)` is holdPlanLock under its env, `lockLeft()` whether the plan lock's folder is on disk
  */
 const mkBatchWorld = ({
-  issues = {}, unreadable = [], plans = {}, settings = null, viewWaitMs = 0,
+  issues = {}, unreadable = [], plans = {}, settings = null, held = false,
 } = {}) => {
   const world = mkWorkRepos({
-    prefix: 'wk-batch-', work: WORK, enabled: ['app', 'lib'], repos: Object.fromEntries([APP, LIB, PLAIN].map((slug) => [slug, issues[slug] || []])), unreadable, viewWaitMs,
+    prefix: 'wk-batch-', work: WORK, enabled: ['app', 'lib'], repos: Object.fromEntries([APP, LIB, PLAIN].map((slug) => [slug, issues[slug] || []])), unreadable, held,
   });
   const { roots, workflowHome, env, gh } = world;
   if (settings) fs.writeFileSync(path.join(roots.app, W, 'settings.json'), `${JSON.stringify({ enabled: true, ...settings }, null, 2)}\n`);
@@ -102,15 +102,15 @@ const mkBatchWorld = ({
   }
   const hold = (name, session = SESSION) => world.writeMarker(session, gitPath(workDir(roots[name])), true);
   // A session's run holds a work folder: the one hold() gave it, else the folder of the repo it runs in.
-  const held = (cwd, session) => {
+  const holding = (cwd, session) => {
     if (session && !fs.existsSync(world.markerPath(session))) hold(cwd, session);
     return { cwd: roots[cwd], session };
   };
-  const run = (args, { cwd = 'app', session = null, env: extra = {} } = {}) => world.run([CLI, 'batch', ...args], { ...held(cwd, session), env: extra });
-  const startRun = (args, { cwd = 'app', session = null } = {}) => world.start([CLI, 'batch', ...args], held(cwd, session));
+  const run = (args, { cwd = 'app', session = null, env: extra = {} } = {}) => world.run([CLI, 'batch', ...args], { ...holding(cwd, session), env: extra });
+  const startRun = (args, { cwd = 'app', session = null, env: extra = {} } = {}) => world.start([CLI, 'batch', ...args], { ...holding(cwd, session), env: extra });
   const requestArg = (request) => (typeof request === 'string' ? request : JSON.stringify(request));
-  const feed = (request) => world.run([FEED, requestArg(request)], { cwd: roots.app });
-  const startFeed = (request) => world.start([FEED, requestArg(request)], { cwd: roots.app });
+  const feed = (request, { env: extra = {} } = {}) => world.run([FEED, requestArg(request)], { cwd: roots.app, env: extra });
+  const startFeed = (request, { env: extra = {} } = {}) => world.start([FEED, requestArg(request)], { cwd: roots.app, env: extra });
   const planText = (name = 'app') => (fs.existsSync(planFile(name)) ? fs.readFileSync(planFile(name), 'utf8') : '');
   // An absent or empty file is the empty plan, as the Contract reads it.
   const filePlan = (name) => {

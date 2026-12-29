@@ -10,6 +10,7 @@
 {{task}}
 
 - Run each command below from the folder it names, in the foreground: one call per set, its timeout long enough to finish.
+- Start the first run at once. A red from a taken port or a slow start is run once more (`docs/agents.md` § Watching a run), and both results are reported.
 - Change no file: a red run is reported with its failing lines, never fixed.
 - Run nothing past the list.
 

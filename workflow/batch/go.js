@@ -8,6 +8,7 @@
 // status:inbox or one GitHub could not read (unspecced) is refused alone, exit 1, the rest started and
 // written with the catch-up; a call that starts nothing for such a refusal writes nothing. A recorded go is used up (usedGo).
 
+const { unreadPathStop } = require('../lib/platform');
 const { spawnSync } = require('../lib/run');
 const { ownRun } = require('../lib/run-id');
 const { sayAs } = require('../lib/say');
@@ -143,5 +144,5 @@ const main = async (args) => {
 };
 
 if (require.main === module) {
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => { process.exitCode = unreadPathStop(err); });
 }

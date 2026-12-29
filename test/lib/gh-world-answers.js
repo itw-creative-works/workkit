@@ -207,16 +207,25 @@ const record = (stateFile, kind, text) => {
   fs.writeFileSync(path.join(dir, `${String(process.hrtime.bigint()).padStart(20, '0')}-${process.pid}`), text);
 };
 
+/** Whether the case let the held reads go (`goFile` there) within `lifeMs`. */
+const letGo = ({ goFile, lifeMs }) => {
+  const lifeEnd = Date.now() + lifeMs;
+  while (!fs.existsSync(goFile)) {
+    if (Date.now() >= lifeEnd) return false;
+    pause(5);
+  }
+  return true;
+};
+
 /** One call against the state file at `stateFile`, the fake gh's answer: what it prints, and its exit code. */
 const answerWorld = (stateFile, argv) => {
-  const { viewWaitMs } = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-  // A slow issue read, an `issue view` or an `api graphql` issues read: a file of its own in `asked/` first, then
+  const { hold } = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  // A held issue read, an `issue view` or an `api graphql` issues read: a file of its own in `asked/` first, then
   // the wait, then one in `answered/` holding how many were asked by then; a call ended in its wait answers nothing.
   const command = `${argv[0]} ${argv[1]}`;
-  const slow = viewWaitMs > 0 && (command === 'issue view' || command === 'api graphql');
-  if (slow) {
+  if (hold && (command === 'issue view' || command === 'api graphql')) {
     record(stateFile, 'asked', JSON.stringify(argv));
-    pause(viewWaitMs);
+    if (!letGo(hold)) return 1;
     record(stateFile, 'answered', String(fs.readdirSync(path.join(path.dirname(stateFile), 'asked')).length));
   }
   // Its own file, so calls at once never lose one another's entry as a shared rewrite would.

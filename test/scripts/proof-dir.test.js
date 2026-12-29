@@ -2,7 +2,7 @@
 // new folder under proof/ in the kit's cache folder, first removing each run folder there last
 // changed over a day ago, save one that holds `live` (a --live run's only copy of the live files),
 // and save one a running process uses, its links unlinked first. proofBase names proof/ itself;
-// proofHome seeds a run's own home with git's user config, omega's list of brands, the caller's
+// proofHome seeds a run's own home with git's user config, the files proof.homeFiles names, the caller's
 // downloaded browsers (which folders: browsers.test.js) and, on a Mac, an empty keychain, and
 // proofEnv hands a command that home. In process, under a scratch HOME set before the module loads;
 // the sweep and proofHome under a world's env in a node of their own.
@@ -13,12 +13,13 @@ const assert = require('node:assert/strict');
 const {
   describe, test, mkTmp, run,
 } = require('../lib/harness');
-const { homeEnv, nodeHomeEnv, samePath } = require('../lib/platform');
+const { homeEnv, nodeHomeEnv, samePath, stubToolJs } = require('../lib/platform');
 const { proofBase, plantRun, daysAgo } = require('../lib/workflow-home');
 const { kitUnder } = require('../lib/kit-under');
 const { followingRemoval } = require('../lib/link-follow');
 const { treeOf } = require('../lib/red-snapshot');
 const { deadPid } = require('../lib/supervise');
+const { onPath } = require('../../workflow/lib/run');
 
 // A scratch HOME, and a machine folder outside it, for this process, set before
 // proof-dir.js loads, so no run folder lands in the machine's own cache.
@@ -28,7 +29,7 @@ Object.assign(process.env, homeEnv(HOME, { WORKKIT_USER_DIR: USER_DIR }));
 
 const kit = require('../../workflow/lib/proof-dir');
 
-// What proofHome puts in the home of a caller with no .config/git and no .omega; Library holds the keychain.
+// What proofHome puts in the home of a caller with no .config/git; Library holds the keychain.
 const SEEDED = process.platform === 'darwin' ? ['.gitconfig', 'Library'] : ['.gitconfig'];
 
 describe('proofDir', () => {
@@ -86,6 +87,13 @@ describe('proofDir', () => {
   });
 });
 
+/** A machine folder whose settings hold <proof>. */
+const userWith = (proof) => {
+  const dir = mkTmp('proof-dir-user-');
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ proof }));
+  return dir;
+};
+
 describe('proofHome', () => {
   test('a caller with XDG_CONFIG_HOME set: <dir>/home holds the caller\'s .gitconfig and no .config/git', () => {
     const caller = mkTmp('proof-dir-caller-');
@@ -123,22 +131,38 @@ describe('proofHome', () => {
     assert.strictEqual(fs.realpathSync(path.join(home, program)), fs.realpathSync(path.join(caller, program)), 'the program folder is the caller\'s');
   });
 
-  test('a caller with a .omega/brands.json and a key beside it, XDG_CONFIG_HOME unset or set: the home holds a copy of that file and nothing else of .omega', () => {
+  test('a file the machine\'s `proof.homeFiles` names, a key beside it, XDG_CONFIG_HOME unset or set: the home holds a copy of that file and nothing else of its folder; one that is not there is passed over', () => {
     const caller = mkTmp('proof-dir-caller-');
-    const brands = path.join('.omega', 'brands.json');
-    const listed = `${JSON.stringify({ parent: { root: path.join(caller, 'parent') } })}\n`;
-    fs.mkdirSync(path.join(caller, '.omega', 'router'), { recursive: true });
-    fs.writeFileSync(path.join(caller, brands), listed);
-    fs.writeFileSync(path.join(caller, '.omega', 'router', '.env'), 'SERVICE_KEY="kept-here"\n');
+    const named = path.join('.tool', 'list.json');
+    const listed = '{ "root": "/somewhere" }\n';
+    fs.mkdirSync(path.join(caller, '.tool', 'more'), { recursive: true });
+    fs.writeFileSync(path.join(caller, named), listed);
+    fs.writeFileSync(path.join(caller, '.tool', 'more', '.env'), 'SERVICE_KEY="kept-here"\n');
+    const user = userWith({ homeFiles: ['.tool/list.json', '.other/none.json'] });
     for (const XDG_CONFIG_HOME of [undefined, mkTmp('proof-dir-xdg-')]) {
-      const env = { ...process.env, ...nodeHomeEnv(caller), XDG_CONFIG_HOME };
+      const env = { ...process.env, ...nodeHomeEnv(caller), WORKKIT_USER_DIR: user, XDG_CONFIG_HOME };
       const [home] = kitUnder(env, 'proof-dir.js', 'proofHome', [[mkTmp('proof-dir-run-')]]);
       const shown = `XDG_CONFIG_HOME ${XDG_CONFIG_HOME ? 'set' : 'unset'}`;
-      assert.deepStrictEqual(treeOf(path.join(home, '.omega')), { 'brands.json': `file ${listed}` }, `${shown}: the file alone`);
-      fs.writeFileSync(path.join(home, brands), '{}\n');
-      assert.strictEqual(fs.readFileSync(path.join(caller, brands), 'utf8'), listed, `${shown}: a write there leaves the caller's file`);
+      assert.deepStrictEqual(treeOf(path.join(home, '.tool')), { 'list.json': `file ${listed}` }, `${shown}: the file alone`);
+      fs.writeFileSync(path.join(home, named), '{}\n');
+      assert.strictEqual(fs.readFileSync(path.join(caller, named), 'utf8'), listed, `${shown}: a write there leaves the caller's file`);
     }
   });
+});
+
+test('proofHome under a `proof.homeFiles` that is no list: it stops on the line naming the value, and makes no home', () => {
+  const dir = mkTmp('proof-dir-run-');
+  const env = { ...process.env, ...nodeHomeEnv(mkTmp('proof-dir-caller-')), WORKKIT_USER_DIR: userWith({ homeFiles: '.tool/list.json' }) };
+  assert.throws(() => kitUnder(env, 'proof-dir.js', 'proofHome', [[dir]]), /proof\.homeFiles must be a list of files below your home, each written from there \(got "\.tool\/list\.json"\)/);
+  assert.deepStrictEqual(fs.readdirSync(dir), []);
+});
+
+test('proofHome under a `proof.homeFiles` that names a folder: it stops on the line naming the setting and the folder, and makes no home', () => {
+  const [dir, caller] = [mkTmp('proof-dir-run-'), mkTmp('proof-dir-caller-')];
+  fs.mkdirSync(path.join(caller, '.tool'));
+  const env = { ...process.env, ...nodeHomeEnv(caller), WORKKIT_USER_DIR: userWith({ homeFiles: ['.tool'] }) };
+  assert.throws(() => kitUnder(env, 'proof-dir.js', 'proofHome', [[dir]]), /proof\.homeFiles names files, and \.tool is a folder/);
+  assert.deepStrictEqual(fs.readdirSync(dir), []);
 });
 
 describe('proofHome: the keychain', { skip: process.platform !== 'darwin' && 'a keychain is macOS only' }, () => {
@@ -211,7 +235,8 @@ describe('proofEnv', () => {
       PATH: process.env.PATH,
     };
     const before = { ...env };
-    assert.deepStrictEqual(kit.proofEnv(env, home), { HOME: home, USERPROFILE: home, PATH: process.env.PATH }, 'the command\'s env');
+    const own = { HOME: home, USERPROFILE: home, TRUST_STORES: 'none' };
+    assert.deepStrictEqual(kit.proofEnv(env, home), { ...own, PATH: process.env.PATH }, 'the command\'s env');
     assert.deepStrictEqual(env, before, 'the env handed in is untouched');
   });
 
@@ -219,5 +244,38 @@ describe('proofEnv', () => {
   test('a PUPPETEER_CACHE_DIR the caller set is handed on unchanged', () => {
     const { PUPPETEER_CACHE_DIR } = kit.proofEnv({ PUPPETEER_CACHE_DIR: '/a/cache' }, path.join(HOME, 'run', 'home'));
     assert.strictEqual(PUPPETEER_CACHE_DIR, '/a/cache', 'the caller\'s own choice');
+  });
+});
+
+describe('proofEnv: mkcert, the maker of local https certificates', { skip: process.platform === 'win32' && 'on Windows mkcert\'s folder is no part of the home' }, () => {
+  const FOLDER = process.platform === 'darwin' ? path.join('Library', 'Application Support', 'mkcert') : path.join('.local', 'share', 'mkcert');
+  const RUN_HOME = path.join(HOME, 'run', 'home');
+  /** The env of a caller with a home of its own, the folder mkcert keeps its root certificate in, which is there when <hasRoot>. */
+  const callerEnv = (hasRoot, more = {}) => {
+    const caller = mkTmp('proof-dir-caller-');
+    fs.mkdirSync(path.join(caller, FOLDER), { recursive: true });
+    if (hasRoot) fs.writeFileSync(path.join(caller, FOLDER, 'rootCA.pem'), 'a certificate\n');
+    return { ...process.env, ...nodeHomeEnv(caller), CAROOT: undefined, XDG_DATA_HOME: undefined, TRUST_STORES: undefined, ...more };
+  };
+
+  test('the caller\'s own root certificate serves the run: CAROOT is its folder; one the caller set stays, and a caller whose folder holds none gets none, so none is made there', () => {
+    const env = callerEnv(true);
+    assert.strictEqual(kit.proofEnv(env, RUN_HOME).CAROOT, path.join(env.HOME, FOLDER));
+    assert.strictEqual(kit.proofEnv(callerEnv(true, { CAROOT: '/a/root' }), RUN_HOME).CAROOT, '/a/root');
+    assert.strictEqual(kit.proofEnv(callerEnv(true, { XDG_DATA_HOME: '/a/data' }), RUN_HOME).CAROOT, undefined, 'mkcert finds it there by itself');
+    assert.strictEqual(kit.proofEnv(callerEnv(false), RUN_HOME).CAROOT, undefined);
+  });
+
+  test('a real `mkcert -install` in the run, of a caller with no root certificate: it ends well and never asks to be an administrator', { skip: onPath('mkcert') === null && 'mkcert is not installed' }, () => {
+    const bin = mkTmp('proof-dir-bin-');
+    const asked = path.join(bin, 'asked.log');
+    for (const name of ['sudo', 'security', 'keytool', 'certutil']) {
+      stubToolJs(bin, name, `require('fs').appendFileSync(${JSON.stringify(asked)}, '${name}\\n'); process.exit(1);`);
+    }
+    const home = mkTmp('proof-dir-home-');
+    const env = kit.proofEnv(callerEnv(false, { PATH: `${bin}${path.delimiter}${process.env.PATH}` }), home);
+    const res = run('mkcert', ['-install'], { env });
+    assert.strictEqual(fs.existsSync(asked), false, `it asked: ${fs.existsSync(asked) && fs.readFileSync(asked, 'utf8')}`);
+    assert.strictEqual(res.status, 0, `${res.stdout}${res.stderr}`);
   });
 });

@@ -1,11 +1,12 @@
 // The test library's one entry: Node's own case functions, `test` and `it`
 // behind the case timeout, the hooks (hook-order.js), the skip values `needs`
 // and `noDisplay`, and every concern file's exports. It loads stdout-guard.js
-// first, for its effect alone. AGENTS.md § Tests.
+// first, for its effect alone, and quiet-git.js for its own. AGENTS.md § Tests.
 
 import './stdout-guard.js';
 import { onPath } from './on-path.js';
 
+export { QUIET_GIT } from './quiet-git.js';
 export { describe, mock } from 'node:test';
 export { before, after, beforeEach, afterEach } from './hook-order.js';
 export { test, it } from './cases.js';

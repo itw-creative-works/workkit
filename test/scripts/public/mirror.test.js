@@ -73,15 +73,16 @@ describe('workkit public mirror', () => {
     for (const n of [44, 45, 46]) assert.deepStrictEqual(world.gh.issue(PUBLIC, n).labels.toSorted(), ['status:qa'], `#${n} carries the private status`);
   });
 
-  test('a gh slower than the bound on its issue view: mirror warns the status did not reach the public issue and exits 1, before the slow view answers', () => {
+  test('a gh slower than the bound on its issue view: mirror warns the status did not reach the public issue and exits 1, before the slow view answers', (t) => {
     const world = mkPublicWorld({
-      viewWaitMs: 10000,
+      held: true,
       issues: {
         private: [{ number: 12, body: `${publicLine(44)}\n\nThe fix.`, labels: ['status:qa'] }],
         public: [{ number: 44, labels: ['status:building'] }],
       },
     });
-    const res = world.run(['mirror', '12']);
+    t.after(world.gh.release);
+    const res = world.run(['mirror', '12'], { WORKKIT_GH_TIMEOUT: '500' });
     assert.strictEqual(res.code, 1, `mirror exits 1 (${said(res)})`);
     assert.ok(res.err.includes('public: the status of #12 did not reach its public issue'), said(res));
     assert.deepStrictEqual(world.gh.issue(PUBLIC, 44).labels, ['status:building'], 'the public label as it was');

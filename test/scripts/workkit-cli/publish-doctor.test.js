@@ -1,16 +1,18 @@
 // Tests for workflow/workkit.js: `publish`, `doctor` (the schedule on each
-// system among it, an incomplete kit, and on Windows the workkit.cmd and PATH
+// system among it, the task of the cloud tests, an incomplete kit, and on Windows the workkit.cmd and PATH
 // lines), and the output contract the two speak with `update --auto`.
 // The shared prologue is ./helpers.js.
 
 const path = require('path');
 const fs = require('fs');
 const assert = require('node:assert/strict');
-const { describe, test } = require('../../lib/harness');
-const { gitPath } = require('../../lib/platform');
+const { describe, test, before } = require('../../lib/harness');
+const { gitPath, joinPath, skipWithoutModes } = require('../../lib/platform');
 const { fmtCalls } = require('../../lib/argv-log');
+const { attentionCount } = require('../../lib/identity');
+const { makeGhStub } = require('../../lib/gh-stub');
 const {
-  LABEL, cleanup, mkWorld, runCli, mkRepo, mkPartialKit, mkSetupKit, signIn, signInEnv, mkScheduleKit, inNode, windowsForm,
+  LABEL, HOME, cleanup, mkWorld, runCli, mkRepo, mkPartialKit, mkSetupKit, signIn, signInEnv, mkScheduleKit, inNode, windowsForm,
   npmrcEnv, machineLinks, lines,
 } = require('./helpers');
 
@@ -153,6 +155,50 @@ describe('workkit doctor: the schedule on each system', () => {
     assert.ok(said.split('\n').some((l) => / schedule: the 9am job runs on macOS and Windows$/.test(l)), `the skip line, got: ${said}`);
     assert.deepStrictEqual(sched.runs(), [], `no installer run at all: ${fmtCalls(sched.runs())}`);
     cleanup(world.root); cleanup(sched.kit);
+  });
+});
+
+describe('workkit doctor: the cloud that long test runs go to', () => {
+  const TOKEN = 'a-token-for-nobody';
+  const FIX = '`workkit setup --cloud-tests`';
+
+  /** A machine whose `tests.cloud.when` is `when`, its task file of the mode `mode`, or none, its private home repo `repo`, or none: doctor's lines on it, and how many items it counts. */
+  const said = (when, mode, repo = HOME) => {
+    const world = mkWorld();
+    const gh = makeGhStub({ api: { [`GET repos/${HOME}`]: { body: { full_name: HOME, private: true } } } });
+    const cloud = path.join(world.workflowHome, 'cloud');
+    fs.mkdirSync(cloud, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(world.workflowHome, 'settings.json'), JSON.stringify({ site: { repo }, tests: { cloud: { when } } }));
+    if (mode) {
+      const file = path.join(cloud, 'test-task.json');
+      fs.writeFileSync(file, JSON.stringify({ url: 'https://api.anthropic.com/v1/claude_code/routines/trig_fixture/fire', token: TOKEN }));
+      fs.chmodSync(file, mode);
+    }
+    const res = doctorOn(world, process.platform, { env: { ...world.env, PATH: joinPath(gh.binDir, world.env.PATH) } });
+    assert.ok(!res.said.includes(TOKEN), `no line holds the token, got: ${res.said}`);
+    cleanup(world.root);
+    return { lines: lines(res.said).filter((line) => line.includes('cloud tests:')), attention: attentionCount(res.said) };
+  };
+
+  let none;
+  before(() => { none = said('never'); });
+
+  test('no line on `never` with no task; with one a good line; with a run that may go and none, one item that names the fix', () => {
+    const [good, missing] = [said('never', 0o600), said('busy')];
+    assert.deepStrictEqual([none, good, missing].map((one) => [one.lines.length, one.attention - none.attention]), [[0, 0], [1, 0], [1, 1]], JSON.stringify([none, good, missing]));
+    assert.ok(missing.lines[0].includes(FIX), missing.lines[0]);
+  });
+
+  test('with a task and no home repo named: one line with that fix', () => {
+    const { lines: [line, ...more] } = said('busy', 0o600, null);
+    assert.ok(line.includes('workkit setup --home'), line);
+    assert.deepStrictEqual(more, []);
+  });
+
+  test('a task file that others can read is one item, on `never` too', { skip: skipWithoutModes('a file has no mode of its own') }, () => {
+    const open = said('never', 0o644);
+    assert.deepStrictEqual([open.lines.length, open.attention - none.attention], [1, 1], JSON.stringify(open));
+    assert.ok(open.lines[0].includes('chmod 600'), open.lines[0]);
   });
 });
 

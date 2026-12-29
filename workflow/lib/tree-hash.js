@@ -3,6 +3,7 @@
 // workflow/lib/tree-hash.js: the one home of the tree ids the suite and package
 // records hold: the working tree's, a package's own (less the workspace packages
 // it cannot see, lib/workspaces.js), and the real index's, each less `.workkit`;
+// of the disk's whole tree, which a test run in the cloud sends (cloud/parcel.js);
 // and of what the disk holds unlike HEAD, which the review marker records (review/).
 // Run by the hooks (treeHash in hooks/mods/suite.js); npm's script shell
 // (script-shell.js) and workflow/prove.js require it.
@@ -14,10 +15,12 @@ const path = require('path');
 const { spawnSync } = require('./run');
 const { withScratch } = require('./scratch');
 
-/** git in the root, under `index` when given; its stdout as printed, or null when it fails. */
-const gitText = (root, args, index) => {
+/** git in the root, under `index` and with `input` on its stdin when given; its stdout as printed, or null when it fails. */
+const gitText = (root, args, index, input) => {
   const env = index ? { ...process.env, GIT_INDEX_FILE: index } : process.env;
-  const res = spawnSync('git', ['-C', root, ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const res = spawnSync('git', ['-C', root, ...args], {
+    env, input, encoding: 'utf8', stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'],
+  });
   return res.status === 0 ? String(res.stdout) : null;
 };
 
@@ -127,6 +130,23 @@ const treeId = (root, pkg) => inScratch((dir) => {
 });
 
 /**
+ * The disk's tree (diskIndex) with the tracked files under `.workkit` in it, for a computer that is to test the code
+ * (cloud/parcel.js). Any other file there is the kit's own state on this one, so it stays out.
+ * @param {string} root the repo root
+ * @returns {string|null} the id, null when it cannot be taken
+ */
+const diskTree = (root) => inScratch((dir) => {
+  const index = diskIndex(root, dir);
+  if (index === null) return null;
+  const kitFiles = (at) => gitText(root, ['ls-files', '-z', '--', '.workkit'], at)?.split('\0').filter(Boolean) ?? null;
+  const [all, tracked] = [kitFiles(index), kitFiles()];
+  if (all === null || tracked === null) return null;
+  const own = all.filter((rel) => !tracked.includes(rel));
+  if (gitText(root, ['update-index', '--force-remove', '-z', '--stdin'], index, own.join('\0')) === null) return null;
+  return git(root, ['write-tree'], index) || null;
+});
+
+/**
  * What the disk (diskIndex) holds unlike HEAD: each path changed, a rename as both
  * halves, every file with no commit yet; and what git would commit at each of those
  * and of `also`, as `<mode> <blob>`, or '' where git has no file there.
@@ -189,5 +209,5 @@ if (require.main === module) {
 }
 
 module.exports = {
-  treeId, indexTreeId, diskChange, copyIndex, writeTree,
+  treeId, diskTree, indexTreeId, diskChange, copyIndex, writeTree,
 };

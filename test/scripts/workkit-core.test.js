@@ -60,7 +60,7 @@ const DOOR_EXPORTS = [
   'mkTmp', 'seeded', 'sharedProgram', 'alive', 'readPid', 'run', 'start', 'endTree', 'endGroup', 'groupLives',
   'needs', 'noDisplay', 'SPAWN_TIMEOUT', 'SUITE_TIMEOUT', 'CASE_TIMEOUT', 'suiteTimeout',
   'CASE_INDENT', 'PIPE_GRACE_MS', 'POOL', 'WORKKIT_DIR', 'findSuites', 'modCase', 'toolCase', 'pidIn', 'waitTimedOut', 'suiteName',
-  'indentRest', 'indentWriter', 'EVENT_PREFIX', 'eventLine', 'parseEventLine', 'appCases',
+  'indentRest', 'indentWriter', 'EVENT_PREFIX', 'eventLine', 'parseEventLine', 'appCases', 'QUIET_GIT',
 ];
 
 const ran = (output, name) => linesOf(output).some((line) => line.includes(name));

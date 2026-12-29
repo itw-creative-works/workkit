@@ -2,9 +2,10 @@
 // workflow/lib/leftovers.js: the daily cleanup of what the kit left behind on
 // this machine, in every repo at once: the snapshots, the proof
 // runs, the temp folder, the roster repos' runs and temp files, the markers and
-// locks, and the session start's day folders. `start` runs it in the background
-// once a day, one at a time, its lines in ~/.workkit/logs/leftovers.log, which a
-// run that finished ends on `leftovers: exit <code>`.
+// locks, the session start's day folders, old test times, and the branches killed
+// cloud test runs left on the home repo. `start` runs it in the background once a
+// day, one at a time, its lines in ~/.workkit/logs/leftovers.log, which a run that
+// finished ends on `leftovers: exit <code>`.
 // Usage: node leftovers.js start | run
 
 const fs = require('fs');
@@ -29,6 +30,7 @@ const { home } = require('./records');
 const { rosterRoots, ROSTER_UNPARSED } = require('./settings');
 const { sweepRuns } = require('./proof-dir');
 const { sweepSnapshots } = require('./snapshot');
+const { sweepBranches } = require('../cloud/parcel');
 const { cacheDirOf } = require('../../hooks/mods/log.js');
 const { shellEnvOf } = require('../../hooks/mods/markers.js');
 const { STATE_DIR } = require('../../hooks/mods/settings.js');
@@ -93,9 +95,9 @@ const sweepWrites = (dir, say) => {
   for (const temp of leftTempsIn(dir)) clear(temp, 'its write was cut off', say);
 };
 
-/** The killed writes' temp files in the machine folder. */
+/** The killed writes' temp files in the machine folder, the two that hold a secret among them. */
 const sweepMachine = (say) => {
-  for (const dir of [home(), `${home()}/logs`, `${home()}/identity`]) sweepWrites(dir, say);
+  for (const dir of [home(), `${home()}/logs`, `${home()}/identity`, `${home()}/cloud`]) sweepWrites(dir, say);
 };
 
 /** Each roster repo's test runs and temp files. */
@@ -114,20 +116,29 @@ const sweepRepos = async (say) => {
   }
 };
 
-const OLD = `not written for ${MARKER_KEEP_DAYS} days`;
+const oldFor = (days) => `not written for ${days} days`;
+
+/** Each file in `dir` last written over that many days ago (removeOld). */
+const sweepOld = (dir, days, say) => {
+  for (const file of removeOld(dir, days)) say(removedLine(file, oldFor(days)));
+};
 
 /** The old marker files, and the lock folders nobody holds. */
 const sweepMarks = async (say) => {
-  for (const file of sweepMarkers(home())) say(removedLine(file, OLD));
+  for (const file of sweepMarkers(home())) say(removedLine(file, oldFor(MARKER_KEEP_DAYS)));
   for (const lock of await sweepLocks(home())) say(removedLine(lock, 'its run is gone'));
 };
 
 /** The session start's folders of one small file per repo: the heal's days, the inbox counts and the format look's marks. */
 const sweepDays = (say) => {
-  for (const dir of [healDayDir, inboxCacheDir, lookDir].map((dirIn) => dirIn(shellEnv()))) {
-    for (const file of removeOld(dir, MARKER_KEEP_DAYS)) say(removedLine(file, OLD));
-  }
+  for (const dirIn of [healDayDir, inboxCacheDir, lookDir]) sweepOld(dirIn(shellEnv()), MARKER_KEEP_DAYS, say);
 };
+
+// The times of a package tested again within a month still order its next run.
+const TIMES_KEEP_DAYS = 30;
+
+/** The old test times, one file per package: each folder a test makes and runs the runner in leaves one too. */
+const sweepTimes = (say) => sweepOld(`${cacheDirOf(shellEnv())}/test-times`, TIMES_KEEP_DAYS, say);
 
 // Each step, in order, with the words its failure names it by.
 const STEPS = [
@@ -138,6 +149,9 @@ const STEPS = [
   ['the repos', sweepRepos],
   ['the markers', sweepMarks],
   ['the day folders', sweepDays],
+  ['the test times', sweepTimes],
+  // The last, since it alone asks the network.
+  ['the branches of cloud test runs', (say) => sweepBranches(Date.now(), say)],
 ];
 
 /** Whether a run is going: its lock names a process still running, one still taking it included. */

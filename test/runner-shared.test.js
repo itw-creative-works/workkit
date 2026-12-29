@@ -18,7 +18,7 @@ const { skipWithoutNpm } = require('./lib/core-repo');
 const { coreBin } = require('./lib/workkit-bin');
 const { STAYS, reap } = require('./lib/supervise');
 const {
-  RUNNER, HARNESS, SUITE, mkWorld, runEnv,
+  RUNNER, HARNESS, SUITE, packageOf, mkWorld, runEnv,
 } = require('./lib/runner-world');
 
 // The world's own module, what its suites load: a line added to a file at the root and that file's lines, a hold
@@ -366,10 +366,7 @@ for (const [title, options] of [['no name', { command: '' }], ['a zero byte', { 
 
   // One package at a time, so a's run, whose suite started the site, has ended before b asks for it.
   test('two packages of a root run ask for the site, one after the other: one start, one answer, and it is gone after the run', { skip: skipWithoutNpm() }, async (t) => {
-    const pkg = (name) => ({
-      [`packages/${name}/package.json`]: { name, private: true, scripts: { test: 'workkit test' } },
-      [`packages/${name}/test/${name}.test.js`]: talks([name], { shared: '../../../shared' }),
-    });
+    const pkg = (name) => packageOf(name, { [name]: talks([name], { shared: '../../../shared' }) });
     const w = mkShared(t, { 'package.json': { name: 'root', private: true, workspaces: ['packages/*'] }, ...pkg('a'), ...pkg('b') });
     const { code, output } = await w.run(['--pool=1'], { bins: [coreBin()] });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);

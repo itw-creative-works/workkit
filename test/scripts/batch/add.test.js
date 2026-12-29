@@ -514,6 +514,26 @@ describe('workkit batch add: the plan caps', () => {
     assert.deepStrictEqual(world.gh.calls(), [], 'no gh call');
     assert.strictEqual(world.planText(), before, 'the plan file as it was');
   });
+
+  test('case 47: WORKKIT_GH_TIMEOUT=abc: add app#9 exits 1 with one line, the rule\'s, no gh call, nothing written', () => {
+    const world = mkBatchWorld({ issues: { [APP]: specced([1, 9]) }, plans: { app: { batches: [batchOf('one', 'waiting', issue(1))] } } });
+    const before = world.planText();
+    const res = world.run(addNew(NAME, '9'), { env: { WORKKIT_GH_TIMEOUT: 'abc' } });
+    assert.strictEqual(res.code, 1, `exit 1 (${said(res)})`);
+    assert.match(`${res.out}${res.err}`, /^.*WORKKIT_GH_TIMEOUT must be a positive whole number of milliseconds, got abc\n$/, 'the one line');
+    assert.deepStrictEqual(world.gh.calls(), [], 'no gh call');
+    assert.strictEqual(world.planText(), before, 'the plan file as it was');
+  });
+
+  test('WORKKIT_LOCK_TIMEOUT=abc: add app#9 exits 1 with one line, the rule\'s, no gh call, nothing written', () => {
+    const world = mkBatchWorld({ issues: { [APP]: specced([1, 9]) }, plans: { app: { batches: [batchOf('one', 'waiting', issue(1))] } } });
+    const before = world.planText();
+    const res = world.run(addNew(NAME, '9'), { env: { WORKKIT_LOCK_TIMEOUT: 'abc' } });
+    assert.strictEqual(res.code, 1, `exit 1 (${said(res)})`);
+    assert.match(`${res.out}${res.err}`, /^.*WORKKIT_LOCK_TIMEOUT must be a positive whole number of milliseconds, got abc\n$/, 'the one line');
+    assert.deepStrictEqual(world.gh.calls(), [], 'no gh call');
+    assert.strictEqual(world.planText(), before, 'the plan file as it was');
+  });
 });
 
 describe('workkit batch add: a batch value the settings merge set aside', () => {

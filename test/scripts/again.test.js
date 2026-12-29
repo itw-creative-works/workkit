@@ -10,7 +10,9 @@ const { setTimeout: sleep } = require('node:timers/promises');
 const {
   describe, test, before, mkTmp, mock,
 } = require('../lib/harness');
-const { NODE_DIR, SYSTEM_PATH, joinPath } = require('../lib/platform');
+const {
+  IS_WINDOWS, NODE_DIR, SYSTEM_PATH, joinPath, skipWithoutModes,
+} = require('../lib/platform');
 const { repoSeed, writtenDown } = require('../lib/script-shell');
 const { scratchWorkflowHome } = require('../lib/workflow-home');
 const { OPT_IN_SHAPES } = require('../lib/git-repo');
@@ -38,12 +40,13 @@ const onePackage = repoSeed({
   scripts: { test: SCRIPT },
   files: ['dist'],
   main: 'out/main.js',
-  bin: { tool: 'programs/tool.js' },
+  bin: { tool: 'programs/tool.js', cli: 'cli.js' },
   exports: { '.': { require: './cjs/index.js' } },
 }, {
   ...OPTED_IN,
   '.gitignore': ['node_modules/', 'dist', 'out/', 'programs/', 'cjs/', 'coverage/', 'scratch/', 'local.json', '*.log', '.DS_Store', ''].join('\n'),
   ...Object.fromEntries([A, B, C, D, E].map((file) => [file, ''])),
+  'cli.js': '',
   'lib/index.js': '',
   'lib/part/index.js': '',
   'node_modules/.package-lock.json': '{ "packages": { "node_modules/x": { "version": "1.0.0" } } }\n',
@@ -398,6 +401,22 @@ describe('answered: an earlier green run stands for this one', () => {
     }
   });
 
+  test('npm sets a program\'s mode again after a green run, as `npm ci` does: the next run is answered; one written again, and another file\'s mode, go on', { skip: IS_WINDOWS && 'Windows keeps no mode' }, async () => {
+    const w = world();
+    const setMode = (rel, mode) => fs.chmodSync(path.join(w.repo, rel), mode);
+    setMode('cli.js', 0o755);
+    await green(w, A);
+    await sleep(CLOCK_MS);
+    setMode('cli.js', 0o755);
+    assertAnswered(await asks(w, A), A, 'a program made one again');
+    w.write('cli.js', '');
+    assertGoesOn(await asks(w, A), 'cli.js', 'a program written again');
+    await green(w, A);
+    await sleep(CLOCK_MS);
+    setMode('app.js', 0o644);
+    assertGoesOn(await asks(w, A), 'app.js', 'the mode of a file that is no program');
+  });
+
   test('case 9: a red or a stopped run takes back what its paths had: a file its folder\'s, a folder its file\'s, a file its whole package\'s, and neither the proof guard nor the next run reads it green', async () => {
     const one = world();
     const three = world(threePackages);
@@ -427,7 +446,7 @@ describe('goOn: a root run after one that ended red', () => {
   const rootRun = async (w, { during = () => {}, isKilled = false, ...session } = {}) => {
     await sleep(CLOCK_MS);
     const { answer, lines } = await inSession(w, session, async () => {
-      const rest = await goOn(w.repo, idIn(w, '.'), Date.now());
+      const rest = await goOn(w.repo, '', idIn(w, '.'), Date.now());
       const handed = process.env.WORKKIT_TEST_DONE;
       const done = doneSuites(handed, { root: w.repo, filter: null });
       const ran = SUITES.filter((name) => !done.isGreen('suite', name));
@@ -442,6 +461,9 @@ describe('goOn: a root run after one that ended red', () => {
     });
     return { ...answer, lines };
   };
+
+  /** A narrowed run of <file> that ended red, as the script shell ends it, in a process of its own. */
+  const narrowedRed = (w, file) => inSession(w, {}, () => takeBack(w.repo, '.', idIn(w, '.'), scriptOf(file)));
 
   // One world, one thing after another: a run that starts everything leaves what the next step goes on from.
   test('case 13: with nothing changed b alone runs; after an edit, under another environment, on a changed built file, on another Node version or with WORKKIT_TEST_AGAIN=1 all three do; and the file holds no value and no ignored file\'s text', async () => {
@@ -485,16 +507,75 @@ describe('goOn: a root run after one that ended red', () => {
   test('a narrowed run that ends red ends the file, and beside a root run that goes on from it takes that one\'s green end its word; outside a Claude session a root run is handed none', async () => {
     const w = world();
     await rootRun(w);
-    const narrowedRed = () => inSession(w, {}, () => takeBack(w.repo, '.', idIn(w, '.'), scriptOf(A)));
-    await narrowedRed();
+    await narrowedRed(w, A);
     const whole = await rootRun(w);
     assert.deepStrictEqual([whole.ran, whole.doubt], [SUITES, null], 'after the narrowed run');
-    const beside = await rootRun(w, { during: narrowedRed });
+    const beside = await rootRun(w, { during: () => narrowedRed(w, A) });
     assert.deepStrictEqual(beside.ran, ['b'], 'it goes on');
     assert.match(beside.doubt, /the file that told what it may leave out is gone/, 'the file went under it');
     const outside = await rootRun(w, { vars: { CLAUDECODE: undefined } });
     assert.deepStrictEqual([outside.ran, outside.handed], [SUITES, undefined], 'outside a session');
     assert.deepStrictEqual((await rootRun(w)).ran, SUITES, 'and red, it ended the file for the next');
+  });
+
+  /**
+   * A root run of <w> that was away, one session's end of it taken in with the suites <green> and <red> as they ended there, and
+   * what <then> makes of the rest of it, handed goOn's answer and the file its script is handed.
+   */
+  const awayRun = async (w, { green = [], red = [] }, then) => {
+    await sleep(CLOCK_MS);
+    return inSession(w, {}, async () => {
+      const tree = idIn(w, '.');
+      const rest = await goOn(w.repo, '', tree, Date.now(), { isAway: true });
+      const there = path.join(mkTmp('again-there-'), 'ends');
+      begin(there, {
+        tree, seal: null, id: rest.head.id, root: w.repo, part: { index: 1, of: 1, times: {} },
+      });
+      const done = doneSuites(there, { root: w.repo, filter: null });
+      for (const [end, names] of Object.entries({ green, red })) for (const name of names) done.note('suite', name, end, []);
+      assert.notStrictEqual(rest.take(fs.readFileSync(there, 'utf8')), null, 'the session\'s end is taken in');
+      return then(rest, process.env.WORKKIT_TEST_DONE);
+    });
+  };
+
+  test('a run that was away, its script calling the runner once there and twice alike here: the first call leaves out what was green there, the second nothing, and a green end of it does not stand', async () => {
+    const w = world();
+    const { answer } = await awayRun(w, { green: ['a'] }, (rest, handed) => {
+      const calls = [1, 2].map(() => [doneSuites(handed, { root: w.repo, filter: null }).isGreen('suite', 'a'), rest.doubt()]);
+      rest.drop();
+      return calls;
+    });
+    const [[first, before], [second, doubt]] = answer;
+    assert.deepStrictEqual([first, before, second], [true, null, false]);
+    assert.match(doubt, /its script runs the same suites twice/);
+  });
+
+  test('a run that was away and ended red leaves the next one what was green there; where a narrowed run beside it ended red meanwhile, a green end of it does not stand and nothing is left', async () => {
+    const w = world();
+    const there = { green: ['a', 'c'], red: ['b'] };
+    const ended = async (beside) => (await awayRun(w, there, async (rest) => {
+      await beside();
+      const doubt = rest.doubt();
+      rest.keep(1000);
+      return doubt;
+    })).answer;
+    assert.strictEqual(await ended(() => {}), null, 'nothing beside it');
+    assert.deepStrictEqual((await rootRun(w)).ran, ['b'], 'nothing beside it');
+    assert.match(await ended(() => narrowedRed(w, C)), /the file that told what it may leave out is gone/, 'c red beside it');
+    assert.deepStrictEqual((await rootRun(w)).ran, SUITES, 'c red beside it');
+  });
+
+  test('a run that was away whose list cannot be left to the next one: one line, and its own file is gone all the same', { skip: skipWithoutModes('a file has no mode of its own') }, async (t) => {
+    const w = world();
+    const { handed: left } = await rootRun(w);
+    t.after(() => fs.chmodSync(path.dirname(left), 0o755));
+    const { answer, lines } = await awayRun(w, { green: ['a'] }, (rest, handed) => {
+      fs.chmodSync(left, 0o444);
+      fs.chmodSync(path.dirname(left), 0o500);
+      rest.keep(1000);
+      return [handed === left, fs.existsSync(handed)];
+    });
+    assert.deepStrictEqual([answer, lines.length], [[false, false], 1], `got: ${lines}`);
   });
 });
 

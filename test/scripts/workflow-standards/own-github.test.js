@@ -96,10 +96,10 @@ describe('standards.js: a heal no person asked for writes on GitHub only where h
       ['a refused read', { how: { refuses: 'error connecting to api.github.com' } }],
       ['an answer on a failed exit', { how: { exits: 1 } }],
       ['an answer that is no JSON', { how: { says: '<html>502 Bad Gateway</html>\n' } }],
-      ['a read that never ends', { how: { hangs: true } }],
+      ['a read that never ends', { how: { hangs: true }, env: { WORKKIT_GH_TIMEOUT: '500' }, says: /no answer within 500 ms/ }],
       ['signed out', { authed: false, how: { refuses: 'To get started with GitHub CLI, please run:  gh auth login' } }],
       ['no gh', { how: {}, env: { PATH: joinPath(pathWithout('gh'), NODE_DIR) }, exits: 0 }],
-    ], async (what, { how, env, authed = true, exits = 1 }) => {
+    ], async (what, { how, env, authed = true, exits = 1, says = '' }) => {
       const w = mkWorld({ unlabeled: true, authed });
       w.github({}, how);
       const repo = optedIn(w, { origin: ALICE });
@@ -110,6 +110,7 @@ describe('standards.js: a heal no person asked for writes on GitHub only where h
         `${what}: the exit, the repos written to and the issue forms, got: ${said}`,
       );
       assert.match(said, /^\s*⚠ .*(gh|GitHub|api\.github\.com)/m, `${what}: a warning says why, got: ${said}`);
+      assert.match(said, new RegExp(says), `${what}: the reason, got: ${said}`);
     });
   });
 });

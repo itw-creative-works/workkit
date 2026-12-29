@@ -1,7 +1,7 @@
 // Tests for workflow/lib/lock.js, the lock folder's rules in Node: the create-only claim,
 // the mark a run lock's claim names, the retire by that mark, the adopt
 // of a folder with no mark, the judged retire every remover shares, the plain mutex (a stopped holder's lock cleared,
-// an older kit's after the wait), the state lock's path, the removal of a folder's old files, and the
+// an older kit's after the wait, WORKKIT_LOCK_TIMEOUT's), the state lock's path, the removal of a folder's old files, and the
 // locked marker edit (editMarker); a grant taken through it: identity/gate.test.js. Each yes or no is a boolean,
 // compared exactly. The 7-day sweep is held by its twin in twins.test.js, the sweep of left locks by leftovers.test.js.
 
@@ -15,6 +15,8 @@ const {
   handLock, claimNaming, tagOf, deadPid, holding,
 } = require('../lib/supervise');
 const { skipWithoutModes } = require('../lib/platform');
+const { kitUnderAsync } = require('../lib/kit-under');
+const { underEnv } = require('../lib/under-env');
 const { chainFacts } = require('../lib/mods-inputs');
 const { agedFile } = require('../lib/workflow-home');
 
@@ -287,6 +289,22 @@ describe('lock.js: takeLock and dropLock', () => {
     const lock = lockOf({ claim: '', next: '' });
     dropLock(lock);
     assert.deepStrictEqual(holding(lock), ['claim', 'next'], 'the other taker\'s lock untouched');
+  });
+
+  test('case 48: a lock this process holds, a take under WORKKIT_LOCK_TIMEOUT=500 beside one under 60000: the first answers false while the second waits, which holds it once it is dropped; abc throws the rule\'s line', async (t) => {
+    const lock = path.join(mkTmp('lock-timeout-'), 'lock');
+    assert.strictEqual(await takeLock(lock), true, 'the test holds the lock');
+    const takeUnder = (ms) => kitUnderAsync({ ...process.env, WORKKIT_LOCK_TIMEOUT: ms }, 'lock.js', 'takeLock', [[lock]]);
+    const patient = followed(takeUnder('60000'));
+    const short = await answered(t, takeUnder('500'));
+    assert.deepStrictEqual([short.answer, patient.answer], [[false], undefined], 'the short take gave up, the patient one still waits');
+    dropLock(lock);
+    await t.waitFor(() => assert.notStrictEqual(patient.answer, undefined, 'the patient take answered'), { timeout: SPAWN_TIMEOUT });
+    assert.deepStrictEqual(patient.answer, [true], 'the patient take holds the lock');
+    await assert.rejects(
+      underEnv({ WORKKIT_LOCK_TIMEOUT: 'abc' }, () => takeLock(path.join(mkTmp('lock-timeout-'), 'lock'))),
+      { message: 'WORKKIT_LOCK_TIMEOUT must be a positive whole number of milliseconds, got abc' },
+    );
   });
 });
 

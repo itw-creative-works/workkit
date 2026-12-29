@@ -30,14 +30,16 @@ const rootHere = () => repoRoot(process.cwd()) ?? process.cwd();
  * setup and update go on past it, setup reading the code.
  * @param {object} kit
  * @param {...string} args handed to publish.js
- * @returns {Promise<number>} 0 published or nothing to publish, 1 the publish did not finish
+ * @returns {Promise<number>} 0 published or nothing to publish, 1 the publish did not finish, 2 a word it does not know, which it said itself
  */
 const publish = async (kit, ...args) => {
   if (!isFile(kit.files.publish)) {
     warn(missingLine('site', kit.files.publish));
     return 1;
   }
-  if (await nodeRun(kit, kit.files.publish, args) !== 0) {
+  const code = await nodeRun(kit, kit.files.publish, args);
+  if (code === 2) return 2;
+  if (code !== 0) {
     warn(`site: the publish did not finish; run \`node ${nativePath(path.join(kit.engine, 'publish.js'))}\` to see why`);
     return 1;
   }

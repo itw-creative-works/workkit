@@ -105,7 +105,7 @@
     - A repo with no remote is never another person's, since a clone has one.
     - With a remote, GitHub is asked once, as the signed-in `gh`, about the repo `gh` picks in that folder. It is another person's when he is no admin of it, or when it is a fork, since a file added there would ride into his pull requests to its parent.
     - A repo GitHub does not show him is left the same way, one on another host or at a path on the disk among them.
-    - No answer (offline, signed out, a refused read, no reply in 5 seconds) sets nothing up, and the next session asks again.
+    - No answer (offline, signed out, a refused read, no reply within `WORKKIT_GH_TIMEOUT`, 5 seconds by default) sets nothing up, and the next session asks again.
   - These keep the offer, whoever they belong to:
     - a linked worktree or a submodule, whose `.git` is a file;
     - a repo in the temp folder (on a Mac `/tmp` too), or below a hidden folder or `~/Library` (a cache, the trash, a plugin's own clone); a hidden name of its own is fine;
@@ -134,7 +134,7 @@
     - So does one another person's origin or `upstream` was added to after the setup, and one whose yes is only on a side branch.
     - So does one on another host (GitLab) or at a path on the disk, with no warning. Its remotes' own addresses say so before `gh` is asked, so signed out and offline end the day too; an ssh address may be an alias for GitHub, so there `gh` says it.
     - So does every other repo of a machine with no `gh`, with a warning that says so.
-  - No answer (signed out, no reply in 5 seconds, an error, an answer that does not read) gets the local steps too, with a warning naming the cause, and the next session tries again.
+  - No answer (signed out, no reply within `WORKKIT_GH_TIMEOUT`, 5 seconds by default, an error, an answer that does not read) gets the local steps too, with a warning naming the cause, and the next session tries again.
   - A repo with no origin, and a heal typed by hand, are asked nothing.
 - The gitignore pattern in a participating repo is five lines, under the comment `# Workflow state (workflow spec): settings.json and the agents' add-ons are committed`: `.workkit/*`, `!.workkit/settings.json`, `!.workkit/agents/`, `.workkit/agents/*`, `!.workkit/agents/*.md`.
   - So `.workkit/agents/<name>.md` is tracked, while a subfolder or any other file there stays ignored, and `state/`, `capture.md` and `logs/` are ignored by the first line.
@@ -152,7 +152,7 @@
     - the token client refuses a machine file that has a fault, or whose `identity` is set aside, rather than fall back to the hosted service;
     - the hooks run nothing from a repo file that is no JSON object, and a `hooks` set aside in any layer fails the event;
     - `workkit batch add` adds nothing under a settings file that is no JSON object, or a `batch` set aside, in any layer.
-  - `enabled` alone is the repo file's (the table above), and `autoEnable` alone is never the repo file's.
+  - `enabled` alone is the repo file's (the table above). `autoEnable`, `site.repo`, `identity.tokenUrl` and `proof.homeFiles` are never the repo file's.
   - The kit's defaults missing or not parsing is an error naming the file, never a silent fallback.
   - The reader: `loadSettings` in `hooks/mods/settings.js`, the one loader for the hooks module and the engine's Node alike.
 
@@ -160,11 +160,13 @@
   - the two top-level keys above (`enabled`, and the machine's `autoEnable`);
   - `public`, the paired public issue repo (§ Capture);
   - `proof`, its `rootOnly`: the packages the root run alone proves (§ The proof);
+    - And its `homeFiles`, in your own `~/.workkit/settings.json` alone: files of your home, such as `[".tool/list.json"]`, that `workkit prove` and `workkit proof red` copy into the home a run gets, for tests that read them;
   - `tests`, its `budget`: the minutes a root run may take ([`tests.md`](tests.md) § The budget), and its `check`: the minutes between the supervisor's checks of a run ([`tests.md`](tests.md) § The checks);
+    - And its `cloud`: when a long test run goes to cloud sessions, and in how many ([`tests.md`](tests.md) § A run in the cloud);
   - `commit`, its `attribution`: `true` by default, and `false` refuses a commit whose author or committer identity is Claude or whose message carries a Claude attribution line ([`hooks.md`](hooks.md) § `safety:commit-attribution`), and leaves a Claude author out of the release's thanks (§ CHANGELOG entries);
   - `decisions`, its `ask`: how often the owner is asked, `all`, `some` (the default) or `few` (§ Who decides);
   - `hooks`, the repo's own commands for the kit's events: `hooks.<event>` is an array of `{ "command": "<shell command>", "local": true|false }` entries, `local` optional.
-    - Every event runs by one mechanism, a command's, a ship stage's and CI's alike (`runHooks` in `workflow/lib/hooks.js`):
+    - Every event runs by one mechanism, a command's, a ship stage's, CI's and a cloud test run's alike (`runHooks` in `workflow/lib/hooks.js`):
       - it reads the merged settings above, and runs only where the repo's own file parses and says `"enabled": true`, so a command run outside an opted-in repo fires no hook;
       - it runs each entry in order through `bash -c` from the repo root, and the first failure stops the rest;
       - in a cloud session and in CI an entry marked `"local": true` is skipped with its `skipped: local only` line, since neither is the developer's machine;
@@ -181,17 +183,19 @@
       | `enable`, `heal`, `note` | `beforeEnable`/`afterEnable`, `beforeHeal`/`afterHeal`, `beforeNote`/`afterNote` |
       | `ship`, any stage | `beforeShip`, the program's first act, and `afterShip`, its last, once the stage asked for is done |
       | the ship's stages | `beforeCommit`/`afterCommit`, `beforePush`/`afterPush`, `beforeMerge`/`afterMerge`, `beforeRelease`/`afterRelease`, `beforePublish`/`afterPublish`, `beforeDeploy`/`afterDeploy` |
-      | CI's dependency install | `beforeInstall`, `afterInstall` |
+      | CI's dependency install, a cloud test run's too | `beforeInstall`, `afterInstall` |
+      | a test run that started cloud sessions | `afterCloudTest` alone, once the run's branches are gone ([`tests.md`](tests.md) § A run in the cloud) |
 
-    - The list is derived from the kit's command list (`COMMANDS`) and the ship's stages, and `defaults/settings.json` holds every event's `[]`. The read, marker, run and plan commands fire none: `ship items`, `ship plan` and `repos` among them.
+    - The list is derived from the kit's command list (`COMMANDS`) and the ship's stages, but for the last two rows, and `defaults/settings.json` holds every event's `[]`. The read, marker, run and plan commands fire none: `ship items`, `ship plan` and `repos` among them.
     - A command's pair wraps its whole run through the one wrapper, `withHooks(root, name, work, version)`, so no command can forget it: `after` fires only on exit 0. A command's hooks belong to the repo it acts on (`enable <repo>`, `heal <repo>`).
       - A ship stage's pair wraps that stage's write, and a stage that writes nothing fires neither: a push of a branch origin already holds, a publish of versions npm already has. A step inside the ship (its issue close) fires the ship's events, never `IssueClose`.
       - A kit hook that starts a program by path (`workflow:public-mirror`, the daily heal, the setup `autoEnable` turns on) fires no command hooks: only a command run through `workkit` does. A plain `git commit` or `git push` fires none.
-    - A failing `before` hook means the work did not run and nothing was written; a failing `after` hook is a stop, the work standing; either way the command exits 1 naming the event.
-    - Each hook runs with five variables, every outer value dropped first, and one with no value unset:
+    - A failing `before` hook means the work did not run and nothing was written; a failing `after` hook is a stop, the work standing; either way the command exits 1 naming the event. A failing `afterCloudTest` is a line alone, and so is a failing install hook in a cloud session.
+    - Each hook runs with six variables, every outer value dropped first, and one with no value unset:
       - `WORKKIT_EVENT`, the event, and `WORKKIT_REPO`, the `owner/name` of a GitHub origin;
       - `WORKKIT_VERSION`, the version a ship ships, set only for a ship stage or the ship's own pair on a versioned ship, so a release wait that catches up earlier versions hands each `afterRelease` its own;
       - `WORKKIT_TAG`, `v<WORKKIT_VERSION>`, and `WORKKIT_PREVIOUS_TAG`, the tag of the newest release commit in HEAD's history below it with no `Release: none`, unset on a first release.
+      - `WORKKIT_CLOUD_SESSIONS`, for `afterCloudTest` alone: the ids of the cloud sessions the run started, a space between two.
       - The version a publish or a deploy reads from the tree counts only when it is semver: a tree at `next` runs its hooks with none of the three set.
       - In a shallow clone that holds no release commit below the version, the hooks first print a line saying `WORKKIT_PREVIOUS_TAG` is unset and `git fetch --unshallow` gives them the full history.
     - Every hook stays idempotent, since a rerun can run it again for the same thing:
@@ -389,6 +393,13 @@ flowchart TB
     - So a write there (the suite log, a marker, `settings.json`) never re-keys a green record.
   - The recorder is npm's script shell, `workflow/script-shell.js`: `workkit setup` points npm's `script-shell` setting at the kit's wrapper (`workflow/script-shell.sh`, the built `script-shell.exe` on Windows), which starts it.
     - A green root run records the tree it started on; a run that changed the tree, or one with `CI` set, records nothing.
+    - Neither does a run, whole or narrowed, during which a file of the code held another text for a while: some tests may have run on that text, though the file was put back before the end.
+      - One `script-shell:` line names the file, and the run exits 0, as it does for a changed tree. The fix is to run it again.
+      - The text alone counts, looked at every 5 seconds: a build that writes a file again with the text it had is recorded.
+        - So is one that empties its folder first, unless a file is missing at two looks in a row.
+      - Three things stay unseen, since an honest run looks the same: an edit undone within those 5 seconds, a file gone for one look alone, and a new file that came and went.
+      - A green run whose files git cannot list is not watched. It says so in one line, records nothing and exits 1.
+      - The mechanics: `workflow/README.md`, the `lib/code-watch.js` entry.
     - It first runs the gate's cheap check, the CHANGELOG format over every modified `CHANGELOG.md`. So a bad entry stops the run before the suite starts.
     - The suite then runs in its own session, its output written to `suite.log` in the repo's log folder (`.workkit/logs/` unless `logs.dir` names another, § The model) as well as the terminal.
     - The run is detached and supervised, so the agent reads the log for its result: the mechanics are `workflow/README.md`, the `script-shell.js` and `lib/runs.js` entries, the checks `docs/tests.md` § The checks, and a background run's end `agents.md` § Watching a run.
@@ -431,6 +442,7 @@ flowchart TB
       - The same code with another seal runs, after one line that names what differs.
       - Never answered: a package a root run starts, a run under `--filter`, one with `CI` or `WORKKIT_TEST_SUMMARY` set, a package in a folder git ignores, and one given a path git ignores or a word the kit cannot read.
     - A bare root run after a red one, or one that was stopped or killed, goes on with the suites and packages that are not green yet on that code. Once they are green it counts as a full green run.
+      - One that was killed while it waited for its cloud sessions leaves nothing to go on with (`tests.md` § A run in the cloud, its known limits).
       - A script that runs the same suites twice alike never goes on, since the kit cannot tell its passes apart: everything runs, both times (`tests.md` § The kit's runner, `WORKKIT_TEST_DONE`).
         - Where a run learns of the second pass only after the first left suites out, a green end counts as failed: exit 1, no record and one line saying so. The next run runs everything.
       - Any change to the code or the seal, any file or folder of the code written since, and `WORKKIT_TEST_AGAIN=1`, runs everything. So does a root run with `CI` or `WORKKIT_TEST_SUMMARY` set, and one where the seal cannot be known.
@@ -439,6 +451,7 @@ flowchart TB
     - A run that ends red or is stopped takes the green lines of its paths on that code out of the package record, so neither the next run nor `safety:proof-guard` reads them green.
       - A narrowed one takes its own paths, each folder above and each path below them, and the whole package's line. A whole one takes all of its package's, a bare root run the root's, and so does a run given a word the kit cannot read.
       - After a red narrowed run, or a red run of one package, the next bare root run goes on from nothing: what was red then may be a suite an earlier root run had ended green.
+  - A long run can go to cloud sessions first ([`tests.md`](tests.md) § A run in the cloud). It is recorded by the rules above, once all that was not green there is green here, so each check takes it as any green run.
   - The kit's own CI runs the root suite on a push to `main` as well, with two exceptions:
     - a release push, whose every change is the CHANGELOG or a version stamp by the commit gate's version-only rule (its code the work commit's run proved; `.github/scripts/release-push.js` decides it);
     - a tag push.
@@ -446,7 +459,7 @@ flowchart TB
     - It runs the root suite in a throwaway copy of the index outside the repo and, on green, records the index's tree.
     - With `CI` set it refuses before the copy, exit 1, since the record is its only product.
     - So held work stays in the folder, and neither the folder nor the index changes.
-    - The suite there runs with a home of its own in the run folder, holding only a copy of git's user-level config, a copy of omega's list of brands, the browsers Puppeteer and Playwright downloaded and, on a Mac, an empty keychain; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry.
+    - The suite there runs with a home of its own in the run folder, holding only a copy of git's user-level config, a copy of each file `proof.homeFiles` names, the browsers Puppeteer and Playwright downloaded and, on a Mac, an empty keychain; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry.
       - `workkit proof red`'s copy mode runs its command the same way; `--live` keeps the caller's home.
     - The commit gate's bounce names it for exactly that state.
     - The ship picks it after staging when the index differs from the disk, untracked files included. So the whole-folder run never starts there.
@@ -482,7 +495,7 @@ flowchart TB
       - Every other green `test` run (narrowed anywhere, or a nested package's bare run, each workspace package a root run starts included) writes the package record, unless it is one of those that record nothing (below).
       - Its lines name the package folder and that package's own id, the code it can see, with the paths of a narrowed run after them.
       - The rule: [`hooks.md`](hooks.md) § `safety:proof-guard`, the package id bullet.
-    - A run that changed its id, one with `CI` set, one under the runner's `--filter`, or one given another flag or a word that names nothing there, records nothing.
+    - A run that changed its id, one during which a file of the code held another text for a while (above), one with `CI` set, one under the runner's `--filter`, or one given another flag or a word that names nothing there, records nothing.
       - So the packages a batch touched are run on the tree it parks, and an edit reruns only the packages that can see it.
 - **The drift questions**. The blind verification that precedes the park asks three questions past the brief it verified:
   - parity: the changed files' siblings on the other surfaces;
@@ -1197,11 +1210,12 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - There is no assumed folder layout anywhere, and no path outside them but one.
   - The one is the kit's cache folder, `~/.cache/workkit`: scratch, the run folders of `workkit prove`, `workkit proof red` and the ship's publish (when the folder differs from HEAD) under `proof/`, and the red-proof snapshots under `snapshot/` (`workflow/README.md`, `cacheDirOf` in `hooks/mods/log.js`).
     - And under `test-runs/` one small file per test run going on, by which they share the computer's workers ([`tests.md`](tests.md) § The kit's runner).
-    - And under `test-times/` one file per package with how long each of its suites last took, by which its next run starts the longest first (the same section).
+    - And under `test-times/` one file per package with how long each of its suites and workspace packages last took, by which its next run starts the longest first (the same section).
+    - And `run-times.json`, how long each package's last whole green run took here, and `cloud-starts.json`, the times of the last hour's cloud sessions ([`tests.md`](tests.md) § A run in the cloud).
 - **The kit clears its own leftovers**, with no command to type.
   - A snapshot goes at the flip to `status:complete` or the close that ends the last issue it was taken for ([`hooks.md`](hooks.md) § `workflow:snapshot`).
   - Once a day, the first session start in any opted-in repo starts a cleanup of the whole machine in the background ([`hooks.md`](hooks.md) § `workflow:standards`).
-    - It takes what a killed or finished run left: snapshots and their half-made copies, proof run folders, temp folders, old markers, lock folders, test run logs and cut-off writes.
+    - It takes what a killed or finished run left: snapshots and their half-made copies, proof run folders, temp folders, old markers, lock folders, test run logs, old test times, cut-off writes, and a cloud test run's branches on the home repo.
     - A snapshot nobody claimed for `snapshot.keepDays` days goes too (§ The model), unless an issue it was taken for is at `status:building`.
   - It never takes what a running process uses, nor a thing it cannot be sure about: that stays for another day.
   - It leaves what only a person can judge: a work folder that holds something, and a proof run folder still holding live files.
@@ -1216,6 +1230,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 | `.repos.json` | MACHINE-MAINTAINED: the `repos` map, the roster (below) |
 | `.cache.json` | DISPOSABLE: the cached GitHub node ids and the upstream-news cursor. Safe to delete; every reader rebuilds what it does not find |
 | `jobs/` | Scheduled-job state (marks, caches). Machine-local by definition; never a record |
+| `cloud/` | MACHINE-WRITTEN: `test-task.json`, the address and the token of the task long test runs go to, readable by the owner alone ([`tests.md`](tests.md) § A run in the cloud) |
 | `logs/` | MACHINE-WRITTEN: the machine commands' logs, `setup.log`, `update.log`, `doctor.log` and `publish.log`, each one whole plain run replaced by the next, never holding a token or a sign-in code (`workflow/README.md` § The one command), and the daily cleanup's `leftovers.log` (above). Scratch, never a record |
 | `morning.d/` | HAND-WRITTEN: the owner's own scripts, which the local morning runs last, in name order (`jobs/README.md` § The morning on this machine) |
 | `tower/` | The clone of the home repo: the ONE git repo in the global layer, and the subject of everything below |

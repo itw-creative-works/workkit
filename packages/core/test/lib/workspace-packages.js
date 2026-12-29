@@ -66,16 +66,15 @@ const countsIn = (file) => {
 /**
  * One package's `npm test` in its own folder, handed a summary file of its own
  * (`WORKKIT_TEST_SUMMARY`), the root run's mark (ROOT_PACKAGE) and its share's (COVERED_VAR); the run's folder is in the
- * environment it gets already (RUN_FOLDER_VAR). Under a filter the text goes after `--` as one `--filter=<text>`, with a no-match file (`WORKKIT_TEST_NO_MATCH`). Off Windows
+ * environment it gets already (RUN_FOLDER_VAR), and <doneFile> goes on to it as WORKKIT_TEST_DONE. Under a filter the text goes after `--` as one `--filter=<text>`, with a no-match file (`WORKKIT_TEST_NO_MATCH`). Off Windows
  * it leads its own process group, its pid in <live> while it runs. Its two
- * streams are read into one text in arrival order, closed one grace
- * (`PIPE_GRACE_MS`) after it exits.
+ * streams are read into one text in arrival order, closed one grace (`PIPE_GRACE_MS`) after it exits.
  * @param {{dir: string}} pkg
  * @param {string|null} filter the run's filter text, null without the flag
- * @param {{spawn: Function, live: Set<number>}} seams the kit's program starter and the runner's live pids
+ * @param {{spawn: Function, live: Set<number>, doneFile: string|null}} seams the kit's program starter, the runner's live pids and the run's shared file of what ended (lib/done-suites.js), null for one of this computer alone
  * @returns {Promise<{code: number|null, signal: string|null, error?: string, counts: {passed: number, failed: number}|null, noMatch: boolean, output: string}>}
  */
-export const runPackage = (pkg, filter, { spawn, live }) => new Promise((resolve) => {
+export const runPackage = (pkg, filter, { spawn, live, doneFile }) => new Promise((resolve) => {
   const scratch = mkTmp('workkit-package-');
   const summary = path.join(scratch, 'summary');
   const noMatch = path.join(scratch, 'no-match');
@@ -83,6 +82,7 @@ export const runPackage = (pkg, filter, { spawn, live }) => new Promise((resolve
     cwd: pkg.dir,
     env: {
       ...process.env, WORKKIT_TEST_SUMMARY: summary, [ROOT_PACKAGE]: '1', [COVERED_VAR]: '1', ...(filter === null ? {} : { WORKKIT_TEST_NO_MATCH: noMatch }),
+      ...(doneFile === null ? {} : { WORKKIT_TEST_DONE: doneFile }),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: !IS_WINDOWS,

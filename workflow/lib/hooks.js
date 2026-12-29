@@ -1,8 +1,8 @@
 // workflow/lib/hooks.js: the one hook mechanism. Every event, a command's, a ship
-// stage's or CI's, runs the commands declared under `hooks.<event>` in the repo's
-// merged settings (the kit defaults, then the machine's, then its tracked
+// stage's, CI's or a cloud test run's, runs the commands declared under `hooks.<event>`
+// in the repo's merged settings (the kit defaults, then the machine's, then its tracked
 // `.workkit/settings.json`), each through `bash -c` from the repo root in order,
-// stopping at the first failure, with the five context variables hookEnv builds.
+// stopping at the first failure, with the context variables hookEnv builds.
 // withHooks wraps a command's run in its before<Name> and after<Name>.
 // Usage: const { EVENTS, runHooks, withHooks } = require('../lib/hooks');
 
@@ -22,11 +22,15 @@ const { STAGES } = require('../../hooks/mods/stages.js');
 // CI's dependency install, the one event no command or stage fires.
 const CI_NAMES = ['Install'];
 
+// A test run that started cloud sessions (workflow/cloud/send.js), the one event with no before.
+const CLOUD_TEST = 'afterCloudTest';
+
 // Every event, each <Name> as its before and after: the commands' (COMMANDS), the
-// ship stages' and CI's; defaults/settings.json holds each one's [].
-const EVENTS = [...commandEvents(), ...STAGES.map((stage) => eventName('', stage)), ...CI_NAMES]
-  .flatMap((name) => [eventName('before', name), eventName('after', name)]);
+// ship stages' and CI's, then CLOUD_TEST; defaults/settings.json holds each one's [].
+const EVENTS = [...[...commandEvents(), ...STAGES.map((stage) => eventName('', stage)), ...CI_NAMES]
+  .flatMap((name) => [eventName('before', name), eventName('after', name)]), CLOUD_TEST];
 const SETTINGS = '.workkit/settings.json';
+const PLATFORM = process.platform;
 
 const say = sayAs('hooks');
 
@@ -44,17 +48,18 @@ const misshapenHooks = (root) => {
 };
 
 /**
- * The hooks' environment: this process's, each of the five context variables
+ * The hooks' environment: this process's, each of the six context variables
  * set to this run's value, or dropped when it has none, so no outer value leaks in.
  * A variable with no value stays unset, never empty. A shallow clone with no
  * previous tag gets its line, since the release commit below may lie past its history.
  * @param {string} root - the repo root
  * @param {string} event - one of EVENTS
  * @param {string|null} version - the version the step ships, or null for none
+ * @param {string[]} sessions - WORKKIT_CLOUD_SESSIONS, CLOUD_TEST's cloud sessions by id, a space between two
  * @returns {object} WORKKIT_EVENT, WORKKIT_REPO (`owner/name`, a GitHub origin's),
  *   and with a version WORKKIT_VERSION, WORKKIT_TAG and WORKKIT_PREVIOUS_TAG (previousTag)
  */
-const hookEnv = (root, event, version) => {
+const hookEnv = (root, event, version, sessions) => {
   const previous = version ? previousTag(root, version) : null;
   if (version && previous === null && isShallow(root)) {
     say('this clone is shallow, so WORKKIT_PREVIOUS_TAG is unset; git fetch --unshallow gives the hooks the full history');
@@ -65,6 +70,7 @@ const hookEnv = (root, event, version) => {
     WORKKIT_VERSION: version,
     WORKKIT_TAG: version ? `v${version}` : null,
     WORKKIT_PREVIOUS_TAG: previous,
+    WORKKIT_CLOUD_SESSIONS: sessions.join(' '),
   };
   const env = { ...process.env };
   for (const [name, value] of Object.entries(context)) {
@@ -81,14 +87,35 @@ const notLocal = () => {
 };
 
 /**
- * Run the entries in order from the root; the first failure stops them. A
+ * One hook's command run to its end by bash. Past `timeout` it is killed, and
+ * off Windows its whole group with it, so nothing it started holds the caller's output.
+ * @returns {string|null} why it failed, the words after the command in its line; null when it passed
+ */
+const runCommand = (command, options, timeout) => {
+  const ownGroup = PLATFORM !== 'win32';
+  const res = spawnSync('bash', ['-c', command], { ...options, ...(timeout && { timeout, killSignal: 'SIGKILL', detached: ownGroup }) });
+  if (res.error?.code !== 'ETIMEDOUT') return res.status === 0 ? null : endOf(res);
+  if (ownGroup) {
+    try {
+      process.kill(-res.pid, 'SIGKILL');
+    } catch (err) {
+      // Its last member ended with it: no group is left to end.
+      if (err.code !== 'ESRCH') throw err;
+    }
+  }
+  return `took longer than ${timeout / 1000} s, so it was ended`;
+};
+
+/**
+ * Run the entries in order from the root; the first failure stops them, or is told once all have run where it `goesOn`. A
  * cloud session and CI skip a `local` entry with its line and run the rest; in
  * GitHub Actions each command's output folds under its own group.
  */
-const runCommands = (root, event, entries, version) => {
+const runCommands = (root, event, entries, version, { sessions = [], timeout, goesOn = false }) => {
   const away = notLocal();
   const fold = inActions();
-  const env = hookEnv(root, event, version);
+  const env = hookEnv(root, event, version, sessions);
+  let code = 0;
   for (const [i, { command, local }] of entries.entries()) {
     const step = `${event} [${i + 1}/${entries.length}] ${command}`;
     if (local && away) {
@@ -98,14 +125,15 @@ const runCommands = (root, event, entries, version) => {
     say(step);
     // On stdout, so the markers land in order with the command's own output.
     if (fold) writeOut(`::group::${command}\n`);
-    const res = spawnSync('bash', ['-c', command], { cwd: root, stdio: 'inherit', env });
+    const failed = runCommand(command, { cwd: root, stdio: 'inherit', env }, timeout);
     if (fold) writeOut('::endgroup::\n');
-    if (res.status !== 0) {
-      say(`${event} ${command} ${endOf(res)}`);
-      return 1;
+    if (failed !== null) {
+      say(`${event} ${command} ${failed}`);
+      code = 1;
+      if (!goesOn) break;
     }
   }
-  return 0;
+  return code;
 };
 
 /**
@@ -114,9 +142,11 @@ const runCommands = (root, event, entries, version) => {
  * @param {string} root - the repo root
  * @param {string} event - one of EVENTS
  * @param {string|null} [version] - the version the step ships, each hook's WORKKIT_VERSION (hookEnv)
+ * @param {{sessions?: string[], timeout?: number, goesOn?: boolean}} [options] - the cloud sessions a test run started, each hook's
+ *   WORKKIT_CLOUD_SESSIONS; the ms one command may take, no limit by default; and whether the ones after a failed one run too
  * @returns {number} 0 every hook passed or none ran, 1 a hook failed or the declaration could not be read
  */
-const runHooks = (root, event, version = null) => {
+const runHooks = (root, event, version = null, options = {}) => {
   if (!EVENTS.includes(event)) throw new Error(`hooks: ${event} is not an event; the events are ${andList(EVENTS)}`);
   if (!optedIn(root)) {
     const declared = settingsAt(root).hooks[event];
@@ -129,7 +159,7 @@ const runHooks = (root, event, version = null) => {
     const misshapen = misshapenHooks(root);
     if (misshapen) throw new HooksError(`${misshapen} is not an object, so no ${event} hook ran`);
     const entries = commandsOf(settingsAt(root), event);
-    return entries.length === 0 ? 0 : runCommands(root, event, entries, version);
+    return entries.length === 0 ? 0 : runCommands(root, event, entries, version, options);
   } catch (err) {
     if (!(err instanceof HooksError)) throw err;
     say(err.message);

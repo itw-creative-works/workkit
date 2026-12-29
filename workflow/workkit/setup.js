@@ -182,13 +182,15 @@ const FLAGS = {
   '--bot': ["🤖 workkit setup --bot: workkit-agent[bot]'s install on this repo's owner", async (kit) => flagged(await identityInstallStep(kit, 'force'))],
   '--home': ['🏠 workkit setup --home: the home repo', async (kit) => flagged(homeSteps(kit, 'force'))],
   '--cloud': ['☁️ workkit setup --cloud: this cloud session', (kit) => inTurn(kit, CLOUD_RUN)],
+  // Loaded for this flag alone, so update, which loads this file, needs nothing of cloud/.
+  '--cloud-tests': ['🧪 workkit setup --cloud-tests: the cloud long test runs go to', (kit) => require('./cloud-tests').cloudTestsStep(kit)],
 };
 
 /**
  * `workkit setup [flag]`: every step in its order, or the one step a flag
  * names. Setup is idempotent; each step checks before it acts.
  * @param {object} kit
- * @param {string} [flag] `--token`, `--login`, `--bot`, `--home` or `--cloud`; none for the full run
+ * @param {string} [flag] `--token`, `--login`, `--bot`, `--home`, `--cloud` or `--cloud-tests`; none for the full run
  * @returns {Promise<number>} 0, the code of the step that ended the run, or 1 for an unknown flag
  */
 const setup = async (kit, flag) => {

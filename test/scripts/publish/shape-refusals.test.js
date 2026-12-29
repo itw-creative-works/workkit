@@ -12,6 +12,17 @@ const { gitPath } = require('../../lib/platform');
 const { cleanup, git, mkWorld, publish, fromPages, onMain } = require('./helpers');
 
 describe('workflow/publish: the reasons not to', () => {
+  test('a word it does not know, --help among them, prints how it is called, and nothing is published', () => {
+    const world = mkWorld();
+    for (const words of [['--help'], ['--quiet', 'now']]) {
+      const { code, out } = publish(world, words);
+      assert.deepStrictEqual([code, out], [2, 'usage: workkit publish [--quiet]\n'], `${words}`);
+    }
+    assert.ok(!fs.existsSync(world.dist), 'no build ran');
+    assert.strictEqual(fromPages(world), null, 'nothing is published');
+    cleanup(world.root);
+  });
+
   test('no home repo is a named skip, and nothing is built', () => {
     const world = mkWorld({ home: false });
     const { code, out } = publish(world);

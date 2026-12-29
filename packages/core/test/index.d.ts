@@ -42,6 +42,7 @@ interface AppEvent {
 }
 
 export declare const WORKKIT_DIR: string;
+export declare const QUIET_GIT: Record<string, string>;
 export declare const SPAWN_TIMEOUT: number;
 export declare const CASE_TIMEOUT: number;
 export declare const SUITE_TIMEOUT: number;

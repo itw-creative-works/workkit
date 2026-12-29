@@ -2,8 +2,9 @@
  * workflow/lib/again.js: what a test run in a Claude session need not do again on exactly the same code, CJS, for npm's
  * script shell: a narrowed or a package's run already green is answered from the package record, and a root run after a
  * red one goes on with what is not green yet. The same code is the code's id and the seal (lib/seal.js), with no file and
- * no folder of it written on disk since (lib/code-files.js).
- * Usage: const { dropHanded, answered, watched, takeBack, goOn } = require('./lib/again');
+ * no folder of it written on disk since (lib/code-files.js). A run that goes to cloud sessions takes in what ended there by
+ * the same file.
+ * Usage: const { dropHanded, inRootRun, answered, watched, takeBack, wouldGoOn, goOn } = require('./lib/again');
  */
 
 const crypto = require('crypto');
@@ -24,7 +25,7 @@ const {
 const { treeId } = require('./tree-hash');
 const { judgedAt, sessionJudges } = require('../../hooks/mods/gate.js');
 const {
-  readHead, begin, markRun, addMs, calledAlike,
+  readHead, begin, markRun, addRun, addMs, calledAlike,
 } = require('../../packages/core/test/lib/done-suites.js');
 
 // Set to `1` by whoever starts a run: everything runs.
@@ -45,13 +46,26 @@ const taken = (name) => {
   return value;
 };
 
-/** The files an outer run handed its own runner taken out of the environment: one that is not the kit's leaves them to every run its script starts. */
-const dropHanded = () => {
-  taken(DONE);
+/**
+ * The files an outer run handed its own runner taken out of the environment: one that is not the kit's leaves them to every
+ * run its script starts. The first stays where other computers share it, for a package of the repo it was made in: the
+ * outer run's runner hands it on (runPackage, packages/core/test/lib/workspace-packages.js), and a script that has npm start
+ * the packages (`npm test --workspaces`) leaves it to them. No suite has it, since the runner takes it out for its own.
+ * @param {string|null} root the repo root of the run that starts, null outside a git repo
+ */
+const dropHanded = (root) => {
+  if (root === null || readHead(process.env[DONE])?.root !== root) taken(DONE);
   taken(SKIPS);
 };
 
-/** Whether this process is part of a root run of <root>, which counts every package it runs itself. */
+/** A file of this process's own in the temp folder, by a name the daily cleanup knows once the process is gone (tempOwner). */
+const ownFile = (prefix) => `${ownedTemp(prefix)}${crypto.randomBytes(3).toString('hex')}`;
+
+/**
+ * Whether this process is part of a root run of <root>, which counts every package it runs itself.
+ * @param {string} root the repo root
+ * @returns {boolean}
+ */
 const inRootRun = (root) => process.env[ROOT_RUN] === root;
 
 /** Whether an earlier run may stand for one in <root>: a Claude session's checks rule there, and nobody counts this run's cases. */
@@ -121,7 +135,7 @@ const answered = async (root, pkg, script) => {
 const watched = (root, pkg, script, from) => {
   if (!mayStand(root) || filtered(script)) return { close: () => {}, mark: () => null };
   const seal = sealParts(root, pkg);
-  const file = `${ownedTemp('workkit-skips.')}${crypto.randomBytes(3).toString('hex')}`;
+  const file = ownFile('workkit-skips.');
   let counts = [];
   process.env[SKIPS] = file;
   return {
@@ -166,54 +180,99 @@ const takeBack = async (root, pkg, tree, script) => {
 };
 
 /**
- * A root run's file of what ended green on exactly this code, handed to the script (WORKKIT_TEST_DONE): gone on with where
- * its head names this code and this seal and nothing of the code was written on disk since it began, no file and no folder,
- * else started empty, and marked with this run's start either way. A run that is whole is handed none.
- * @param {string} root the repo root
- * @param {string|null} tree the root's id, hashed before the run
- * @param {number} from when the run began, before that id was taken
- * @returns {Promise<{ms: number, doubt: function(): (string|null), isSealed: function(): boolean, keep: function(number): void, drop: function(): void}>}
- *   the milliseconds of the runs before this one; `doubt()`, why a green end does not stand for what it left out, null where it
- *   does; `isSealed()`, whether it has a file and still the seal it started on; `keep(ms)` leaves the file, this one's time added;
- *   `drop()` ends the file, an earlier run's too
+ * What a root run on this code and this seal goes on with: `held`, the head of the file an earlier one left, null for
+ * nothing; and `written`, what of the code was written on disk since that one began, where it alone stands in the way.
  */
-const goOn = async (root, tree, from) => {
-  process.env[ROOT_RUN] = root;
+const leftFor = (root, file, tree, code, seal) => {
+  const head = readHead(file);
+  const isSame = head !== null && head.tree === tree && isDeepStrictEqual(head.seal?.parts, seal) && isPast(head.seal.from);
+  const written = isSame ? writtenSince(root, code, head.seal.from) : null;
+  return { held: isSame && written === null ? head : null, written };
+};
+
+/**
+ * Whether a root run started now would go on with what an earlier one left (goOn), asked with nothing said and nothing changed.
+ * @param {string} root the repo root
+ * @returns {Promise<boolean>}
+ */
+const wouldGoOn = async (root) => {
   const file = await doneFile(root);
-  const drop = () => dropDone(file);
+  const code = process.env[AGAIN] !== '1' && mayStand(root) && fs.existsSync(file) ? codeOf(root, '.') : null;
+  return code !== null && leftFor(root, file, idOf(root, '.'), code, sealOf(root, '.', code)).held !== null;
+};
+
+/**
+ * A run's file of what ended green on exactly this code, handed to the script (WORKKIT_TEST_DONE). A root run's is gone on
+ * with where its head names this code and this seal and nothing of the code was written on disk since it began, no file and
+ * no folder, else started empty, and marked with this run's start either way. A run that is whole is handed none.
+ * @param {string} root the repo root
+ * @param {string} pkg the package folder relative to the root, '' the root suite
+ * @param {string|null} tree the package's id, hashed before the run
+ * @param {number} from when the run began, before that id was taken
+ * @param {{isAway?: boolean}} [options] whether the run goes to cloud sessions: it always starts a file, in the owner's own terminal too
+ * @returns {Promise<{ms: number, head: (object|null), take: function(string): (object|null), doubt: function(): (string|null), isSealed: function(): boolean, keep: function(number): void, drop: function(): void}>}
+ */
+const goOn = async (root, pkg, tree, from, { isAway = false } = {}) => {
+  if (pkg === '') process.env[ROOT_RUN] = root;
+  const left = await doneFile(root);
+  // One that goes keeps its file apart, since a red run beside it ends the one left for the next root run.
+  const file = isAway ? ownFile('workkit-done.') : left;
+  const drop = () => {
+    dropDone(file);
+    if (pkg === '') dropDone(left);
+  };
   const whole = {
-    ms: 0, doubt: () => null, isSealed: () => false, keep: () => {}, drop,
+    ms: 0, head: null, take: () => null, doubt: () => null, isSealed: () => false, keep: () => {}, drop,
   };
   const again = taken(AGAIN) === '1';
-  const code = tree !== null && mayStand(root) ? codeOf(root, '.') : null;
+  // A root run alone leaves its file to a later one, and in a session alone.
+  const code = tree !== null && pkg === '' && mayStand(root) ? codeOf(root, '.') : null;
   const seal = code && sealOf(root, '.', code);
-  if (seal === null) return whole;
-  const held = again ? null : readHead(file);
-  const isSame = held !== null && held.tree === tree && isDeepStrictEqual(held.seal?.parts, seal) && isPast(held.seal.from);
-  const written = isSame ? writtenSince(root, code, held.seal.from) : null;
+  if (seal === null && !isAway) return whole;
+  const { held, written } = isAway || again ? { held: null, written: null } : leftFor(root, left, tree, code, seal);
   if (written !== null) say(`${written} was written on disk since the root run before this one began, so everything runs`);
-  const goesOn = isSame && written === null;
   try {
-    if (goesOn) markRun(file);
-    else begin(file, { tree, seal: { from, parts: seal } });
+    if (held !== null) markRun(file);
+    else begin(file, { tree, seal: seal && { from, parts: seal }, root: isAway ? root : undefined });
+    // In that place it leaves its id alone, with no seal to go on from, for such a red run to take away (keep).
+    if (isAway && seal !== null) begin(left, { tree, seal: null, id: readHead(file).id });
   } catch (err) {
     say(`what this run ends green cannot be noted, so it and a run after it run everything (${err.message})`);
     return whole;
   }
   process.env[DONE] = file;
+  const head = readHead(file);
+  // Whether a red run beside this one took its place away, asked of one that may leave out what such a run showed red.
+  const isTaken = () => (held !== null || (isAway && seal !== null)) && readHead(left)?.id !== head.id;
   return {
-    ms: goesOn ? held.ms : 0,
+    // The milliseconds of the runs before this one.
+    ms: held?.ms ?? 0,
+    // The file's head, null for a run handed none.
+    head,
+    // Another computer's file taken in: how many test files ended there and how (addRun), or null for one that is not this run's.
+    take: (text) => addRun(file, text),
+    // Why a green end does not stand for what it left out, null where it does.
     doubt: () => {
-      if (!goesOn) return null;
-      if (readHead(file) === null) return 'the file that told what it may leave out is gone (a red run beside it ends it)';
+      if (isTaken()) return 'the file that told what it may leave out is gone (a red run beside it ends it)';
       return calledAlike(file) ? 'its script runs the same suites twice, and what the first pass left out may only have been green in the other' : null;
     },
-    isSealed: () => isDeepStrictEqual(seal, sealOf(root, '.')),
-    keep: (ms) => addMs(file, ms),
+    // Whether a later run may go on with the file, the seal still the one it started on.
+    isSealed: () => seal !== null && isDeepStrictEqual(seal, sealOf(root, '.')),
+    // The file left to that run, this one's time added, but where a red run beside it took its place away; or ended, an earlier run's too.
+    keep: (ms) => {
+      addMs(file, ms);
+      if (!isAway) return;
+      try {
+        if (!isTaken()) fs.cpSync(file, left);
+      } catch (err) {
+        say(`what this run ended green cannot be noted, so the next one runs everything (${err.message})`);
+      }
+      dropDone(file);
+    },
     drop,
   };
 };
 
 module.exports = {
-  dropHanded, answered, watched, takeBack, goOn,
+  dropHanded, inRootRun, answered, watched, takeBack, wouldGoOn, goOn,
 };

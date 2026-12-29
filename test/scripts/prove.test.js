@@ -17,7 +17,7 @@ const {
 } = require('../lib/platform');
 const { followingRemoval } = require('../lib/link-follow');
 const { recordArgvJs, readArgv, fmtCalls } = require('../lib/argv-log');
-const { mkRepo, OPT_IN_SHAPES } = require('../lib/git-repo');
+const { mkRepo, writeAt, OPT_IN_SHAPES } = require('../lib/git-repo');
 const { treeOf } = require('../lib/red-snapshot');
 const {
   suiteMarkerPath, suiteLogPath, reviewMarkerPath, kitIndexTree, plantRecord,
@@ -161,6 +161,17 @@ const chainUpTo = (pid, match) => {
     at = Number(row[1]);
   }
   return [];
+};
+
+/** <signal> to each of <pids> once, never to its group, as endTree sends it; one that is gone by its turn is passed over. */
+const signalEach = (pids, signal) => {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, signal);
+    } catch (err) {
+      if (err.code !== 'ESRCH') throw err;
+    }
+  }
 };
 
 const assertUnchanged = (before, after, label) => {
@@ -548,6 +559,18 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       cleanup(bare.dir);
     });
 
+    test('a proof.homeFiles of this computer that is no list: one line naming it, exit 1, no stack, no run folder left', () => {
+      const w = mkWorld();
+      stagePassing(w);
+      writeAt(w.workflowHome, 'settings.json', '{ "proof": { "homeFiles": ".tool/list.json" } }\n');
+      const res = prove(w);
+      assert.strictEqual(res.code, 1, `exit 1, got: ${res.said}`);
+      assert.strictEqual(res.said.split('\n').filter((l) => l.includes('proof.homeFiles must be')).length, 1, `one line names it, got: ${res.said}`);
+      assert.ok(!/^\s+at /m.test(res.said), `no stack, got: ${res.said}`);
+      assertNothingRun(w, 'proof.homeFiles');
+      cleanup(w.dir);
+    });
+
     test('a logs.dir outside the repo: one line naming it, exit 1, nothing written outside', () => {
       const w = mkWorld({ '.workkit/settings.json': `${JSON.stringify({ enabled: true, logs: { dir: '../x' } })}\n` });
       stagePassing(w);
@@ -637,7 +660,7 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
         // The body and every process between it and the suite, as an end of the run's tree reaches them.
         const chain = chainUpTo(pidIn(pidFile), (command) => command.includes('prove.js') && command.includes('--body'));
         assert.strictEqual(chain.length > 1, true, `the body is among the suite's ancestors: ${call.output()}`);
-        for (const pid of chain) process.kill(pid, 'SIGTERM');
+        signalEach(chain, 'SIGTERM');
         const { status } = await call.done;
         assert.strictEqual(status, 143, `exit 143: ${call.output()}`);
         assert.strictEqual(lastOf(call.output().replace(/\r/g, '')), 'prove: exit 143', 'the last line');

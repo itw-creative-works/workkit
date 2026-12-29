@@ -13,7 +13,7 @@ const {
   describe, test, run, mkTmp, SPAWN_TIMEOUT, suiteTimeout,
 } = require('../lib/harness');
 const {
-  IS_WINDOWS, NO_RC, shellPath, jsPath, which, joinPath, stubToolJs, handOverJs, linkTool, spawnBash, NODE_DIR, SYSTEM_PATH, skipWithoutModes,
+  IS_WINDOWS, NO_RC, shellPath, jsPath, which, joinPath, stubToolJs, handOverJs, linkTool, spawnBash, NODE_DIR, SYSTEM_PATH, RUN_JS, skipWithoutModes,
 } = require('../lib/platform');
 const {
   reviewMarkerPath, suiteLogPath, suiteMarkerPath, treeHash, plantPkgRecord,
@@ -31,8 +31,9 @@ const { relSlashed } = require('../../workflow/lib/platform');
 const { OPT_IN_SHAPES } = require('../lib/git-repo');
 const { linesOf } = require('../lib/run-lists');
 const { coreBin } = require('../lib/workkit-bin');
-const { SUITE } = require('../lib/runner-world');
+const { SUITE, packageOf } = require('../lib/runner-world');
 const { copyHooksReach } = require('../lib/hooks-reach');
+const { flip, QA_BLOCK, assertBlocks } = require('../hooks/proof-guard/helpers');
 
 // Nearly every case is a real npm run, some of them several: past the runner's 10 minutes on a busy Mac.
 suiteTimeout(1_200_000);
@@ -168,6 +169,29 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       assert.ok(res.out.includes('script-shell: the suite passed, but the tree of ')
         && res.out.includes(' could not be hashed, so no record was written\n'), `the line names the hash, got: ${res.out}`);
       assert.ok(!res.out.includes('the tree changed during the run'), `never read as a changed tree, got: ${res.out}`);
+      assert.strictEqual(recorded(world, repo), undefined, 'no record was written');
+      cleanup(world.root); cleanup(repo);
+    });
+
+    test('a git that cannot list the files once it hashed the tree: the suite runs, then exit 1, no record, and one line saying that they could not be watched', () => {
+      const world = mkWorld();
+      const [bin, mark] = ['refusing-git', 'started'].map((name) => path.join(world.root, name));
+      fs.mkdirSync(bin);
+      stubToolJs(bin, 'git', [
+        "if (process.argv.includes('ls-files')) {",
+        "  process.stderr.write('git: ls-files refused\\n');",
+        '  process.exitCode = 128;',
+        `} else {\n${handOverJs(which('git'))}\n}`,
+      ].join('\n'));
+      const repo = mkRepo({ scripts: { test: ': > "$WORKKIT_CASE_MARK"' } });
+      const res = npm(world, repo, ['test'], world.wrapper, { PATH: joinPath(bin, NODE_DIR, SYSTEM_PATH), WORKKIT_CASE_MARK: shellPath(mark) });
+      assert.ok(fs.existsSync(mark), `the suite ran, got: ${res.out} ${res.err}`);
+      assert.strictEqual(res.code, 1, `a green run nobody could watch is not green, got: ${res.code} ${res.out} ${res.err}`);
+      const lines = linesOfBoth(res);
+      const why = lines.filter((line) => line.includes('no record was written'));
+      assert.strictEqual(why.length, 1, `one line says why, got: ${why.join('\n')}`);
+      assert.match(why[0], /^script-shell: the suite passed, but the files of .+ could not be watched, so no record was written$/);
+      assert.deepStrictEqual(lines.filter((line) => /^\s+at /.test(line)), [], 'no stack');
       assert.strictEqual(recorded(world, repo), undefined, 'no record was written');
       cleanup(world.root); cleanup(repo);
     });
@@ -557,6 +581,135 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
     });
   });
 
+  describe('script-shell: a file that held another text while the run went', () => {
+    // A test script's program that writes <text> to <file>, the file's own text when none is given, waits until the run
+    // has read that text <reads> times, and then writes the own text back where <back> says so. With no such read in
+    // time it exits 1, so no case passes on a run that never looked.
+    const editing = ({ file, text = null, reads, back = false }) => ({
+      'edit.js': [
+        "const fs = require('fs');",
+        `const own = fs.readFileSync('${file}', 'utf8');`,
+        `const text = ${text === null ? 'own' : JSON.stringify(text)};`,
+        "const id = require('crypto').createHash('sha1').update(`blob ${text.length}\\0${text}`).digest('hex');",
+        'const log = process.env.WORKKIT_CASE_READS;',
+        "const done = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\\n').filter((line) => line === id).length : 0);",
+        `const wanted = done() + ${reads};`,
+        `fs.writeFileSync('${file}', text);`,
+        'const from = Date.now();',
+        'const wait = setInterval(() => {',
+        '  const isRead = done() >= wanted;',
+        `  if (!isRead && Date.now() - from < ${SPAWN_TIMEOUT / 3}) return;`,
+        '  clearInterval(wait);',
+        '  process.exitCode = isRead ? 0 : 1;',
+        // The run may look at the file itself once git has answered, so the text stays as long again as the reads took.
+        ...(back ? [`  setTimeout(() => fs.writeFileSync('${file}', own), isRead ? Date.now() - from : 0);`] : []),
+        '}, 20);',
+      ].join('\n'),
+    });
+    const EDITS = { scripts: { test: 'node edit.js' } };
+    // Another text is read a second time before it counts, so both reads are waited for.
+    const PUT_BACK = editing({ file: 'app.js', text: 'broken\n', reads: 2, back: true });
+
+    // A world and the env of its runs: a look every 50 ms, through a git that writes down in the case's log the id of
+    // each text it has read (hash-object), and hands every other call on.
+    const mkLooking = () => {
+      const world = mkWorld();
+      const bin = path.join(world.root, 'reading-git');
+      const reads = path.join(world.root, 'reads');
+      fs.mkdirSync(bin);
+      stubToolJs(bin, 'git', [
+        "if (process.argv.includes('hash-object')) {",
+        `  const res = require(${JSON.stringify(RUN_JS)}).spawnSync(${jsPath(which('git'))}, process.argv.slice(2), { stdio: ['inherit', 'pipe', 'inherit'] });`,
+        `  require('fs').appendFileSync(${jsPath(reads)}, res.stdout);`,
+        '  process.stdout.write(res.stdout);',
+        '  process.exitCode = res.status;',
+        `} else {\n${handOverJs(which('git'))}\n}`,
+      ].join('\n'));
+      return {
+        world,
+        env: { PATH: joinPath(bin, NODE_DIR, SYSTEM_PATH), WORKKIT_CASE_READS: reads, WORKKIT_CODE_LOOK_INTERVAL: '50' },
+      };
+    };
+
+    // Why a green run wrote no record, each line that says so.
+    const whyNot = (res) => linesOfBoth(res).filter((line) => line.includes('no record was written'));
+
+    test('case 53: a root npm test that changes app.js and puts it back once it was read: exit 0, no suite record, one line naming app.js, and the commit gate refuses the tree', async () => {
+      const { world, env } = mkLooking();
+      const repo = mkRepo(EDITS, PUT_BACK);
+      fs.writeFileSync(path.join(repo, 'app.js'), 'const x = 2;\n');
+      git(repo, 'add', 'app.js');
+      // The review marker check 2 reads, so check 5 is what answers.
+      const review = reviewMarkerPath(world.workflowHome, repo);
+      fs.mkdirSync(path.dirname(review), { recursive: true });
+      fs.writeFileSync(review, '');
+      const tree = treeHash(repo);
+      const res = npm(world, repo, ['test'], world.wrapper, env);
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.code} ${res.out} ${res.err}`);
+      assert.strictEqual(treeHash(repo), tree, 'the tree is the one the run began on');
+      assert.strictEqual(recorded(world, repo), undefined, 'some tests may have run on the other text');
+      assert.deepStrictEqual(whyNot(res), ['script-shell: the suite passed, but app.js held another text for a while during the run, so no record was written; run npm test again'], 'the one line names the file');
+      const verdict = await gateOn(world, repo);
+      assert.ok(verdict.deny?.includes('Run `npm test` at the repo root'), `the commit is denied for want of a record, got: ${verdict.deny} ${verdict.context}`);
+      cleanup(world.root); cleanup(repo);
+    });
+
+    test('case 54: npm test -- test/a.test.js that does the same: exit 0, no line in the package record, one line naming app.js, and the move to status:qa is refused', async () => {
+      const { world, env } = mkLooking();
+      const repo = mkRepo(EDITS, { ...PUT_BACK, 'test/a.test.js': '' });
+      fs.writeFileSync(path.join(repo, 'test', 'a.test.js'), '// touched\n');
+      const res = testCall(world, repo, 'test/a.test.js', env);
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.code} ${res.out} ${res.err}`);
+      assert.strictEqual(packaged(world, repo), undefined, 'the file may have run on the other text');
+      assert.deepStrictEqual(whyNot(res), ['script-shell: the run passed, but app.js held another text for a while during it, so no record was written; run it again'], 'the one line names the file');
+      const verdict = await flip(repo, { ...process.env, WORKKIT_USER_DIR: shellPath(world.workflowHome), PATH: joinPath(NODE_DIR, process.env.PATH) });
+      assertBlocks(verdict, QA_BLOCK(1, 'the repo root: test/a.test.js'), 'the touched file has no green run');
+      cleanup(world.root); cleanup(repo);
+    });
+
+    test('case 55: a root npm test that writes package.json again with its own text: once it was read, the record is written as ever', () => {
+      const { world, env } = mkLooking();
+      const repo = mkRepo(EDITS, editing({ file: 'package.json', reads: 1 }));
+      const tree = treeHash(repo);
+      const res = npm(world, repo, ['test'], world.wrapper, env);
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.code} ${res.out} ${res.err}`);
+      assertRecord(recorded(world, repo), tree, 'the record holds the tree');
+      assert.deepStrictEqual(whyNot(res), [], 'no line says otherwise');
+      cleanup(world.root); cleanup(repo);
+    });
+
+    test('case 56: a root npm test that changes app.js and leaves it so: the line on the changed tree alone, though the change was read', () => {
+      const { world, env } = mkLooking();
+      const repo = mkRepo(EDITS, editing({ file: 'app.js', text: 'broken\n', reads: 2 }));
+      const res = npm(world, repo, ['test'], world.wrapper, env);
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.code} ${res.out} ${res.err}`);
+      assert.strictEqual(recorded(world, repo), undefined, 'the tree it ended on is not the tree it proved');
+      assert.deepStrictEqual(whyNot(res), ['script-shell: the suite passed, but the tree changed during the run, so no record was written; run npm test again'], 'the one line says that the tree changed');
+      cleanup(world.root); cleanup(repo);
+    });
+
+    // The second is the record's lock's, which is taken only once the whole run is over.
+    for (const name of ['WORKKIT_CODE_LOOK_INTERVAL', 'WORKKIT_LOCK_TIMEOUT']) {
+      test(`case 57: ${name}=abc, a root run and a narrowed one: the refusal line, no stack, exit 1, the script never started`, () => {
+        const world = mkWorld();
+        const mark = path.join(world.root, 'started');
+        const repo = mkRepo({ scripts: { test: 'echo started > "$WORKKIT_CASE_MARK"' } }, ONE);
+        const env = { WORKKIT_CASE_MARK: shellPath(mark), [name]: 'abc' };
+        for (const [label, res] of [
+          ['a root run', npm(world, repo, ['test'], world.wrapper, env)],
+          ['a narrowed one', testCall(world, repo, 'only/one.test.js', env)],
+        ]) {
+          const lines = linesOfBoth(res);
+          assert.strictEqual(res.code, 1, `${label}: exit 1, got: ${res.code} ${res.out} ${res.err}`);
+          assert.deepStrictEqual(lines.filter((line) => line.includes(name)), [`${name} must be a positive whole number of milliseconds, got abc`], `${label}: the refusal line once`);
+          assert.deepStrictEqual(lines.filter((line) => /^\s+at /.test(line)), [], `${label}: no stack`);
+          assert.strictEqual(fs.existsSync(mark), false, `${label}: the script never started`);
+        }
+        cleanup(world.root); cleanup(repo);
+      });
+    }
+  });
+
   describe('script-shell: a run under --filter writes no record', () => {
     test('a green npm test -- --filter=alpha: exit 0, no record of either kind, one line says why', () => {
       const world = mkWorld();
@@ -588,10 +741,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
   describe('script-shell: a root run over workspace packages', () => {
     // A committed root on `workkit test` with its own suite and packages a and b, each one case `the <name> case`.
     const packagesRepo = () => {
-      const pkg = (name) => ({
-        [`packages/${name}/package.json`]: { name, private: true, scripts: { test: 'workkit test' } },
-        [`packages/${name}/test/${name}.test.js`]: SUITE(`test('the ${name} case', () => {});`),
-      });
+      const pkg = (name) => packageOf(name, { [name]: SUITE(`test('the ${name} case', () => {});`) });
       return mkRepo({ private: true, workspaces: ['packages/*'], scripts: { test: 'workkit test' } }, {
         'test/root.test.js': SUITE("test('the root case', () => {});"),
         ...pkg('a'),

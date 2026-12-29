@@ -9,57 +9,17 @@ const assert = require('node:assert/strict');
 const {
   describe, test, mkTmp, SPAWN_TIMEOUT,
 } = require('./lib/harness');
-const { linesOf, listsOf, headingsOf } = require('./lib/run-lists');
+const { listsOf, headingsOf } = require('./lib/run-lists');
 const { skipWithoutNpm } = require('./lib/core-repo');
 const { IS_WINDOWS } = require('./lib/platform');
 const { coreBin } = require('./lib/workkit-bin');
-const { SUITE, MEET, mkWorld } = require('./lib/runner-world');
-const { begin, markRun } = require('../packages/core/test/lib/done-suites.js');
-
-/** A file begun for one code id and seal, as the script shell begins it: no run has written to it. */
-const begun = () => {
-  const file = path.join(mkTmp('runner-done-'), 'done');
-  begin(file, { tree: 'the code', seal: 'the seal' });
-  return file;
-};
-
-/**
- * A suite whose one case adds its `name` to the root's ran.txt, with what it reads of WORKKIT_TEST_DONE,
- * then runs `body` on its context `t`; `prefix` is the path from its start folder to the root.
- */
-const says = (name, body = '', prefix = '') => SUITE(`${MEET}
-test('${name}', async (t) => {
-  mark('${prefix}ran.txt', '${name} ' + (process.env.WORKKIT_TEST_DONE ?? 'sees none') + '\\n');
-  ${body}
-});`);
+const {
+  mkWorld, begun, says, packageOf, runUnder, leftOut, greenNow,
+} = require('./lib/runner-world');
+const { begin } = require('../packages/core/test/lib/done-suites.js');
 
 /** A suite red until the root holds `fixed`, which changes nothing the runner knows of. */
 const redUntilFixed = (name, prefix = '') => says(name, `assert.ok(seen('${prefix}fixed'), 'not fixed yet');`, prefix);
-
-/**
- * One call of the runner in the world `w` under the done file: its exit, its output, the names of the suites that ran, sorted,
- * and `said`, the line it leaves suites and packages out by, null when it printed none. It is a root run of its own, its start
- * marked in the file as the script shell marks it, unless `isNext` says it is the next call of the run before it.
- */
-const runUnder = (w, file, { args = [], env = {}, isNext = false, ...opts } = {}) => {
-  w.write({ 'ran.txt': '' });
-  if (!isNext) markRun(file);
-  const { code, output } = w.run(args, { ...opts, env: { ...env, WORKKIT_TEST_DONE: file } });
-  const lines = linesOf(output);
-  const at = lines.findIndex((line) => line.includes('left out'));
-  const heading = lines.findIndex((line) => line.startsWith('▶'));
-  assert.ok(at < 0 || heading < 0 || at < heading, `what is left out is said first, got: ${output}`);
-  const ran = w.read('ran.txt').split('\n').filter(Boolean).map((line) => line.split(' '));
-  assert.deepStrictEqual(ran.filter(([, ...sees]) => sees.join(' ') !== 'sees none'), [], 'no suite sees the variable');
-  return {
-    code, output, ran: ran.map(([name]) => name).sort(), said: at < 0 ? null : lines[at],
-  };
-};
-
-const leftOut = (suites, packages) => `${suites} suites and ${packages} packages were green on exactly this code in the run before, so they are left out`;
-
-/** The suites a run names, after its totals, as red before and green now. */
-const greenNow = (output) => listsOf(output).filter((line) => line.startsWith('red before')).map((line) => line.replace('red before, green now with no change: ', ''));
 
 // Three suites, b red until fixed: one in the wave each side of it, and one in the serial tail.
 const THREE = { 'test/a.test.js': says('a'), 'test/b.test.js': redUntilFixed('b'), 'test/c.serial.test.js': says('c') };
@@ -97,19 +57,15 @@ describe('run.js: WORKKIT_TEST_DONE leaves out what ended green', () => {
 
   // Package c's first suite has the root's own name, test/r1.test.js, so a suite known by its name alone would be left out of c.
   test('two green root suites, green packages a and b and a red c: the next run starts c alone, and whole', { skip: skipWithoutNpm() }, () => {
-    const pkg = (name, suites) => ({
-      [`packages/${name}/package.json`]: { name, private: true, scripts: { test: 'workkit test' } },
-      ...Object.fromEntries(Object.entries(suites).map(([suite, text]) => [`packages/${name}/test/${suite}.test.js`, text])),
-    });
     const up = '../../';
     const w = mkWorld();
     w.write({
       'package.json': { name: 'root', private: true, workspaces: ['packages/*'] },
       'test/r1.test.js': says('r1'),
       'test/r2.test.js': says('r2'),
-      ...pkg('a', { a: says('a', '', up) }),
-      ...pkg('b', { b: says('b', '', up) }),
-      ...pkg('c', { r1: says('c1', '', up), c2: redUntilFixed('c2', up) }),
+      ...packageOf('a', { a: says('a', '', up) }),
+      ...packageOf('b', { b: says('b', '', up) }),
+      ...packageOf('c', { r1: says('c1', '', up), c2: redUntilFixed('c2', up) }),
     });
     const file = begun();
     const opts = { bins: [coreBin()] };

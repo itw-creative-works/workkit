@@ -251,8 +251,8 @@ describe('workkit setup: the site question', () => {
   });
 
   // One step of the site question, called in a node of its own.
-  const siteStep = (world, fn, { args = [], terminal = false, input = '' } = {}) => inNode(world, {
-    file: 'workkit/site.js', fn, args, kit: terminal ? { interactive: true } : {}, input,
+  const siteStep = (world, fn, { args = [], terminal = false, input = '', env = {} } = {}) => inNode(world, {
+    file: 'workkit/site.js', fn, args, kit: terminal ? { interactive: true } : {}, input, env,
   });
 
   test('the answer is recorded in the site options, and nothing else is', () => {
@@ -285,7 +285,7 @@ describe('workkit setup: the site question', () => {
     // The holder is this suite's own process, so the lock names a holder that still runs.
     const tag = tagOf(process.pid);
     handLock(lock, { claim: claimNaming(tag), [`id.${tag}`]: '' });
-    const held = siteStep(world, 'setSitePublish', { args: ['true'] });
+    const held = siteStep(world, 'setSitePublish', { args: ['true'], env: { WORKKIT_LOCK_TIMEOUT: '500' } });
     // Held by someone else: the write still happens (the engine never stops a
     // run on a lock), and the holder's lock is not removed by this one.
     assert.strictEqual(held.code, 0, 'exit 0');

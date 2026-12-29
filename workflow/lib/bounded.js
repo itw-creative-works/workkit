@@ -23,7 +23,7 @@ const MAX_TIMEOUT = 2147483647;
 // workkit-core's suite-timeout.js holds the same rule: that package cannot require this file.
 const WHOLE_TEXT = /^[1-9]\d*(?:_\d+)*$/;
 
-// WORKKIT_GH_TIMEOUT's default: the most a gh read the kit bounds may take.
+// ghTimeout's own default, for the commands' reads and the morning's marker.
 const GH_TIMEOUT = 10000;
 
 /**
@@ -45,12 +45,13 @@ const msOf = (env, name, fallback) => {
 };
 
 /**
- * The bound of a gh read the kit's commands and the morning's marker share.
+ * The bound of a gh run, asked wherever a Node program of the kit starts gh under one.
  * @param {object} env the variables
- * @returns {number} WORKKIT_GH_TIMEOUT's ms, else GH_TIMEOUT
+ * @param {number} [fallback] the caller's own bound when none is set, GH_TIMEOUT by default
+ * @returns {number} WORKKIT_GH_TIMEOUT's ms, else <fallback>
  * @throws {Error} msOf's line for a value outside the rule
  */
-const ghTimeout = (env) => msOf(env, 'WORKKIT_GH_TIMEOUT', GH_TIMEOUT);
+const ghTimeout = (env, fallback = GH_TIMEOUT) => msOf(env, 'WORKKIT_GH_TIMEOUT', fallback);
 
 /** bounded's run, once its bound is checked: spawn's options, stdio among them. */
 const runBound = (command, args, bound, { stdio, ...options }) => new Promise((resolve) => {

@@ -1,5 +1,5 @@
-// Tests for workflow/lib/flows.js, the terminal questions in Node: the terminal test, the yes or no question, the
-// press Enter to open step and the poll, each handed its own streams (test/lib/io-streams.js). Every answer's words
+// Tests for workflow/lib/flows.js, the terminal questions in Node: the terminal test, the yes or no question, the line
+// the terminal never shows, the press Enter to open step and the poll, each handed its own streams (test/lib/io-streams.js). Every answer's words
 // and keys, the opener's choice and the first frames drawn are test/hooks/twins.test.js's.
 
 const path = require('path');
@@ -18,7 +18,7 @@ const {
 } = require('../lib/spin-call');
 
 const {
-  interactive, askYes, enterToOpen, poll,
+  interactive, askYes, readHidden, enterToOpen, poll,
 } = require(path.join(__dirname, '..', '..', 'workflow', 'lib', 'flows.js'));
 
 // A poll interval, in ms, no case waits out: only a key moves the poll on.
@@ -55,6 +55,26 @@ describe('flows: askYes', () => {
   test('y is yes and n is no, whatever the default', async () => {
     assert.strictEqual(await askYes('Create the home repo?', 'n', ioOf('y\n').io), true, 'y under the default no');
     assert.strictEqual(await askYes('Create the home repo?', 'y', ioOf('n\n').io), false, 'n under the default yes');
+  });
+});
+
+describe('flows: readHidden', () => {
+  test('a line typed in pieces with a Backspace is answered whole, Ctrl+D is none, and the stream holds the prompt alone, asked once the terminal is raw', async () => {
+    const PROMPT = 'Its token: ';
+    for (const [pieces, answer] of [[['FAKE', 'qx77', '\x7f', 'rk', '2\r'], 'FAKEqx7rk2'], [['FAKE', '\x04'], '']]) {
+      const { io, said } = ioOf('', { tty: true, open: true });
+      const modes = [];
+      io.stdin.isRaw = false;
+      io.stdin.setRawMode = (isRaw) => {
+        io.stdin.isRaw = isRaw;
+        modes.push([isRaw, said()]);
+      };
+      const reading = readHidden(PROMPT, io);
+      for (const piece of pieces) io.stdin.write(piece);
+      assert.strictEqual(await reading, answer, `${JSON.stringify(pieces)}: the answer`);
+      assert.strictEqual(said().trim(), PROMPT.trim(), `${JSON.stringify(pieces)}: the prompt and nothing of the line, got: ${JSON.stringify(said())}`);
+      assert.deepStrictEqual([modes[0], io.stdin.isRaw], [[true, ''], false], `${JSON.stringify(pieces)}: raw before the first word, and as it was at the end`);
+    }
   });
 });
 

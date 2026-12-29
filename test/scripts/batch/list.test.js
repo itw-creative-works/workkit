@@ -308,7 +308,7 @@ describe('batch feed: line, the number a batch line printed for another batch', 
     const before = listText(world);
     const lock = await world.holdLock(t);
     t.after(() => lock.release());
-    const res = await endedRun(world.startFeed(lineOp(world, 1, c)));
+    const res = await endedRun(world.startFeed(lineOp(world, 1, c), { env: { WORKKIT_LOCK_TIMEOUT: '500' } }));
     assert.ok(`${res.out}${res.err}`.includes('was not free'), said(res));
     assert.strictEqual(listText(world), before);
   });

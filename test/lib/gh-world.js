@@ -9,24 +9,26 @@ const path = require('path');
 const { mkTmp } = require('./harness');
 const { writeGh } = require('./gh-stub');
 const { queriedIn } = require('./issues-read-answers');
+const { FAKE_LIFE_MS } = require('./supervise');
 
 /**
  * A `gh` on its own bin folder answering from `repos`, each slug's issues as
  * `{ number, title, body, author, labels: [names], state, comments: [{ author, body }], url }` (author `octocat`, state `open`, `url` its issue page by default).
  * @param {object} repos - `owner/name` to its issue list
- * @param {{fail?: Array<{slug: string, number: number, op: string}>, unreadable?: string[], releases?: string[], viewWaitMs?: number}} [opts] - each `fail`
+ * @param {{fail?: Array<{slug: string, number: number, op: string}>, unreadable?: string[], releases?: string[], held?: boolean}} [opts] - each `fail`
  *   entry refuses the first label edit (`op` 'labels') or comment (`op` 'comment') of that issue once, as GitHub's 502; every
  *   `issue list`, `issue view` and issues read of an `unreadable` slug is that 502; `release view <tag>` prints a `releases` tag, else exits 1;
- *   every `issue view` and issues read waits `viewWaitMs` before it answers
- * @returns {{binDir: string, issue: Function, issues: Function, writes: Function, calls: Function, queried: Function, asked: Function, answered: Function}}
+ *   `held`: every `issue view` and issues read waits for `release()` before it answers, and one never let go ends unanswered after FAKE_LIFE_MS
+ * @returns {{binDir: string, issue: Function, issues: Function, writes: Function, calls: Function, queried: Function, asked: Function, answered: Function, release: Function}}
  *   `issue(slug, n)` and `issues(slug)` read the state now; `writes()` lists each change as `{ slug, number, op }` in order;
- *   `calls()` every argv answered, `queried()` each `owner/name#n` the issues reads asked, in order; `asked()` counts the slow reads begun, `answered()` the asked count each saw as it answered
+ *   `calls()` every argv answered, `queried()` each `owner/name#n` the issues reads asked, in order; `asked()` counts the held reads begun, `answered()` the asked count each saw as it answered; `release()` lets every held read go, one still to come too
  */
 const mkGhWorld = (repos, {
-  fail = [], unreadable = [], releases = [], viewWaitMs = 0,
+  fail = [], unreadable = [], releases = [], held = false,
 } = {}) => {
   const dir = mkTmp('gh-world-');
   const stateFile = path.join(dir, 'state.json');
+  const goFile = path.join(dir, 'go');
   const full = (i) => ({
     title: '', body: '', author: 'octocat', labels: [], state: 'open', comments: [], ...i,
   });
@@ -36,7 +38,7 @@ const mkGhWorld = (repos, {
     fail,
     unreadable,
     releases,
-    viewWaitMs,
+    hold: held ? { goFile, lifeMs: FAKE_LIFE_MS } : null,
   };
   fs.writeFileSync(stateFile, JSON.stringify(state));
   const binDir = path.join(dir, 'bin');
@@ -49,6 +51,7 @@ const mkGhWorld = (repos, {
   return {
     asked: () => recorded('asked').length,
     answered: () => recorded('answered').map(Number),
+    release: () => fs.writeFileSync(goFile, ''),
     binDir,
     dir,
     issues: (slug) => read().repos[slug] || [],

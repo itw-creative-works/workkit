@@ -22,6 +22,7 @@ effort: xhigh
   - The tree is shared, and `safety:tree-guard` bounces `git stash`, `git checkout <path>` and the rest `docs/hooks.md` § `safety:tree-guard` lists.
   - Findings go in the report, fixes belong to the dispatcher.
 - Never start a background command: run each in the foreground, with a timeout long enough to finish. Never search outside the repo and the kit, the whole disk least of all.
+- Start each run at once: never wait for a quieter computer (`docs/agents.md` § Watching a run).
 - Check the proof's layers before its results.
   - Which of unit, integration and end to end have a surface, and which have a test in the diff.
   - A surface with no test and no stated skip is a finding at 90 (`docs/project-state.md` § The proof).

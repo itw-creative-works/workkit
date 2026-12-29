@@ -10,6 +10,7 @@
  */
 
 const path = require('path');
+const { ghTimeout } = require('../lib/bounded');
 const { githubRepo, hasOrigin } = require('../lib/git');
 const { isFile } = require('../lib/lock');
 const { nativePath } = require('../lib/platform');
@@ -73,8 +74,14 @@ const memo = (run, key, fn) => {
   return run[key];
 };
 
+/**
+ * The most ms GitHub may take to say which repo a folder's is (githubRepo) where no person waits on it.
+ * @returns {number} WORKKIT_GH_TIMEOUT's ms, else GH_TIMEOUT_MS
+ */
+const repoBound = () => ghTimeout(process.env, GH_TIMEOUT_MS);
+
 // The most ms each of gh's two first answers may take in a heal no person waits on; none in one typed by hand.
-const boundOf = (run) => (run.isAuto ? GH_TIMEOUT_MS : undefined);
+const boundOf = (run) => (run.isAuto ? repoBound() : undefined);
 
 // Whether the repo can talk to GitHub: null, else why not and whether it is local-only by design.
 const readiness = (run) => {
@@ -314,6 +321,7 @@ module.exports = {
   ghStep,
   memo,
   ghReadiness,
+  repoBound,
   repoRead,
   ensureBranchProtection,
   readPublicRepo,

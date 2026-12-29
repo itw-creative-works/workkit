@@ -166,7 +166,8 @@ claude plugin install workkit@workkit
   - A cloud bootstrap that does run setup calls `workkit setup --cloud`, which makes the link itself.
   - In the cloud, `workkit doctor` likewise shows the schedule, the home repo, its runner, the secrets and the sign-in as not applicable.
     - It counts none of them.
-- Afterwards, `workkit doctor` reports what is set up and what has drifted.
+- **Long test runs in the cloud** are an extra no other setup step makes: `workkit setup --cloud-tests`, at a terminal, once on each computer. It leads you through it step by step ([`tests.md`](tests.md#a-run-in-the-cloud) § A run in the cloud).
+- Afterwards, `workkit doctor` reports what is set up and what has drifted, the cloud tests too once they are set up or switched on.
   - On Windows it also warns about each of `HOME`, `WORKKIT_USER_DIR` and `WORKKIT_CLAUDE_HOME` set to a path only Git Bash can read (`/home/x`), since the hooks and the commands would read different folders: set it as a drive path (`C:/...`).
 - `workkit help` is the map of every command; `workkit <command> --help` prints that command's entries alone and runs nothing.
 
@@ -259,10 +260,13 @@ claude plugin install workkit@workkit
     - `batch`, the batch plan's caps: `maxBatches`, the most batches not complete a plan holds, and `maxSize`, the most issues one batch holds (10 and 40 when absent, [`project-state.md`](project-state.md) § The model; a repo's own `.workkit/settings.json` can override it);
     - `snapshot.keepDays`, how many days the daily cleanup keeps the copy of a repo a claim made, counted from the last claim: a number above 0, or `false` for no limit (7 when absent; a repo's own `.workkit/settings.json` can override it).
       - A copy whose issue is being built stays, however old: [`hooks.md`](hooks.md) § `workflow:snapshot`.
+    - `tests.cloud`, when a long test run goes to cloud sessions instead of this computer (never when absent, [`tests.md`](tests.md#a-run-in-the-cloud) § A run in the cloud; a repo's own `.workkit/settings.json` can override it).
+    - `proof.homeFiles`, files of your home that a proof run copies into the home it gets, for tests that read them (none when absent; no repo's own file can set it, [`project-state.md`](project-state.md) § The model).
     - It starts holding no setting: an absent key reads the kit's default from `defaults/settings.json`.
     - Setup asks the publish question once and never again.
   - `.repos.json` is the engine's list of the repos on this machine that use workkit.
   - `.cache.json` is throwaway state, and `jobs/` is the daily job's state.
+  - `cloud/` holds the address and the token `workkit setup --cloud-tests` keeps, readable by you alone.
   - `scheduled/` holds, on Windows, the copy of the task file the installer registered, its "installed" mark ([`jobs/README.md`](../jobs/README.md#install)).
   - `logs/` holds the last run of `workkit setup`, `update`, `doctor` and `publish`, one plain file each (`setup.log` and so on), ending `workkit <command>: exit <code>`; the terminal shows the same run in color. The daily cleanup's is `leftovers.log`. The token mint and the GitHub sign-in show on the terminal, or on an agent's call's own output, never in a log.
   - `morning.d/` is yours too: every executable `*.sh` in it is the 9am job's sixth step, run in name order ([`jobs/README.md`](../jobs/README.md#the-morning-on-this-machine)).

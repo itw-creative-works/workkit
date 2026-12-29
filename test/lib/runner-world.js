@@ -1,14 +1,15 @@
 // A scratch repo the kit's runner (packages/core/test/run.js) runs in, as a case
-// starts it: suites on the door, suites that meet across processes, a plugin's files, a recording `claude`, and the run with its exit and output. Consumers:
-// test/runner-folders.test.js, runner-filter.test.js, runner-color.test.js, runner-pool.test.js,
+// starts it: suites on the door, suites that meet across processes, a plugin's files, a recording `claude`, a done file, and the run with its exit and output.
+// Consumers: test/runner-folders.test.js, runner-filter.test.js, runner-color.test.js, runner-pool.test.js,
 // workspace-packages.test.js, app-cases.test.js, test/scripts/script-shell.test.js and script-shell-detached.test.js
 // (SUITE, RUNNER), runner-folders.test.js (stamped), test/runner.test.js (MEET, stamped, MOD_FILES, claudeStub),
 // runner-pool.test.js and runner-share.test.js (meets, stamped, runWith), runner-filter.test.js (runWith), workspace-packages.test.js (MEET, meetCase, stamped, runWith), test/mod-case.test.js (MOD_FILES, claudeStub),
-// runner-memory.test.js and runner-order.test.js (SUITE, MEET, WORKERS, computer, mkWorld, runWith), runner-done.test.js (SUITE, MEET, WORKERS, mkWorld), runner-share.test.js (computer),
-// runner-narrow.test.js and runner-pattern.test.js (SUITE), wait-for.test.js (HARNESS, SUITE, MEET), stdout-guard.test.js (RUNNER, HARNESS), tool-case.test.js (HARNESS, SUITE) and runner-shared.test.js (RUNNER, HARNESS, SUITE, runEnv).
+// runner-memory.test.js (SUITE, MEET, WORKERS, computer, mkWorld, runWith), runner-order.test.js (SUITE, MEET, WORKERS, computer, onAccount, timesIn, mkWorld, runWith), runner-share.test.js (computer),
+// runner-done.test.js and runner-part.test.js (mkWorld, packageOf, what is about a done file), runner-share.test.js, runner-shared.test.js and test/scripts/{script-shell,saved-runs}.test.js (packageOf), runner-part.test.js (HARNESS, SUITE, MEET, WATCH_MS, stamped, onAccount, timesIn, runEnv), runner-narrow.test.js and runner-pattern.test.js (SUITE), wait-for.test.js (HARNESS, SUITE, MEET), stdout-guard.test.js (RUNNER, HARNESS), tool-case.test.js (HARNESS, SUITE), runner-shared.test.js (RUNNER, HARNESS, SUITE, runEnv) and quiet-git.test.js (RUNNER, HARNESS, SUITE, mkWorld, runEnv).
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const { mkTmp, start, SPAWN_TIMEOUT } = require('./harness');
 const {
   spawnSync, homeEnv, stubToolJs, joinPath, jsPath,
@@ -16,6 +17,9 @@ const {
 const { aloneEnv } = require('./alone-env');
 const { recordArgvJs, readArgv } = require('./argv-log');
 const { STAYS } = require('./supervise');
+const { linesOf, listsOf } = require('./run-lists');
+const { cacheDirOf } = require('../../hooks/mods/log.js');
+const { begin, markRun } = require('../../packages/core/test/lib/done-suites.js');
 
 const CORE_TEST = path.join(__dirname, '..', '..', 'packages', 'core', 'test');
 const RUNNER = path.join(CORE_TEST, 'run.js');
@@ -64,7 +68,7 @@ const meetCase = (me, other, prefix = '') => `test('${me} meets ${other}', async
 /** A suite of the one case where `me` waits for `other` (meetCase): it passes only when the other's suite runs beside it. */
 const meets = (me, other) => SUITE(`${MEET}\n${meetCase(me, other)}`);
 
-// How long a stamped suite watches inside its span, the short bound of its negative wait.
+// How long a suite watches inside its span for one that must not start beside it (stamped), the short bound of its negative wait.
 const WATCH_MS = 400;
 
 /**
@@ -177,6 +181,64 @@ const runWith = (files, args, opts) => {
   return { ...w.run(args, opts), read: w.read, root: w.root };
 };
 
+/** The env of a run that shares with no other going on, as the account whose home is `account`, on a computer of `processors`, wide enough for every case unless given. */
+const onAccount = (account, processors = 4) => ({ WORKKIT_TEST_SHARE: mkTmp('runner-share-'), ...computer({ processors, account }) });
+
+/** The folder of the times files under the home `account`. */
+const timesIn = (account) => path.normalize(`${cacheDirOf({ HOME: account })}/test-times`);
+
+/** A done file begun for one code id and seal, `more` of its head beside them, as the script shell begins it: no run has written to it. */
+const begun = (more = {}) => {
+  const file = path.join(mkTmp('runner-done-'), 'done');
+  begin(file, { tree: 'the code', seal: 'the seal', ...more });
+  return file;
+};
+
+/**
+ * The line of a case, over MEET, that adds its `name`, one word, to the root's ran.txt, with what it reads of
+ * WORKKIT_TEST_DONE, for runUnder; `prefix` is the path from its start folder to the root.
+ */
+const ranMark = (name, prefix = '') => `mark('${prefix}ran.txt', '${name} ' + (process.env.WORKKIT_TEST_DONE ?? 'sees none') + '\\n');`;
+
+/** A suite whose one case leaves its `name` (ranMark), then runs `body` on its context `t`. */
+const says = (name, body = '', prefix = '') => SUITE(`${MEET}
+test('${name}', async (t) => {
+  ${ranMark(name, prefix)}
+  ${body}
+});`);
+
+/** The workspace package `name` on the kit's runner, as each file's text by its path from the root: `suites` is each of its suites' text by name. */
+const packageOf = (name, suites) => ({
+  [`packages/${name}/package.json`]: `${JSON.stringify({ name, private: true, scripts: { test: 'workkit test' } })}\n`,
+  ...Object.fromEntries(Object.entries(suites).map(([suite, text]) => [`packages/${name}/test/${suite}.test.js`, text])),
+});
+
+/**
+ * One call of the runner in the world `w` under the done file: its exit, its output, the names its cases left (ranMark), sorted,
+ * and `said`, the line it leaves suites and packages out by, null when it printed none. It is a root run of its own, its start
+ * marked in the file as the script shell marks it, unless `isNext` says it is a call of the run the file holds as under way.
+ */
+const runUnder = (w, file, { args = [], env = {}, isNext = false, ...opts } = {}) => {
+  w.write({ 'ran.txt': '' });
+  if (!isNext) markRun(file);
+  const { code, output } = w.run(args, { ...opts, env: { ...env, WORKKIT_TEST_DONE: file } });
+  const lines = linesOf(output);
+  const at = lines.findIndex((line) => line.includes('left out'));
+  const heading = lines.findIndex((line) => line.startsWith('▶'));
+  assert.ok(at < 0 || heading < 0 || at < heading, `what is left out is said first, got: ${output}`);
+  const ran = w.read('ran.txt').split('\n').filter(Boolean).map((line) => line.split(' '));
+  assert.deepStrictEqual(ran.filter(([, ...sees]) => sees.join(' ') !== 'sees none'), [], 'no suite sees the variable');
+  return {
+    code, output, ran: ran.map(([name]) => name).sort(), said: at < 0 ? null : lines[at],
+  };
+};
+
+/** The line by which a run leaves out what it holds as green. */
+const leftOut = (suites, packages) => `${suites} suites and ${packages} packages were green on exactly this code in the run before, so they are left out`;
+
+/** The suites and packages a run names, after its totals, as red before and green now. */
+const greenNow = (output) => listsOf(output).filter((line) => line.startsWith('red before')).map((line) => line.replace('red before, green now with no change: ', ''));
+
 /**
  * A scratch bin holding a `claude` that prints `lines`, exits `code`, and records the
  * arguments of each start; `started()` says whether it was, `args()` is the last start's.
@@ -206,5 +268,6 @@ const claudeStub = ({ lines = [], code = 0, hang = false } = {}) => {
 };
 
 module.exports = {
-  RUNNER, HARNESS, SUITE, MEET, WORKERS, meetCase, meets, stamped, MOD_FILES, runEnv, computer, mkWorld, runWith, claudeStub,
+  RUNNER, HARNESS, SUITE, MEET, WORKERS, meetCase, meets, WATCH_MS, stamped, MOD_FILES, runEnv, computer, mkWorld, runWith, claudeStub,
+  onAccount, timesIn, begun, ranMark, says, packageOf, runUnder, leftOut, greenNow,
 };

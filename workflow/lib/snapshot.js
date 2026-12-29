@@ -15,11 +15,12 @@ const { spawn } = require('./run');
 const { ioIn } = require('./io');
 const { headSha, gitIn } = require('./git');
 const { signalCode, exitOf, END_SIGNALS } = require('./detach');
+const { unreadPathStop } = require('./platform');
 const { sayAs } = require('./say');
 const { readOrNull, namesIn, entriesIn } = require('./read');
 const { removeCopy } = require('./remove-copy');
 const { removeLater, removeMarked } = require('./remove-later');
-const { takeLock, dropLock, isDir } = require('./lock');
+const { lockTimeout, takeLock, dropLock, isDir } = require('./lock');
 const { markUse, inUse } = require('./in-use');
 const {
   issuesFile, claimedAt, recordedIn, placeIn, openAmong, snapshotVerdict,
@@ -535,12 +536,14 @@ const main = async ([mode, root, ...args]) => {
     say(`unknown mode ${mode} (take, add, stale or drop)`);
     return USAGE_CODE;
   }
+  // Read here for its refusal alone: a step that waits for a lock would name another cause for it.
+  lockTimeout(process.env);
   return MODES[mode](root, args);
 };
 
 if (require.main === module) {
   // Set the code, never process.exit(): exiting discards output still buffered for a pipe.
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => { process.exitCode = unreadPathStop(err); });
 }
 
 module.exports = {

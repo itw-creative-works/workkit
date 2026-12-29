@@ -226,7 +226,7 @@ const heldCopies = () => {
 };
 
 /**
- * Takes on world `w` whose copies are held (heldCopies): `take(n)` starts one for #n, and `underWay(...nums)` waits until
+ * Takes on world `w` whose copies are held (heldCopies): `take(n, env)` starts one for #n with `env` over the world's, and `underWay(...nums)` waits until
  * the waiting list holds those numbers, sorted, and a copy has started. The case's end ends each take, and each copy never released.
  */
 const heldTakes = (t, w) => {
@@ -244,8 +244,8 @@ const heldTakes = (t, w) => {
       held = false;
       copies.release();
     },
-    take: (n) => {
-      const claim = start(process.execPath, [SNAPSHOT, 'take', root, String(n)], { env: { ...w.env, NODE_OPTIONS: copies.nodeOptions } });
+    take: (n, env = {}) => {
+      const claim = start(process.execPath, [SNAPSHOT, 'take', root, String(n)], { env: { ...w.env, NODE_OPTIONS: copies.nodeOptions, ...env } });
       started.push(claim);
       return claim;
     },
@@ -669,7 +669,8 @@ describe('workflow:snapshot: two users at one moment', () => {
     const held = heldTakes(t, w);
     const first = held.take(5);
     await held.underWay(5);
-    const second = held.take(6);
+    // A take that waits looks at its signal between two waits for the lock.
+    const second = held.take(6, { WORKKIT_LOCK_TIMEOUT: '500' });
     await held.underWay(5, 6);
     second.child.kill('SIGTERM');
     const exit = await second.done;
@@ -797,6 +798,14 @@ describe('workflow:snapshot: removal', () => {
     ok(mode(w, 'take', ['6'], null, followingRemoval()), 'take 6');
     assert.deepStrictEqual(treeOf(outside), OUTSIDE_TREE, 'every file in the outside folder is still there');
     assert.ok(!fs.existsSync(old), `the stale sibling is gone: ${snapshots(w)}`);
+  });
+
+  test('WORKKIT_LOCK_TIMEOUT=abc: a take exits 1 with one line, the rule\'s, no snapshot', () => {
+    const w = mkWorld();
+    const { code, stdout, stderr } = mode(w, 'take', ['5'], null, { WORKKIT_LOCK_TIMEOUT: 'abc' });
+    assert.strictEqual(code, 1, 'exit 1');
+    assert.match(`${stdout}${stderr}`, /^.*WORKKIT_LOCK_TIMEOUT must be a positive whole number of milliseconds, got abc\n$/, 'the one line');
+    assert.deepStrictEqual(snapshots(w), [], 'no snapshot');
   });
 
   test('the command with no root or an unknown mode: one snapshot: line, exit 64, no snapshot', () => {

@@ -15,6 +15,7 @@ const { exitOf } = require('../lib/detach');
 const { msOf, ghTimeout } = require('../lib/bounded');
 const { childEnd } = require('../lib/child-end');
 const { interactive } = require('../lib/flows');
+const { lockTimeout } = require('../lib/lock');
 const { indent, quiet } = require('../lib/voice');
 const { nativePath, claudeHome } = require('../lib/platform');
 const { machineHome } = require('../lib/machine-home');
@@ -67,10 +68,12 @@ const filesOf = (engine, root) => ({
  * @returns {object} env, platform, home, engine, root, files, the names and
  *   addresses (the machine folder `userDir` and its `shellExe` and `hooksLog`
  *   among them), interactive, secrets, pagesTimeout and run
- * @throws {Error} msOf's line for a WORKKIT_GH_TIMEOUT or WORKKIT_PAGES_TIMEOUT outside the rule
+ * @throws {Error} msOf's line for a WORKKIT_GH_TIMEOUT, WORKKIT_LOCK_TIMEOUT or WORKKIT_PAGES_TIMEOUT outside the rule
  */
 const kitOf = (overrides = {}) => {
   const env = overrides.env ? { ...process.env, ...overrides.env } : process.env;
+  // Read here for its refusal alone, so no command starts on a bad value; takeLock reads it where it waits.
+  lockTimeout(env);
   const home = machineHome(env);
   const binDir = `${home}/.local/bin`;
   const claude = claudeHome({ env, home });

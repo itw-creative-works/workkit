@@ -29,7 +29,7 @@ const { skip, warn } = require('../lib/voice');
 const { ghSaid, runGh } = require('../public/lib');
 const { userDir: machineDir, WORKKIT_DIR } = require('../user-dir');
 const { flag } = require('./flag');
-const { ghReadiness, repoRead } = require('./labels');
+const { ghReadiness, repoBound, repoRead } = require('./labels');
 const { REPO_SETTINGS } = require('./state');
 
 // What a repo's .git folder holds while something is going in it, the first there the answer.
@@ -133,7 +133,7 @@ const isHis = (run) => {
   const { root } = run;
   if (gitLine(root, ['remote']) === '') return true;
   // repoRead asks nothing in a repo with no origin, whose heal writes nothing at GitHub.
-  const repo = hasOrigin(root) ? repoRead(run) : githubRepo(root, true, GH_TIMEOUT_MS);
+  const repo = hasOrigin(root) ? repoRead(run) : githubRepo(root, true, repoBound());
   if (!repo.name || repo.isAdmin !== true || repo.isFork !== false || repo.isArchived !== false) return false;
   const file = settingsAtGitHub(root, repo.name);
   return file.text === null && file.why === '';
@@ -268,7 +268,7 @@ const gitHubTakes = (run) => {
   if (said.status !== 0 && isNotShown(said)) return { takes: false, why: '' };
   if (!name || isAdmin === null || isArchived === null) {
     const timedOut = said.error?.code === 'ETIMEDOUT';
-    return { takes: false, why: timedOut ? `no answer within ${GH_TIMEOUT_MS} ms` : readWhy({ ...said, ok: said.status === 0, text: said.stdout ?? '' }) };
+    return { takes: false, why: timedOut ? `no answer within ${repoBound()} ms` : readWhy({ ...said, ok: said.status === 0, text: said.stdout ?? '' }) };
   }
   if (isArchived || isAdmin) return { takes: !isArchived, why: '' };
   const { text, why } = settingsAtGitHub(run.root, name);

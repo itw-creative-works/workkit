@@ -3,11 +3,20 @@
   "autoEnable": false,
   "public": null,
   "proof": {
-    "rootOnly": null
+    "rootOnly": null,
+    "homeFiles": []
   },
   "tests": {
     "budget": null,
-    "check": 5
+    "check": 5,
+    "cloud": {
+      "provider": "claude",
+      "when": "never",
+      "minutes": 2,
+      "load": 2,
+      "parts": 8,
+      "maxPerHour": 30
+    }
   },
   "findings": {
     "file": false
@@ -71,7 +80,8 @@
     "beforeDeploy": [],
     "afterDeploy": [],
     "beforeInstall": [],
-    "afterInstall": []
+    "afterInstall": [],
+    "afterCloudTest": []
   },
   "ci": {
     "windows": false

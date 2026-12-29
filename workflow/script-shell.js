@@ -171,10 +171,15 @@ const { relIn } = require('./lib/tree-copy');
 const { writeSuiteRecord, writePkgRecord } = require('./lib/records');
 const { narrowedTo, startOf, filtered } = require('./lib/narrowed');
 const {
-  dropHanded, answered, watched, takeBack, goOn,
+  dropHanded, inRootRun, answered, watched, takeBack, goOn,
 } = require('./lib/again');
+const { watchCode } = require('./lib/code-watch');
+const { keepRunTime } = require('./lib/run-times');
+const { typedWay, planOf, isTimed } = require('./cloud/where');
+const { lockTimeout } = require('./lib/lock');
 const { suiteHold } = require('./lib/hold');
 const { sayAs } = require('./lib/say');
+const { optedIn } = require('./lib/settings');
 const { sh, plain, shUnstarted } = require('./lib/npm-script');
 const { isChangelog, linterPath } = require('../hooks/mods/changelog-guard.js');
 const { lintText } = require('../hooks/mods/commit-gate.js');
@@ -190,12 +195,14 @@ const WORDS = {
     what: 'suite',
     record: 'record',
     changed: 'the tree changed during the run, so no record was written; run npm test again',
+    edited: 'held another text for a while during the run, so no record was written; run npm test again',
     ci: 'CI is set, so no record was written; run npm test again without CI',
   },
   run: {
     what: 'run',
     record: 'package record',
     changed: 'the tree changed during it, so no record was written; run it again',
+    edited: 'held another text for a while during it, so no record was written; run it again',
     ci: 'CI is set, so no record was written; run it again without CI',
   },
 };
@@ -250,9 +257,9 @@ const hashOf = (root, pkg) => {
 
 /**
  * A test run recorded: hash, run, hash, record, the whole root suite when <pkg> is '', which goes on from the runs
- * before it on the same code (goOn), its recorded time theirs too. Hashed before and after on <pkg>'s own id, so an
- * edit made while it runs is never proved; a failed first hash is its own answer, never asked twice. A `stop`
- * aborted by a signal ends it at its next step.
+ * before it on the same code (goOn), its recorded time theirs too. Hashed before and after on <pkg>'s own id and its
+ * files watched in between (watchCode), so an edit made while it runs is never proved, one put back neither; a failed
+ * first hash is its own answer, never asked twice. A `stop` aborted by a signal ends it at its next step.
  * @param {string} root
  * @param {string} pkg '' for the root suite, else the package folder (`.` the root)
  * @param {string[]} args npm's `-c <script>`
@@ -265,16 +272,32 @@ const recordedRun = async (root, pkg, args, stop, script = sh) => {
   const words = pkg === '' ? WORDS.suite : WORDS.run;
   const passed = (text) => say(`the ${words.what} passed, but ${text}`);
   const text = args[1] ?? '';
+  // Read here for its refusal alone: the record's lock would ask it only once the whole run is over.
+  lockTimeout(process.env);
   const from = Date.now();
+  // Asked first, since a root run tells what it starts from here on.
+  const isInside = inRootRun(root);
   const before = hashOf(root, pkg);
   if (halted()) return 1;
-  // The root suite's own needs; any other run's is `watch`.
-  const rest = pkg === '' ? await goOn(root, before, from) : null;
+  // Next to the id, so little can be edited between the two; a tree with none is never recorded.
+  const code = before === null ? null : watchCode(root, pkg, before);
+  // Whether the run goes to cloud sessions first.
+  const plan = await planOf(root, pkg, text, before);
+  const isAway = plan !== null;
+  // A root run's own needs, and any run's that goes; what a run but the root's needs beside it is `watch`.
+  const rest = pkg === '' || isAway ? await goOn(root, pkg, before, from, { isAway }) : null;
   const watch = pkg === '' ? null : watched(root, pkg, text, from);
   const started = Date.now();
-  const rc = await script(args);
-  const ms = Date.now() - started;
+  // What ended green there is in the file the script's runner goes by, so all the rest runs here.
+  const back = isAway && rest.head !== null ? await require('./cloud/send').sendRun({
+    root, pkg, script: text, tree: before, plan, rest, stop,
+  }) : 0;
+  const isStarted = !halted();
+  const began = Date.now();
+  const rc = isStarted ? await script(args) : 1;
+  const [ms, own] = [started, began].map((at) => Date.now() - at);
   watch?.close();
+  const edited = code === null ? null : await code.end();
   // One turn of the loop, so a signal that came before the script's end is seen
   // before its code is read, as bash runs a trap once its command ends.
   await new Promise(setImmediate);
@@ -285,8 +308,10 @@ const recordedRun = async (root, pkg, args, stop, script = sh) => {
     } catch (err) {
       say(`the ${words.what} did not pass, but a record of ${root} may still call it green: ${err.message}`);
     }
-    // What ended green in it stands for the next root run only under the same seal; whether its code did stay the same, that run asks.
-    if (rest?.isSealed()) rest.keep(ms);
+    // What ended green in it stands for the next root run only under the same seal and on a code nobody was seen to edit; what
+    // was written on disk meanwhile, that run asks. One stopped on its way to the cloud with nothing back has nothing to leave.
+    if (pkg === '' && edited !== null) say(`${edited} held another text for a while during the run, so the next one runs everything`);
+    if (edited === null && (!isAway || isStarted || back > 0) && rest?.isSealed()) rest.keep(ms);
     else rest?.drop();
     return isStopped ? 1 : rc;
   }
@@ -310,6 +335,9 @@ const recordedRun = async (root, pkg, args, stop, script = sh) => {
       : `${unread} is no file or folder of this package and no flag the kit knows, so no record was written; run it again with files or folders alone`);
     return 0;
   }
+  // One that left something out took less than a whole one does, and inside a root run nobody can tell. A script that started no
+  // runner of the kit's has nothing to send, so an older time of it goes.
+  if (paths.length === 0 && back === 0 && !rest?.ms && !isInside) keepRunTime(path.join(root, pkg), isTimed(root, pkg, text, began) ? own : null);
   // CI set records nothing whatever the hashes say, so its line comes first.
   if (process.env.CI) {
     passed(words.ci);
@@ -322,6 +350,14 @@ const recordedRun = async (root, pkg, args, stop, script = sh) => {
   }
   if (before !== after) {
     passed(words.changed);
+    return 0;
+  }
+  if (code === null) {
+    passed(`the files of ${root} could not be watched, so no record was written`);
+    return 1;
+  }
+  if (edited !== null) {
+    passed(`${edited} ${words.edited}`);
     return 0;
   }
   let written = false;
@@ -463,22 +499,25 @@ const supervisedRun = async (root, rel, args, stop, inRoot) => {
  * run, with no hold and no CHANGELOG check, and one already green on this code is
  * answered before anything starts (answered), but for one a root run started. Under a
  * supervisor already a package run runs here in the foreground, never detached again.
+ * A typed `--cloud` or `--local` is first taken off the script of a repo that joined, so the run is the one it would be without it.
  * A deploy event is workflow/deploy-event.js's, loaded for it alone.
- * @param {string[]} argv `-c <script>`, `--deploy -c <script>`, or a body's
+ * @param {string[]} called `-c <script>`, `--deploy -c <script>`, or a body's
  * @returns {Promise<number>} the exit code
  */
-const main = async (argv) => {
-  if (argv[0] === DEPLOY) return require('./deploy-event').deployEvent(argv.slice(1));
-  if (argv[0] === SUITE_BODY) return recordedRun(argv[1], '', argv.slice(2), bodyEnd('script-shell'));
-  if (argv[0] === TEST_BODY) return recordedRun(argv[1], argv[2], argv.slice(3), bodyEnd('script-shell'));
+const main = async (called) => {
+  if (called[0] === DEPLOY) return require('./deploy-event').deployEvent(called.slice(1));
+  if (called[0] === SUITE_BODY) return recordedRun(called[1], '', called.slice(2), bodyEnd('script-shell'));
+  if (called[0] === TEST_BODY) return recordedRun(called[1], called[2], called.slice(3), bodyEnd('script-shell'));
   // Read once and dropped, so no run this one starts reads it as its own.
   const inRoot = process.env[ROOT_PACKAGE] === '1';
   delete process.env[ROOT_PACKAGE];
-  dropHanded();
   // A git hook hands on its commit's repo and index; the tests' own git calls are for the folder they run in.
   dropRepoVars();
   const at = packageOf(process.env, process.cwd());
-  if (at === null) return plain(argv);
+  dropHanded(at?.root ?? null);
+  if (at === null) return plain(called);
+  // A repo that has not joined has its script as npm handed it.
+  const argv = optedIn(at.root) ? typedWay(called) : called;
   const script = argv[1] ?? '';
   if (at.rel !== '.' || script !== (process.env.npm_lifecycle_script || '')) {
     if (!inRoot && await answered(at.root, at.rel, script)) return 0;

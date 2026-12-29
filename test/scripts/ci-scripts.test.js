@@ -293,6 +293,16 @@ describe('ci-hooks.js: the repo\'s beforeInstall and afterInstall hooks, through
     assert.strictEqual(err, `hooks: beforeInstall [1/1] ${command}\n`, 'stderr: the hooks: line alone');
   });
 
+  test('a command that fails: the ones after it do not run, and with --go-on they do; either way the step exits 1', () => {
+    const w = mkWorld({ [SETTINGS]: enabledWith({ beforeInstall: ['exit 3', 'echo two >> order.txt'] }) });
+    const ranBy = (...more) => {
+      const { code, all } = run(w, 'ci-hooks.js', { env: RUNNER, args: ['beforeInstall', w.repo, ...more] });
+      return [code, fs.existsSync(path.join(w.repo, 'order.txt')), all.includes('hooks: beforeInstall exit 3 exited 3')];
+    };
+    assert.deepStrictEqual(ranBy(), [1, false, true]);
+    assert.deepStrictEqual(ranBy('--go-on'), [1, true, true]);
+  });
+
   test('a local: true entry: its skip line in its place, and the entries after it run', () => {
     const local = 'echo local >> order.txt';
     const w = mkWorld(settings({ beforeInstall: [{ command: local, local: true }, { command: 'echo two >> order.txt' }] }));
@@ -445,6 +455,22 @@ describe('ci-test.js: the suite', () => {
     const red = mkWorld(withTestScript(4));
     const failed = run(red, 'ci-test.js');
     assert.notStrictEqual(failed.code, 0, `a failing suite fails the step, got ${failed.code}: ${failed.all}`);
+  });
+
+  test('a folder and words after --: npm test in that folder, its script handed exactly those words, through xvfb-run or without it; none after -- is none', () => {
+    const words = ['test/a b.test.js', '--filter=two words'];
+    const shapes = { 'plain': words, 'through xvfb-run': words, 'nothing after --': [] };
+    for (const [name, given] of Object.entries(shapes)) {
+      const w = mkWorld({
+        'package.json': '{ "name": "root", "private": true, "scripts": { "test": "exit 1" } }\n',
+        'pkg/package.json': '{ "name": "pkg", "private": true, "scripts": { "test": "node words.js" } }\n',
+        'pkg/words.js': "require('fs').writeFileSync('words.json', JSON.stringify(process.argv.slice(2)));\n",
+      });
+      const PATH = name === 'through xvfb-run' ? xvfbStub(w).PATH : basePath();
+      const { code, all } = run(w, 'ci-test.js', { PATH, args: [path.join(w.repo, 'pkg'), '--', ...given] });
+      assert.strictEqual(code, 0, `${name}: exit 0, got: ${all}`);
+      assert.deepStrictEqual(JSON.parse(w.read('pkg/words.json')), given, `${name}: the words the folder's own script got, got: ${all}`);
+    }
   });
 
   test('no test script: one line, exit 0, nothing wrapped', () => {

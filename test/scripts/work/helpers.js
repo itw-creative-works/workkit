@@ -36,7 +36,7 @@ const writeTranscript = (dir, session, rows) => {
 };
 
 /**
- * A copied world: GitHub holding `issues` (acme/app's), each issues read waiting `viewWaitMs`, and each of `folders` (`{ [work]: { session, plan, files } }`)
+ * A copied world: GitHub holding `issues` (acme/app's), with `held` each issues read waiting for `gh.release()`, and each of `folders` (`{ [work]: { session, plan, files } }`)
  * made under app's .workkit/state/, each of `libFolders` under lib's: `session` its session.md text (the template when absent, none when null), `plan` its
  * batch.json (an object as JSON, a string as given, none when absent), `files` any other file by name.
  * @returns {object} `root` (app's), `lib` (lib's root), `feedRoot(at)` a root as a request names it (app's by default), `workflowHome`;
@@ -48,10 +48,10 @@ const writeTranscript = (dir, session, rows) => {
  *   `planText(work)` a folder's batch.json text ('' when absent); `transcript(session, rows)` writes that chat's transcript in the home (writeTranscript), answering its path
  */
 const mkWorkWorld = ({
-  issues = [], folders = {}, libFolders = {}, viewWaitMs = 0,
+  issues = [], folders = {}, libFolders = {}, held = false,
 } = {}) => {
   const repos = mkWorkRepos({
-    prefix: 'wk-work-', enabled: ['app'], repos: { [APP]: issues }, viewWaitMs,
+    prefix: 'wk-work-', enabled: ['app'], repos: { [APP]: issues }, held,
   });
   const { app: root, lib } = repos.roots;
   const { markerPath } = repos;

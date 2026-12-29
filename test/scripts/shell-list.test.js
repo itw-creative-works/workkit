@@ -35,6 +35,7 @@ const TEST_SHELL = {
   'test/lib/platform.js': 'the shell seams themselves, and stubToolJs\'s sh head for a node path with a space',
   'test/lib/script-shell.js': 'npm\'s script shell, reached from a person\'s shell',
   'test/scripts/ci-watch.test.js': 'the shell that invokes the watch, as the session\'s shell runs a skill line',
+  'test/scripts/cloud/session.test.js': 'the saved prompt\'s own Bash call is the subject',
   'test/scripts/detach.test.js': 'a shell child\'s output reaching the log is the subject',
   'test/scripts/githooks.test.js': 'git\'s hooks, reached from a shell',
   'test/scripts/gitshim.test.js': 'the git shim, started from a shell',
@@ -92,6 +93,8 @@ const ALLOWED_STARTS = {
   expect: 'a pty, which Node has no call for without a native dependency',
   script: 'a pty where expect is missing',
   taskkill: 'the Windows tree end',
+  useradd: 'makes the ordinary user a cloud session\'s tests run as, which Node has no call for',
+  chown: 'gives that user a whole folder and follows no link, which Node has no one call for',
   csc: 'builds the Windows script shell from script-shell.cs',
   Notifly: 'the notifier app a job speaks through',
 };

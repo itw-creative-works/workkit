@@ -26,7 +26,12 @@ const versionOf = (text) => {
   return nvm ? nvm[1] : line;
 };
 
-/** The repo's version: the first version file's value, else FALLBACK. */
+/**
+ * The repo's version: the first version file's value, else FALLBACK.
+ * A test run that goes to cloud sessions asks it too (workflow/cloud/where.js).
+ * @param {string} repo - the repo root
+ * @returns {string}
+ */
 const versionIn = (repo) => {
   for (const file of FILES) {
     const text = readOrNull(path.join(repo, file));
@@ -41,3 +46,5 @@ const main = (argv) => appendTo('ci-node-version', 'GITHUB_OUTPUT', `version=${v
 if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
 }
+
+module.exports = { versionIn };

@@ -2,7 +2,7 @@
  * workflow/lib/narrowed.js: what a test run was narrowed to, read off the words
  * npm added to the package's own script, by the path rules of the kit's runner
  * (packages/core/test/lib/), for the package record npm's script shell writes and answers from.
- * Usage: const { narrowedTo, startOf, filtered } = require('./lib/narrowed');
+ * Usage: const { addedWords, narrowedTo, startOf, filtered } = require('./lib/narrowed');
  */
 
 const fs = require('fs');
@@ -18,6 +18,14 @@ const { suiteName } = require('../../packages/core/test/lib/suites.js');
 
 // What ends a path, or its line, in the package record.
 const RECORD_BREAK = /[\t\n\r]/;
+
+/**
+ * The words npm appended to the package's own script (addedTo), as the shell reads them. `npm` stands in for the script,
+ * so no added word is taken for one that opens a command.
+ * @param {string} script the text npm handed the shell
+ * @returns {string[]}
+ */
+const addedWords = (script) => commandsIn(`npm${addedTo(script)}`)[0].slice(1);
 
 /**
  * The folder the package's own script leaves its last command in: `dir`, its `cd`s walked.
@@ -63,11 +71,9 @@ const filtered = (script) => /\s['"]?--filter=/.test(addedTo(script));
  */
 const narrowedTo = (dir, script) => {
   const start = startOf(dir, script);
-  // `npm` stands in for the script, so no added word is taken for one that opens a command.
-  const [[, ...words]] = commandsIn(`npm${addedTo(script)}`);
   const isRecordable = (at) => inStart(dir, at) !== null && !RECORD_BREAK.test(suiteName(dir, at));
   const named = [];
-  for (const word of writtenPaths(words)) {
+  for (const word of writtenPaths(addedWords(script))) {
     if (readPool([word]).pool !== null || readFilter([word]).filter !== null) continue;
     const found = start === null ? [] : namedBy(start, word);
     if (found.length === 0 || !found.every(isRecordable)) return { unread: word };
@@ -76,4 +82,6 @@ const narrowedTo = (dir, script) => {
   return { paths: [...new Set(narrowedPaths(named, []).map((at) => suiteName(dir, at) || '.'))] };
 };
 
-module.exports = { narrowedTo, startOf, filtered };
+module.exports = {
+  addedWords, narrowedTo, startOf, filtered,
+};

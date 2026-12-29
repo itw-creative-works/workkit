@@ -36,6 +36,10 @@ usage: workkit <command> [args]
                        is Claude or unset, the workkit and gh symlinks and
                        npm's script-shell; every other step is a
                        not-applicable line, asking nothing
+  setup --cloud-tests  set up the cloud that long test runs go to, once: it
+                       opens the page, says what to do there one step at a
+                       time, tries it, and keeps what starts it in
+                       ~/.workkit/cloud. At a terminal alone
   update [--auto]      re-run the machine-side installs: the engine address,
                        the workkit and gh symlinks, npm's script-shell, a
                        cloud session's git identity (as setup --cloud sets
@@ -44,7 +48,7 @@ usage: workkit <command> [args]
                        hook runs once a day
   doctor               report what is set up, what has drifted, and the command
                        that fixes anything out of reach
-  publish              build the dashboard and publish it from the home repo
+  publish [--quiet]    build the dashboard and publish it from the home repo
                        (the daily job does this after the morning brief)
   brief [--local]      ask for today's brief now: the same cloud run the 9am
                        schedule dispatches. --local runs the local morning
@@ -67,9 +71,11 @@ usage: workkit <command> [args]
                        absolute path per line; changes nothing
   note <text...>       append one bullet to the nearest capture file, or file it
                        as an issue on the home repo outside every project
-  test [paths] [--filter=<text>] [--pool=<n>]
+  test [paths] [--filter=<text>] [--pool=<n>] [--cloud|--local]
                        hand the paths and the flags to this repo's npm test, run
-                       at its root, so the script shell records the run
+                       at its root, so the script shell records the run. --cloud
+                       sends it to cloud sessions and --local keeps it here,
+                       whatever tests.cloud says
   tools                print each command this repo's suites name through
                        needs(), one per line, sorted, for a setup to install
   prove                run the root suite on exactly the staged tree, in a copy

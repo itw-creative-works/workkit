@@ -81,12 +81,12 @@ describe('workkit <command> --help: the entries, and nothing run', () => {
     }
   });
 
-  test('setup --help: the six setup entries, exit 0, no gh or claude call', () => {
+  test('setup --help: the seven setup entries, exit 0, no gh or claude call', () => {
     const world = mkWorld();
     const { script } = mkKit(SLUG);
     const { code, out, err } = runCli(world, ['setup', '--help'], { script });
     assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
-    assert.strictEqual(out, HELP_SETUP,'setup and its five flag forms');
+    assert.strictEqual(out, HELP_SETUP,'setup and its six flag forms');
     assert.deepStrictEqual(world.ghCalls(), [], `gh never asked, got: ${fmtCalls(world.ghCalls())}`);
     assert.deepStrictEqual(world.claudeCalls(), [], `claude never asked, got: ${fmtCalls(world.claudeCalls())}`);
   });

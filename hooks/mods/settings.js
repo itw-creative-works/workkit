@@ -3,8 +3,8 @@
  * machine's file under the repo's (workflow/README.md § The two settings
  * files), for the mods and the engine's Node scripts alike, and the
  * autoEnable, findings.file, commit.attribution and docs.bullets predicates, the
- * docs.paths, tests.check, snapshot.keepDays and batch caps readers and the two sentences
- * read through it: a finding's route (findingsRoute) and the owner's level (askRule).
+ * docs.paths, tests.check, proof.homeFiles, tests.cloud, snapshot.keepDays and batch caps readers and the two
+ * sentences read through it: a finding's route (findingsRoute) and the owner's level (askRule).
  */
 
 import { userDirOf } from './log.js';
@@ -307,6 +307,51 @@ export function checkMinutes(settings) {
   const minutes = settings.tests?.check;
   if (typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0) return minutes;
   throw new Error(`tests.check must be a number of minutes above 0 (got ${shownValue(minutes)})`);
+}
+
+/** Whether a value is the path of something below a folder, written from that folder. */
+const isBelow = (value) => typeof value === 'string' && value !== '' && !/^(?:[/\\~]|[A-Za-z]:)/.test(value) && !value.split(/[/\\]/).includes('..');
+
+/**
+ * The files of the person's home a proof run's own home gets a copy of, proof.homeFiles
+ * (docs/project-state.md § The model, the settings bullet).
+ * @param {object} settings the merged view (loadSettings)
+ * @returns {string[]} each a path from the home
+ * @throws {Error} a value that is no list of such paths, naming it (shownValue)
+ */
+export function proofHomeFiles(settings) {
+  const files = settings.proof?.homeFiles;
+  if (Array.isArray(files) && files.every(isBelow)) return files;
+  throw new Error(`proof.homeFiles must be a list of files below your home, each written from there (got ${shownValue(files)})`);
+}
+
+const CLOUD_WHEN = ['never', 'busy', 'always'];
+
+// Each tests.cloud setting: whether a value fits, and what one must be.
+const CLOUD_TESTS = {
+  provider: [(value) => typeof value === 'string' && value !== '', 'the name of a cloud'],
+  when: [(value) => CLOUD_WHEN.includes(value), 'never, busy or always'],
+  minutes: [(value) => Number.isFinite(value) && value > 0, 'a number of minutes above 0'],
+  load: [(value) => Number.isFinite(value) && value > 0, 'a number above 0'],
+  parts: [(value) => Number.isInteger(value) && value >= 1 && value <= 30, 'a whole number from 1 to 30'],
+  maxPerHour: [(value) => Number.isInteger(value) && value > 0, 'a whole number above 0'],
+};
+
+/**
+ * When a long test run goes to cloud sessions and in how many, tests.cloud
+ * (docs/tests.md § A run in the cloud).
+ * @param {object} settings the merged view (loadSettings)
+ * @returns {{provider: string, when: 'never'|'busy'|'always', minutes: number, load: number, parts: number, maxPerHour: number}} which
+ *   names a provider can be is its own file's to say (workflow/cloud/provider.js)
+ * @throws {Error} the first value that does not fit, naming it (shownValue)
+ */
+export function cloudTests(settings) {
+  const cloud = settings.tests?.cloud;
+  return Object.fromEntries(Object.entries(CLOUD_TESTS).map(([key, [fits, what]]) => {
+    const value = cloud?.[key];
+    if (!fits(value)) throw new Error(`tests.cloud.${key} must be ${what} (got ${shownValue(value)})`);
+    return [key, value];
+  }));
 }
 
 /**

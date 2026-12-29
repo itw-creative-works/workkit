@@ -30,6 +30,7 @@ effort: xhigh
   - A write hook's bounce is fixed, or reported to the manager. It is never worked around.
 - The tree is shared: touch only the paths your brief names, and never commit unless the brief says. `safety:tree-guard` bounces `git stash`, `git checkout <path>`, `git restore` and the rest `docs/hooks.md` § `safety:tree-guard` lists; undo your own work by reverse-editing your own hunks, never by resetting a file to HEAD.
 - Never start a background command: run each in the foreground, with a timeout long enough to finish. Never search outside the repo and the kit, the whole disk least of all.
+- Start each run at once: never wait for a quieter computer (`docs/agents.md` § Watching a run).
 - A brief may cast you as a pair's role (`docs/agents.md` § Crew sizing).
   - A feature-developer reports a test it believes wrong rather than editing it.
   - A test-developer reports a Contract case it cannot write a failing test for.

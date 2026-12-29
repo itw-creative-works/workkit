@@ -4,7 +4,7 @@
 // and a run by hand picks its folder by --work or by being the repo's only one.
 
 const assert = require('node:assert/strict');
-const { describe, test } = require('../../lib/harness');
+const { describe, test, SPAWN_TIMEOUT } = require('../../lib/harness');
 const {
   mkWorkWorld, planOf, ghIssue, said, endedRun, APP,
 } = require('./helpers');
@@ -77,11 +77,15 @@ describe('workkit batch: each chat\'s own plan', () => {
     assert.strictEqual(w.planText('harness'), '', 'nothing written to harness');
   });
 
-  test('chats A and B adding app#20 at once, each to its own folder, GitHub slow to answer: exactly one add lands, and the issue sits in one plan', async () => {
-    const w = mkWorkWorld({ issues: SPECCED(20), folders: { harness: {}, docs: {} }, viewWaitMs: 1000 });
+  test('chats A and B adding app#20 at once, each to its own folder, GitHub slow to answer: exactly one add lands, and the issue sits in one plan', async (t) => {
+    const w = mkWorkWorld({ issues: SPECCED(20), folders: { harness: {}, docs: {} }, held: true });
+    t.after(w.gh.release);
     w.mark(A, 'harness', true);
     w.mark(B, 'docs', true);
     const runs = [A, B].map((session) => w.startBatch(['add', '20', ...naming], { session }));
+    await t.waitFor(() => assert.strictEqual(w.gh.asked(), 2, 'both adds asked GitHub'), { timeout: SPAWN_TIMEOUT });
+    assert.deepStrictEqual(w.gh.answered(), [], 'neither had its answer when both had asked');
+    w.gh.release();
     const ended = await Promise.all(runs.map(endedRun));
     assert.deepStrictEqual(ended.map((res) => res.code === 0).filter(Boolean), [true], `exactly one add exits 0 (${ended.map(said).join('; ')})`);
     const refused = ended.find((res) => res.code !== 0);

@@ -123,13 +123,13 @@ describe('workflow:standards over the real engine', () => {
     const WAIT = 'this repo is yours, and workkit sets itself up here once a rebase in it ends; there is nothing to run or ask.';
     await each([
       ['an answer', {}, WAIT],
-      ['a gh that hangs', { hangs: true }, OFFER],
-    ], async (what, how, line) => {
+      ['a gh that hangs', { hangs: true }, OFFER, { WORKKIT_GH_TIMEOUT: '500' }],
+    ], async (what, how, line, env = {}) => {
       const w = mkWorld();
       w.github({}, how);
       const repo = w.repo('tools', { shape: 'forked', remotes: { origin: ALICE } });
       git(w.env, repo, ['rebase', 'side'], [1]);
-      const said = textOf(await chatIn(w).start(repo));
+      const said = textOf(await chatIn({ ...w, env: { ...w.env, ...env } }).start(repo));
       assert.ok(said.includes(line), `${what}: got: ${said}`);
     });
   });

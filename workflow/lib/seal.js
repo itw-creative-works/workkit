@@ -2,7 +2,7 @@
  * workflow/lib/seal.js: the seal, what a run knows beside the code's id, CJS: the Node version, the environment, the
  * installed packages, the tracked files under `.workkit` and the files git ignores that packages hand to each other,
  * one text per part. The id leaves all of it out, so a run is known to be the same only where both are (lib/again.js).
- * Usage: const { sealOf, sealParts, changed, differing } = require('./seal');
+ * Usage: const { sealOf, sealParts, changed, differing, packageLinks, isOutside } = require('./seal');
  */
 
 const crypto = require('crypto');
@@ -71,14 +71,25 @@ const linksIn = (dir) => entriesIn(dir).flatMap((entry) => {
   return entry.name.startsWith('@') ? linksIn(at) : [];
 });
 
-// Where <at> leads, a path from the physical root <realRoot>; none for a link that leads nowhere, since it loads nothing.
-const targetsOf = (realRoot, at) => {
+// Where <at> leads, as a list; empty for a link that leads nowhere, since it loads nothing.
+const leadsTo = (at) => {
   try {
-    return [relSlashed(realRoot, fs.realpathSync(at))];
+    return [fs.realpathSync(at)];
   } catch {
     return [];
   }
 };
+
+/**
+ * Each link in the node_modules of a repo's packages, which npm or a person made for a package that is no copy of npm's.
+ * @param {string} root the repo root
+ * @param {{files: string[]}} code codeOf's answer
+ * @param {string} pkg the package folder relative to the root, `.` the root
+ * @returns {Array<{at: string, to: string}>} the link and the folder it leads to, both absolute; none for one that leads nowhere
+ */
+const packageLinks = (root, code, pkg) => coveredPackages(code, pkg)
+  .flatMap((folder) => linksIn(path.join(root, folder, 'node_modules')))
+  .flatMap((at) => leadsTo(at).map((to) => ({ at, to })));
 
 const isOutside = (rel) => rel === '..' || rel.startsWith('../') || path.isAbsolute(rel);
 
@@ -87,7 +98,7 @@ const isOutside = (rel) => rel === '..' || rel.startsWith('../') || path.isAbsol
 const linkedText = (root, folders) => {
   const realRoot = fs.realpathSync(root);
   const modules = folders.map((folder) => path.join(root, folder, 'node_modules'));
-  const targets = modules.flatMap((dir) => [dir, ...linksIn(dir)]).flatMap((at) => targetsOf(realRoot, at));
+  const targets = modules.flatMap((dir) => [dir, ...linksIn(dir)]).flatMap(leadsTo).map((to) => relSlashed(realRoot, to));
   if (targets.some(isOutside)) return null;
   // A copy inside a node_modules is an installed package, and '' is the root itself.
   const own = targets.filter((rel) => rel !== '' && !rel.split('/').includes('node_modules'));
@@ -222,5 +233,5 @@ const changed = (held, now) => wordsOf((part) => held[part] !== now[part]);
 const differing = (held, now) => wordsOf((part) => now[part] === null || held[part] !== now[part]);
 
 module.exports = {
-  sealOf, sealParts, changed, differing,
+  sealOf, sealParts, changed, differing, packageLinks, isOutside,
 };

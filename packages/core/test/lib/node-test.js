@@ -32,9 +32,9 @@ const EXIT_POLL_MS = 100;
 // Node names a root hook's failure by the file that registered the hook, for
 // the door's `before` and `after` this one, so a failure named by it is the suite's own.
 const HOOK_FILE = fileURLToPath(new URL('./hook-order.js', import.meta.url));
-// Preloaded in each suite process, so a suite holding Node's own `spawn`
-// before it loads the door is guarded too.
-const STDOUT_GUARD = new URL('./stdout-guard.js', import.meta.url).href;
+// Preloaded in each suite process, so a suite holding Node's own `spawn` before it
+// loads the door is guarded too, and one that never loads it has the quiet git.
+const PRELOADS = ['./stdout-guard.js', './quiet-git.js'].flatMap((file) => ['--import', new URL(file, import.meta.url).href]);
 // Every character a pattern reads as its own, so a filter text matches as typed.
 const PATTERN_CHARS = /[.*+?^${}()|[\]\\]/g;
 
@@ -110,20 +110,33 @@ const suiteFrame = (error, suite) => {
   return undefined;
 };
 
+// What run() is told to run of a suite: every case for null, those whose full name holds a filter text, or the ones a
+// list names. Node matches a pattern against a case's describe path and name, joined by spaces, against its name alone
+// (so a nested case of a listed name runs too), and against the file's own root test, `<root>`, which must never match.
+const patternsOf = (filter) => {
+  if (filter === null) return {};
+  const escaped = (text) => text.replace(PATTERN_CHARS, '\\$&');
+  const texts = Array.isArray(filter) ? filter.map((name) => `${escaped(name)}$`) : [`[^]*${escaped(filter)}`];
+  return { testNamePatterns: texts.map((text) => new RegExp(`^(?!<root>$)${text}`)) };
+};
+
 /**
  * Runs one suite through Node's runner, prints its block, and resolves its
  * counts. A case is headed by its describe path, `[outer › inner]`, and named
  * by it in a list; its prints and diagnostics sit at CASE_INDENT. A file fails
- * whole as `load <rel>` (it threw before any case), `run <rel>` (it died or
- * failed otherwise) or `empty <rel>` (no case, a filter aside). One
- * PIPE_GRACE_MS past the suite's exit ends the wait on a process holding its output.
+ * whole as `load <rel>` (it threw before any case), `run <rel>` (it died or failed otherwise) or `empty <rel>` (no
+ * case, a filter aside). One PIPE_GRACE_MS past the suite's exit ends the wait on a process holding its output.
  * @param {string} suite the suite's absolute path
  * @param {string} rel the suite's path from the start folder, its name in a failure
- * @param {string|null} [filter] the text a case's full name must hold to run, as typed
- * @returns {Promise<{passed: number, failed: number, failures: object[], skips: object[]}>}
+ * @param {string|string[]|null} [filter] what a case's full name must hold to run, as typed, or the full names to run
+ * @returns {Promise<{passed: number, named: number, failed: number, failures: object[], skips: object[], missing: boolean}>}
+ *   each skip's `cases` its full name; of the names to run, `named` how many of those that passed one really names, itself
+ *   or its describe, and `missing` whether one is no case and no describe
  */
 export const runNodeTest = (suite, rel, filter = null) => new Promise((resolve, reject) => {
-  const result = { passed: 0, failed: 0, failures: [], skips: [] };
+  const result = {
+    passed: 0, named: 0, failed: 0, failures: [], skips: [], missing: false,
+  };
   // Everything the block printed, and the suite's stderr alone.
   const printed = [];
   let stderrText = '';
@@ -145,7 +158,10 @@ export const runNodeTest = (suite, rel, filter = null) => new Promise((resolve, 
   // test's describe path is the part above its own depth.
   const open = [];
   const pathOf = (data) => open.slice(0, data.nesting);
-  const fullName = (data) => [...pathOf(data).map((node) => node.name), data.name].join(JOINT);
+  const fullName = (data, joint) => [...pathOf(data).map((node) => node.name), data.name].join(joint);
+  // The full names, as Node matches a pattern against them, of all that started.
+  const names = new Set();
+  const isNamed = (data) => Array.isArray(filter) && filter.some((name) => `${fullName(data, ' ')} `.startsWith(`${name} `));
   // Whether a case or describe has started, whether one was named at all,
   // whether the suite process has been heard from and has sent its own
   // summary, and a late error's message.
@@ -170,7 +186,7 @@ export const runNodeTest = (suite, rel, filter = null) => new Promise((resolve, 
     write(`  ${text}\n`);
   };
   const skipCase = (data, reason) => {
-    result.skips.push({ name: fullName(data), reason });
+    result.skips.push({ name: fullName(data, JOINT), reason, cases: fullName(data, ' ') });
     mark(data, `⊘ ${data.name}: ${indentRest(reason)}`);
   };
   // The result as counted. A suite that named a case and never sent its summary
@@ -187,6 +203,7 @@ export const runNodeTest = (suite, rel, filter = null) => new Promise((resolve, 
     // A file in which no case ran proves nothing, so it is no pass; under a
     // filter it is a file whose cases were all left out.
     if (filter === null && result.passed + result.failed + result.skips.length === 0) wholeFailure(`empty ${rel}`, 'registered no test');
+    result.missing = Array.isArray(filter) && !filter.every((name) => names.has(name));
     resolve(result);
   };
   // A process the suite started may hold the suite's stdout open after the
@@ -198,10 +215,7 @@ export const runNodeTest = (suite, rel, filter = null) => new Promise((resolve, 
       setTimeout(() => finish(true), PIPE_GRACE_MS);
     }
   }, EXIT_POLL_MS);
-  // Node matches a pattern against a case's describe path and name, joined by spaces,
-  // and against the file's own root test, named `<root>`, which must never match.
-  const named = filter === null ? {} : { testNamePatterns: [new RegExp(`^(?!<root>$)[^]*${filter.replace(PATTERN_CHARS, '\\$&')}`)] };
-  const stream = run({ files: [suite], concurrency: 1, execArgv: ['--import', STDOUT_GUARD], ...named });
+  const stream = run({ files: [suite], concurrency: 1, execArgv: PRELOADS, ...patternsOf(filter) });
   stream.on('data', ({ type, data }) => {
     if (done) return;
     const own = data.name === suite || data.name === HOOK_FILE;
@@ -233,6 +247,7 @@ export const runNodeTest = (suite, rel, filter = null) => new Promise((resolve, 
     } else if (type === 'test:start') {
       started = true;
       open.length = data.nesting;
+      names.add(fullName(data, ' '));
       open.push({ name: data.name });
     } else if (data.todo && (type === 'test:pass' || type === 'test:fail')) {
       // A todo test may throw; Node never counts it as a failure. A todo
@@ -244,6 +259,7 @@ export const runNodeTest = (suite, rel, filter = null) => new Promise((resolve, 
       skipCase(data, data.skip === true ? 'skipped' : data.skip);
     } else if (type === 'test:pass' && data.details.type === 'test') {
       result.passed++;
+      if (isNamed(data)) result.named++;
       mark(data, `✓ ${data.name}`);
     } else if (type === 'test:fail' && data.details.error.failureType !== 'subtestsFailed') {
       // A test or describe whose only failure is a failed subtest is counted
@@ -253,7 +269,7 @@ export const runNodeTest = (suite, rel, filter = null) => new Promise((resolve, 
       const { error } = data.details;
       const messages = chainMessages(error);
       result.failed++;
-      result.failures.push({ name: fullName(data), message: messages.join(': ') });
+      result.failures.push({ name: fullName(data, JOINT), message: messages.join(': ') });
       mark(data, `✗ ${data.name}`);
       for (const text of messages) write(`${CASE_INDENT}${indentRest(text.trimEnd())}\n`);
       const frame = suiteFrame(error, suite);

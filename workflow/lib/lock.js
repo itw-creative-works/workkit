@@ -18,8 +18,8 @@ const { pidAlive } = require('./proc-state');
 // The days a marker outlives its last write.
 const MARKER_KEEP_DAYS = 7;
 
-// The mutex's wait: 50 tries 100ms apart.
-const LOCK_TRIES = 50;
+// The mutex's wait: a try each LOCK_PAUSE_MS, for LOCK_TIMEOUT in all unless WORKKIT_LOCK_TIMEOUT says another.
+const LOCK_TIMEOUT = 5000;
 const LOCK_PAUSE_MS = 100;
 
 // A run lock's mark: the taker's, or a removal's under way.
@@ -279,17 +279,28 @@ const holderGone = (dir, first) => {
 };
 
 /**
- * Take the mutex <dir>: its parent made, then a tagged claimDir tried 50 times
- * 100ms apart, or until <deadline> where it comes first, or not taken at once
+ * The wait for a mutex, by msOf of bounded.js (loaded here alone: it requires platform.js, which requires this file).
+ * @param {object} env the variables
+ * @returns {number} WORKKIT_LOCK_TIMEOUT's ms, else LOCK_TIMEOUT
+ * @throws {Error} msOf's line for a value outside the rule
+ */
+const lockTimeout = (env) => require('./bounded').msOf(env, 'WORKKIT_LOCK_TIMEOUT', LOCK_TIMEOUT);
+
+/**
+ * Take the mutex <dir>: its parent made, then a tagged claimDir tried every 100ms for
+ * WORKKIT_LOCK_TIMEOUT ms, or until <deadline> where it comes first, or not taken at once
  * when this process cannot write the parent. A failed try retires a lock whose
  * holder ended (retireJudged, holderGone) and claims it on the same try; a
- * folder naming no holder only on the 50th try, and only when its names are the
+ * folder naming no holder only on the last try, and only when its names are the
  * ones the first failed try saw. Only a caller that took it drops it.
  * @param {string} dir
  * @param {{deadline?: number}} [options] `deadline`: the time (`Date.now()`'s) past which no try waits, none by default
  * @returns {Promise<boolean>} whether it is held: false after the wait, or at once for a parent it cannot write
+ * @throws {Error} msOf's line for a WORKKIT_LOCK_TIMEOUT outside its rule, before anything is made
  */
 const takeLock = async (dir, { deadline = Infinity } = {}) => {
+  // Never under two: holderGone compares the first try's look with the last's.
+  const most = Math.max(2, Math.ceil(lockTimeout(process.env) / LOCK_PAUSE_MS));
   const parent = path.dirname(dir);
   try {
     fs.mkdirSync(parent, { recursive: true });
@@ -301,7 +312,7 @@ const takeLock = async (dir, { deadline = Infinity } = {}) => {
   for (let tries = 1; ; tries += 1) {
     if (claimTagged(dir)) return true;
     if (tries === 1 && markPid(lockMark(dir)) === null) first = lockNames(dir).join(' ');
-    const waited = tries >= LOCK_TRIES;
+    const waited = tries >= most;
     if (await retireJudged(dir, (at) => holderGone(at, waited ? first : null)) === true && claimTagged(dir)) return true;
     const left = deadline - Date.now();
     if (waited || left <= 0) return false;
@@ -416,6 +427,6 @@ const editMarker = async (file, home, edit, { create = false, deadline } = {}) =
 };
 
 module.exports = {
-  claimDir, lockMark, retireLock, adoptLock, retireJudged, takeLock, dropLock, stateLockPath, removeOld, markerFolders, sweepMarkers,
+  claimDir, lockMark, retireLock, adoptLock, retireJudged, lockTimeout, takeLock, dropLock, stateLockPath, removeOld, markerFolders, sweepMarkers,
   writeMarker, editMarker, lockNames, lockTag, markPid, isFile, isDir, DAY_MS, MARKER_KEEP_DAYS,
 };

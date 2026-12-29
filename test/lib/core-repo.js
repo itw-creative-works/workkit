@@ -5,7 +5,7 @@
 // test/scripts/release.test.js, test/scripts/red-proof.test.js (CORE, its packed copy and the npm precondition), test/workspace-packages.test.js
 // (those and the totals line), test/runner-folders.test.js (the totals line alone), test/door-types.test.js
 // (CORE, the npm precondition and the npm call), test/kit-module.test.js (the packed copy), test/runner-pool.test.js
-// (the precondition and the call), and test/runner-done.test.js, test/runner-share.test.js, test/runner-shared.test.js and test/scripts/after-publish.test.js (the precondition).
+// (the precondition and the call), test/lib/cloud-world.js (the packed copy), and test/quiet-git.test.js, test/runner-done.test.js, test/runner-part.test.js, test/scripts/cloud/{send,session}.test.js, test/runner-share.test.js, test/runner-shared.test.js and test/scripts/after-publish.test.js (the precondition).
 
 const fs = require('fs');
 const path = require('path');

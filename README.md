@@ -107,7 +107,7 @@ claude
 | Skills | 8 | Procedures Claude follows when your words match, or when you type `/workkit:<name>` |
 | [Dashboard](tower/README.md) | 7 pages | `workkit tower` opens a local view of every board, the running agents, token spend, and repo health |
 | [Daily brief](jobs/README.md) | 1 job | A 9am summary of every repo, posted as a GitHub Discussion on your home repo |
-| [Test runner](packages/core/README.md) | 1 package | `workkit-core` on npm: install it with `npm i -D workkit-core`, set your test script to `workkit test`, and `npm test` runs every suite in parallel and ends on one totals line |
+| [Test runner](packages/core/README.md) | 1 package | `workkit-core` on npm: install it with `npm i -D workkit-core`, set your test script to `workkit test`, and `npm test` runs every suite in parallel and ends on one totals line. A long run can go to [Claude's cloud sessions](docs/tests.md#a-run-in-the-cloud) instead of keeping your computer busy: `workkit setup --cloud-tests` sets it up |
 
 ### Skills
 
@@ -130,7 +130,7 @@ claude
 - [docs/project-state.md](docs/project-state.md): the rules: labels, capture and triage, specs, the proof, shipping
 - [docs/agents.md](docs/agents.md): the crew, how big a crew each job gets, and how work is handed to it
 - [docs/hooks.md](docs/hooks.md): what each hook does, when it fires, and where it stands down
-- [docs/tests.md](docs/tests.md): what a test must be worth and may cost, and the shape every repo's test runner keeps
+- [docs/tests.md](docs/tests.md): what a test must be worth and may cost, the shape every repo's test runner keeps, and test runs in the cloud
 - [workflow/README.md](workflow/README.md): the engine behind the `workkit` command
 - [AGENTS.md](AGENTS.md): the architecture, for agent sessions
 

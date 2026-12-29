@@ -21,12 +21,21 @@ const runResult = ({ exitCode = 0, stdout = '', stderr = '' } = {}) => ({
   exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false,
 });
 
+// The bare name or the path of the real gh the shim's gate runs, on Windows a gh.exe or gh.cmd.
+const GH = /(?:^|[\\/])gh(?:\.(?:exe|cmd))?$/i;
+
+// A run's bound: a gh's by ghTimeout, the caller's own its fallback, any other program's the caller's;
+// a gh run with none stays without. bounded.js loads only when it is asked, since each git call starts this file.
+const boundIn = (env, program, timeoutMs) => (timeoutMs !== undefined && GH.test(program)
+  ? require('./bounded').ghTimeout(env, timeoutMs)
+  : timeoutMs);
+
 // A program run the way $.process.run runs it: the env merged over the session's.
 // A child named `node` runs under this process's own Node, so a caller whose
 // PATH holds no node still runs the kit's Node files.
 const runIn = (env) => async (argv, init = {}) => {
   const opts = {
-    cwd: init.cwd, input: init.stdin, env: { ...env, ...(init.env || {}) }, encoding: 'utf8', timeout: init.timeoutMs,
+    cwd: init.cwd, input: init.stdin, env: { ...env, ...(init.env || {}) }, encoding: 'utf8', timeout: boundIn(env, argv[0], init.timeoutMs),
   };
   const res = spawnSync(argv[0] === 'node' ? process.execPath : argv[0], argv.slice(1), opts);
   // Output past run.js's cap fails the run, as the engine's run answers a cut one.

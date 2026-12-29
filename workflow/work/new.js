@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { sayAs, writeOut } = require('../lib/say');
-const { nativePath } = require('../lib/platform');
+const { nativePath, unreadPathStop } = require('../lib/platform');
 const { lockBusy } = require('../batch/lib');
 const { chatCall, releasedLines, workRequest } = require('./lib');
 const { workNameRefusal } = require('../../hooks/mods/work.js');
@@ -52,5 +52,5 @@ const main = async (argv) => {
 };
 
 if (require.main === module) {
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => { process.exitCode = unreadPathStop(err); });
 }

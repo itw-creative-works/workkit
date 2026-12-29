@@ -108,9 +108,15 @@ describe('msOf', () => {
     }
   });
 
-  test('ghTimeout reads WORKKIT_GH_TIMEOUT by the same rule: 10000 unset, 5000 as set, 0 refused', () => {
-    assert.strictEqual(ghTimeout({}), 10000, 'unset');
-    assert.strictEqual(ghTimeout({ WORKKIT_GH_TIMEOUT: '5000' }), 5000, '5000');
-    assert.throws(() => ghTimeout({ WORKKIT_GH_TIMEOUT: '0' }), { message: 'WORKKIT_GH_TIMEOUT must be a positive whole number of milliseconds, got 0' }, '0');
+  test('case 44: ghTimeout with a fallback of 5000 beside one with none: 5000 and 10000 unset, 700 for both as set, and 0 and abc refused by both', () => {
+    const both = (env) => [() => ghTimeout(env, 5000), () => ghTimeout(env)];
+    const answers = (env) => both(env).map((read) => read());
+    assert.deepStrictEqual(answers({}), [5000, 10000], 'unset');
+    assert.deepStrictEqual(answers({ WORKKIT_GH_TIMEOUT: '700' }), [700, 700], '700');
+    for (const value of ['0', 'abc']) {
+      for (const read of both({ WORKKIT_GH_TIMEOUT: value })) {
+        assert.throws(read, { message: `WORKKIT_GH_TIMEOUT must be a positive whole number of milliseconds, got ${value}` }, value);
+      }
+    }
   });
 });

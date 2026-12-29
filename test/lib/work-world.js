@@ -45,17 +45,17 @@ const seed = seeded((dir, work) => {
 
 /**
  * A copied world in a temp folder named from `prefix`.
- * @param {{prefix: string, work?: string|null, enabled: string[], repos: object, unreadable?: string[], viewWaitMs?: number}} opts
+ * @param {{prefix: string, work?: string|null, enabled: string[], repos: object, unreadable?: string[], held?: boolean}} opts
  *   `work` the work folder seeded in each opted-in repo (none by default); `enabled` the repos on the machine's roster, by
  *   folder name; `repos` GitHub's issues by slug, the slugs in `unreadable` failing every issue read, each issues read
- *   waiting `viewWaitMs` (mkGhWorld's)
+ *   waiting for `gh.release()` when `held` (mkGhWorld's)
  * @returns {object} `roots` each repo's root by folder name (`app`, `lib`, `plain`), `workflowHome`, `env`, `gh`;
  *   `markerPath(session)` a chat's work marker, `writeMarker(session, folder, held)` writes one; `run(argv, { cwd, session, env })`
  *   runs `node <argv>` from `cwd` under the world's env, `env` laid over it and the session's id set when one is given,
- *   answering `{ code, out, err }`; `start(argv, { cwd, session })` the same without waiting
+ *   answering `{ code, out, err }`; `start(argv, { cwd, session, env })` the same without waiting
  */
 const mkWorkRepos = ({
-  prefix, work = null, enabled, repos, unreadable = [], viewWaitMs = 0,
+  prefix, work = null, enabled, repos, unreadable = [], held = false,
 }) => {
   const dir = mkTmp(prefix);
   seed(dir, work);
@@ -64,7 +64,7 @@ const mkWorkRepos = ({
   const workflowHome = path.join(home, '.workkit');
   fs.writeFileSync(path.join(workflowHome, '.repos.json'),
     `${JSON.stringify({ repos: Object.fromEntries(enabled.map((name) => [gitPath(roots[name]), 'enabled'])) })}\n`);
-  const gh = mkGhWorld(repos, { unreadable, viewWaitMs });
+  const gh = mkGhWorld(repos, { unreadable, held });
   // Native paths: the command is a node, which reads a shell's /d/a/x as D:\d\a\x.
   const env = homeEnv(home, {
     PATH: joinPath(gh.binDir, SYSTEM_PATH, NODE_DIR),
@@ -83,7 +83,7 @@ const mkWorkRepos = ({
     return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
   };
   return {
-    roots, workflowHome, env, gh, markerPath, writeMarker, run, start: (argv, { cwd, session = null } = {}) => start(process.execPath, argv, opts(cwd, session)),
+    roots, workflowHome, env, gh, markerPath, writeMarker, run, start: (argv, { cwd, session = null, env: extra } = {}) => start(process.execPath, argv, opts(cwd, session, extra)),
   };
 };
 

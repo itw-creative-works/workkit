@@ -1,9 +1,13 @@
 // workflow/lib/git.js: the git reads the kit's Node scripts share, the default
 // branch GitHub names among them, so a lookup has one spelling and every
-// caller keeps its own reaction to a miss.
-// Usage: const { repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, dropRepoVars, hasCommit, hasOrigin, ignored, textAt, localConfig, commitIdentity, githubRepo, statusEntries } = require('../lib/git');
+// caller keeps its own reaction to a miss; and the commit made beside every branch.
+// Usage: const { repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, gitAnswer, dropRepoVars, hasCommit, hasOrigin, ignored, textAt, localConfig, commitIdentity, makeCommit, githubRepo, statusEntries } = require('../lib/git');
 
 const { spawnSync } = require('./run');
+const { errLine } = require('./say');
+
+// The line of git's that names the cause of a failure: `fatal: ...`, or a refused push's ` ! [remote rejected] ...`.
+const CAUSE = /^(?:fatal:| !).*$/m;
 
 // A commit id as a verb takes one: 7 to 40 hex digits, short or full.
 
@@ -44,6 +48,17 @@ const repoRoot = (cwd, globals = []) => {
 const gitLine = (root, args) => {
   const res = gitIn(root, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   return res.status === 0 ? res.stdout.trim() : null;
+};
+
+/**
+ * A git run's answer, trimmed, or its cause thrown.
+ * @param {object} res gitIn's result or bounded's, read as text
+ * @param {(cause: string) => Error} errorOf the caller's own error
+ * @returns {string}
+ */
+const gitAnswer = (res, errorOf) => {
+  if (res.status === 0) return res.stdout.trim();
+  throw errorOf(res.timedOut ? 'no answer in time' : CAUSE.exec(res.stderr)?.[0].trim() ?? errLine(res));
 };
 
 /**
@@ -141,6 +156,23 @@ const commitIdentity = () => [
   '-c', `user.email=${process.env.GIT_AUTHOR_EMAIL || 'workkit@localhost'}`,
 ];
 
+/**
+ * A commit made with no index and on no branch.
+ * @param {(root: string, args: string[], options?: object) => string} git the caller's own, which answers or throws (gitAnswer)
+ * @param {string} root the repo it goes in
+ * @param {string|object} held a tree by its name, or what the tree holds by name: a file's text, or `{ tree }` for a folder
+ * @param {string} message
+ * @param {string} [parent]
+ * @returns {string} its id
+ */
+const makeCommit = (git, root, held, message, parent) => {
+  const rowOf = ([name, what]) => (typeof what === 'string'
+    ? `100644 blob ${git(root, ['hash-object', '-w', '--stdin'], { input: what })}\t${name}\n`
+    : `040000 tree ${what.tree}\t${name}\n`);
+  const tree = typeof held === 'string' ? held : git(root, ['mktree'], { input: Object.entries(held).map(rowOf).join('') });
+  return git(root, [...commitIdentity(), 'commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', message]);
+};
+
 // The branch origin/HEAD names in the repo at `root`, less its `origin/`, or null when it is unset.
 const originHead = (root) => {
   const head = gitIn(root, ['symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
@@ -191,5 +223,5 @@ const statusEntries = (fields) => {
 };
 
 module.exports = {
-  repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, dropRepoVars, hasCommit, hasOrigin, ignored, textAt, localConfig, commitIdentity, githubRepo, statusEntries,
+  repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, gitAnswer, dropRepoVars, hasCommit, hasOrigin, ignored, textAt, localConfig, commitIdentity, makeCommit, githubRepo, statusEntries,
 };

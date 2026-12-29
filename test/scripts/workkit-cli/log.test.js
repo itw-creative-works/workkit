@@ -23,7 +23,7 @@ const withLog = (count) => {
 const printed = (out) => out.split('\n').filter(Boolean);
 
 // `workkit log --follow` started by this node, the head of its own group off Windows.
-const startFollow = (world) => start(process.execPath, [CLI, 'log', '--follow'], {
+const startFollow = (world, nodeArgs = []) => start(process.execPath, [...nodeArgs, CLI, 'log', '--follow'], {
   cwd: world.root, env: world.env, detached: !IS_WINDOWS,
 });
 
@@ -83,6 +83,28 @@ describe('workkit log', () => {
       const res = await follow.done;
       assert.ok(!res.timedOut, `it ended on the INT, not at the timeout, got: ${follow.output()}`);
       assert.strictEqual(res.status, 130, `the follow catches the INT and ends 130, got status ${res.status}, signal ${res.signal}`);
+    } finally {
+      await follow.end('SIGKILL');
+    }
+    cleanup(world.root);
+  });
+
+  test('--follow ends 130 on an INT that comes with its first line', { skip: IS_WINDOWS && 'Windows has no INT a test can send to a running process' }, async () => {
+    const { world } = withLog(3);
+    // The program sends itself the INT inside its first write to stdout, the earliest one there can be.
+    const early = path.join(world.root, 'early.js');
+    fs.writeFileSync(early, `const fs = require('fs');
+const { writeSync } = fs;
+fs.writeSync = (fd, ...rest) => {
+  const written = writeSync(fd, ...rest);
+  if (fd === 1) process.kill(process.pid, 'SIGINT');
+  return written;
+};
+`);
+    const follow = startFollow(world, ['--require', early]);
+    try {
+      const { status, signal } = await follow.done;
+      assert.strictEqual(status, 130, `the follow catches the INT and ends 130, got status ${status}, signal ${signal}`);
     } finally {
       await follow.end('SIGKILL');
     }

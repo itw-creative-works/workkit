@@ -1,7 +1,7 @@
 /**
  * workflow/workkit/site.js: the dashboard site question setup asks once,
- * whether the home repo publishes and at what domain, the one guarded write
- * both answers make to the machine's settings file, and that file's path.
+ * whether the home repo publishes and at what domain, each answer written to
+ * the machine's settings file, and that file's path.
  * Usage: const { offerSitePublish, setSitePublish, settingsOf } = require('./site');
  */
 
@@ -13,10 +13,9 @@ const {
 } = require('../lib/voice');
 const { writeErr, writeOut } = require('../lib/say');
 const { nativePath } = require('../lib/platform');
-const { editJson } = require('../lib/write');
-const { isFile, takeLock, dropLock, stateLockPath } = require('../lib/lock');
+const { isFile } = require('../lib/lock');
+const { writeOption } = require('../lib/option');
 const { fileFault, siteOption } = require('../lib/settings');
-const { isPlain } = require('../../hooks/mods/settings.js');
 const { chomp } = require('../../hooks/mods/text.js');
 
 /**
@@ -43,27 +42,6 @@ const homeSlug = (kit) => {
 };
 
 /**
- * The one guarded write of a site option: `site` merged with `{ <key>: <value> }`
- * under the state mutex every writer of the machine's file takes (a `site`
- * of null or false reads as none). A failed take still writes.
- * @param {object} kit
- * @param {string} key
- * @param {*} value the JSON value written
- * @returns {Promise<number>} 0 written, 1 after editJson's warning
- */
-const writeSiteOption = async (kit, key, value) => {
-  const lock = stateLockPath(kit.userDir);
-  const locked = await takeLock(lock);
-  const written = editJson(settingsOf(kit), (top) => {
-    const site = top.site === null || top.site === false || top.site === undefined ? {} : top.site;
-    if (!isPlain(site)) throw new Error('site: site is not an object');
-    return { ...top, site: { ...site, [key]: value } };
-  });
-  if (locked) dropLock(lock);
-  return written ? 0 : 1;
-};
-
-/**
  * Record the publish answer, in the voice of what it means.
  * @param {object} kit
  * @param {'true'|'false'} value
@@ -71,7 +49,7 @@ const writeSiteOption = async (kit, key, value) => {
  */
 const setSitePublish = async (kit, value) => {
   const file = nativePath(settingsOf(kit));
-  if (await writeSiteOption(kit, 'publish', value === 'true') !== 0) {
+  if (!await writeOption(kit.userDir, ['site', 'publish'], value === 'true')) {
     warn(`site: the answer could not be written to ${file}; set \`site.publish\` there by hand`);
   } else if (value === 'true') {
     ok('site: publishing is on; `workkit publish` builds it now, and the daily job publishes after the morning brief (what Pages serves is public, even from a private repo)');
@@ -88,7 +66,7 @@ const setSitePublish = async (kit, value) => {
  * @returns {Promise<number>} 0
  */
 const setSiteUrl = async (kit, url) => {
-  if (await writeSiteOption(kit, 'url', url) !== 0) {
+  if (!await writeOption(kit.userDir, ['site', 'url'], url)) {
     warn(`site: the domain could not be written to ${nativePath(settingsOf(kit))}; set \`site.url\` there by hand`);
   } else {
     ok(`site: the site answers at ${url}; the publish writes the CNAME, and the DNS record is yours to point at GitHub Pages`);

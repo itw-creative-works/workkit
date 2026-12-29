@@ -15,7 +15,7 @@ const {
   BASH, NO_RC, IS_WINDOWS, joinPath, jsPath,
 } = require('../lib/platform');
 const { skipWithoutWrapper, wiredNpmEnv } = require('../lib/script-shell');
-const { SUITE } = require('../lib/runner-world');
+const { SUITE, packageOf } = require('../lib/runner-world');
 const { coreBin } = require('../lib/workkit-bin');
 const { suiteLogPath } = require('../lib/suite-record');
 const { runPathsUnder } = require('../lib/run-paths');
@@ -324,10 +324,7 @@ describe('saved test runs', { skip: skipWithoutWrapper() }, () => {
   });
 
   test('a root npm test over workspace packages a and b: one saved run, the root\'s, holding both packages\' output', () => {
-    const pkg = (name) => ({
-      [`packages/${name}/package.json`]: `${JSON.stringify({ name, private: true, scripts: { test: 'workkit test' } })}\n`,
-      [`packages/${name}/test/${name}.test.js`]: SUITE(`test('the ${name} case', () => {});`),
-    });
+    const pkg = (name) => packageOf(name, { [name]: SUITE(`test('the ${name} case', () => {});`) });
     const w = mkRunWorld({
       core: true,
       files: {
