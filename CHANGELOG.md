@@ -58,9 +58,13 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#501](../../issues/501) - The daily cleanup removes the test times of a package that no test ran of for 30 days. Tests that make throwaway folders left hundreds of such small files in `~/.cache/workkit/test-times/`.
 - [#501](../../issues/501) - A Ctrl+C right after `workkit log --follow` prints its first lines ends it cleanly, with exit code 130. In the first moment it was ended by the signal itself.
 - [#701](../../issues/701) - On a Mac, `workkit prove` and `workkit proof red` no longer turn your Touch ID off. The run's own keychain was named `login`, and macOS tried its empty password on your account. It has a name of its own now.
-- (no issue) - `workkit prove` and `workkit proof red` no longer make your computer ask for your password or finger when a test starts a local https server. mkcert made a new root certificate in the run's empty home each time. The run now uses your own, and none is installed.
 - [#700](../../issues/700) - Moving an issue to `status:building` copies your repo once, however many chats are open. Each chat busy at that moment used to copy it, which slowed a Mac for a day. Several moves at once share a copy. No chat gets another's clean-up note. Each open chat needs one `/reload-plugins`.
 - [#700](../../issues/700) - The copies of your repo that `workkit proof red` reads no longer pile up. The daily cleanup removes one nobody claimed an issue on for 7 days, unless an issue of it is being built. `"snapshot": { "keepDays": 30 }` changes the days, and `false` turns that off.
+
+## [0.129.0] - 2026-12-28
+
+### Fixed
+- (no issue) - `workkit prove` and `workkit proof red` no longer make your computer ask for your password or finger when a test starts a local https server. mkcert made a new root certificate in the run's empty home each time. The run now uses your own, and none is installed.
 
 ## [0.128.0] - 2026-12-27
 
