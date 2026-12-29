@@ -288,11 +288,11 @@ const writesGitHub = (run) => {
   if (!run.isAuto || !hasOrigin(run.root)) return true;
   const isElsewhere = !ghMayFindRepo(run.root);
   if (!isElsewhere && ghReadiness(run)?.reason === GH_MISSING) {
-    warn(`github: ${GH_MISSING}; the labels, the CI caller and branch protection are skipped`);
+    warn(`github: ${GH_MISSING}; the labels, the CI caller and the rulesets are skipped`);
     return false;
   }
   const { takes, why } = isElsewhere ? { takes: false, why: '' } : gitHubTakes(run);
-  if (why) flag(run, `github: ${why}; the labels, the CI caller and branch protection wait for the next session`);
+  if (why) flag(run, `github: ${why}; the labels, the CI caller and the rulesets wait for the next session`);
   else if (!takes) skip('github: archived, or no repo of yours or of a team that uses workkit; nothing is written there');
   return takes;
 };

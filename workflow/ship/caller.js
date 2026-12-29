@@ -12,7 +12,7 @@ const { checksLeaves, splitLeaf } = require('../lib/checks-leaves');
 const { KIT_REPO } = require('../../hooks/mods/optin.js');
 const { CALLER } = require('../../hooks/mods/generated.js');
 
-// The check the caller's `checks` job reports, the one branch protection requires.
+// The check the caller's `checks` job reports, the one the kit's ruleset requires.
 const CALLER_CHECK = 'checks / test';
 
 // The kit's reusable workflows, as a caller's job `uses:` names them.

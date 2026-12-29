@@ -33,8 +33,12 @@ describe('standards.js: the answers the steps share', () => {
     assert.strictEqual(calls.filter((c) => isCall(c, 'auth', 'status')).length, 1, `one sign-in check, got: ${fmtCalls(calls)}`);
     assert.strictEqual(calls.filter((c) => isCall(c, 'api', 'repos/{owner}/{repo}')).length, 1, `one repo read, got: ${fmtCalls(calls)}`);
     assert.strictEqual(claimLists(stub).length, 1, `one claimed list, got: ${fmtCalls(calls)}`);
-    assert.ok(output.includes('protection: main now requires the checks / test check'), `the protection still names its branch, got: ${output}`);
-    assert.ok(calls.some((c) => c.includes('repos/stub/repo/branches/main/protection')), `and its full name, got: ${fmtCalls(calls)}`);
+    // The origin names alice/repo; stub/repo is the full name the repo read gave.
+    assert.deepStrictEqual(
+      calls.filter((c) => isCall(c, 'api', '-X', 'POST')).map((c) => c[3]),
+      ['repos/stub/repo/rulesets', 'repos/stub/repo/rulesets'],
+      `both rulesets made on that read's full name, got: ${fmtCalls(calls)}`,
+    );
     assert.ok(output.includes('claims: released 1 stale'), `the release still runs, got: ${output}`);
     assert.ok(output.includes('claims: flipped 1 claimed'), `and so does the flip, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);

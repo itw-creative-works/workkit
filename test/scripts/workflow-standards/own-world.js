@@ -13,7 +13,9 @@ const {
 } = require('../../lib/platform');
 const { writeGh } = require('../../lib/gh-stub');
 const { OPT_IN_SHAPES } = require('../../lib/git-repo');
-const { SCRIPT, desiredLabels, seededEnv } = require('./helpers');
+const {
+  SCRIPT, RULESET_NAMES, desiredLabels, seededEnv,
+} = require('./helpers');
 
 const OFFER = 'not in the issue workflow';
 // What GitHub says of a repo the owner may set up: his to administer, live, no fork, no settings file on its default branch.
@@ -69,8 +71,8 @@ const readsRepo = (argv) => argv[0] === 'api' && /^\/?repos\/[^/]+\/[^/?]+$/.tes
 
 /**
  * A stand-in gh in <dir>, its `bin` the folder to put first on a PATH.
- * `unlabeled`: GitHub lacks one of the kit's labels and the branch protection, so a heal that reaches it writes;
- * `authed` false: gh signed in nowhere.
+ * `unlabeled`: GitHub lacks one of the kit's labels and both of its rulesets, so a heal that reaches it writes; without it
+ * GitHub holds them all. `authed` false: gh signed in nowhere.
  * - `github(repos, how)` says what GitHub knows of a repo by its slug in small letters, every other one HIS, null one it does
  *   not show, `file` true a yes or the file's text; and how gh answers a read: `refuses` its stderr, `says` a text in place
  *   of the answer, `exits` its code, `hangs`;
@@ -83,7 +85,8 @@ const plantGh = (dir, { unlabeled = false, authed = true } = {}) => {
   writeGh(bin, {
     answer: { module: require.resolve('./own-answers'), name: 'answerOwned' },
     config: {
-      github, reached, authed, labels: desiredLabels().slice(unlabeled ? 1 : 0), issues: [], labeled: {}, protection: unlabeled ? 'absent' : 'present', putBody: path.join(dir, 'put.json'),
+      github, reached, authed, labels: desiredLabels().slice(unlabeled ? 1 : 0), issues: [], labeled: {},
+      rulesets: unlabeled ? [] : RULESET_NAMES.map((name) => ({ name })), posted: path.join(dir, 'rulesets.jsonl'),
     },
   });
   const calls = (wanted) => fs.readFileSync(reached, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))

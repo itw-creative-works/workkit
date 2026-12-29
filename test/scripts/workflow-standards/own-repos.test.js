@@ -152,7 +152,7 @@ describe('standards.js: the owner\'s repo sets itself up', () => {
     await isSetUp(w, repo, await engine(w, repo, '--enable'), 'by hand');
   });
 
-  test('case 30: an origin GitHub says he is no admin of, that is archived, or that GitHub does not answer for: nothing written, no label or protection call', async () => {
+  test('case 30: an origin GitHub says he is no admin of, that is archived, or that GitHub does not answer for: nothing written, no label or ruleset call', async () => {
     await each([
       ['no admin', { admin: false }],
       ['archived', { archived: true }],

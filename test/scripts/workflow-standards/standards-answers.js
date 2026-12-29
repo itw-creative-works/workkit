@@ -5,8 +5,11 @@
 const fs = require('fs');
 const { ghJq } = require('../../lib/gh-jq');
 
-// gh's stderr for the `denied` protection's PUT: the free-plan private repo.
-const PUT_DENIED = 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)';
+// gh's stderr for a ruleset call on a free plan's private repo.
+const PLAN_DENIED = 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)';
+
+// A repo's rulesets route, its query string apart.
+const RULESETS_ROUTE = /^\/?repos\/[^/]+\/[^/?]+\/rulesets(?:\?(.*))?$/;
 
 /** What gh prints of `value` for `argv`: through its `--jq`, each part of a list of them in turn, or as JSON. */
 const answered = (argv, value) => {
@@ -14,9 +17,26 @@ const answered = (argv, value) => {
   return at === -1 ? `${JSON.stringify(value)}\n` : argv[at + 1].split(',').map((expr) => ghJq(expr.trim(), value)).join('');
 };
 
+/** The bodies POSTed so far, one JSON line each in the file `posted`. */
+const postedIn = (posted) => (fs.existsSync(posted) ? fs.readFileSync(posted, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []);
+
+/**
+ * GitHub's list of the rulesets `held`, as `query` asks for it: an organization's among them
+ * unless `includes_parents=false`, no more than `per_page` (30 when it names none), and never their rules.
+ */
+const rulesetsListed = (held, query) => {
+  const asked = new URLSearchParams(query);
+  const listed = held.map((ruleset, i) => ({
+    id: i + 1, name: ruleset.name, target: 'branch', source_type: ruleset.source_type ?? 'Repository', enforcement: ruleset.enforcement ?? 'active',
+  }));
+  return listed
+    .filter((ruleset) => ruleset.source_type !== 'Organization' || asked.get('includes_parents') !== 'false')
+    .slice(0, Number(asked.get('per_page') ?? 30));
+};
+
 /**
  * makeGhStub's answer to one call, its options as `config`: what it prints, and
- * its exit code. A PUT body is read off stdin into its file.
+ * its exit code. A ruleset POSTed, its body read off stdin, is one GitHub holds from then on.
  * @returns {number} the exit code
  */
 const answerStandards = (config, argv) => {
@@ -59,15 +79,20 @@ const answerStandards = (config, argv) => {
     }
     return 0;
   }
-  if (argv.some((arg, i) => arg === '-X' && argv[i + 1] === 'PUT')) {
-    fs.writeFileSync(config.putBody, fs.readFileSync(0));
-    return config.protection === 'denied' ? fails(PUT_DENIED) : 0;
+  const route = argv.map((arg) => RULESETS_ROUTE.exec(arg)).find(Boolean);
+  if (!route) return fails('gh: Not Found (HTTP 404)');
+  if (argv.some((arg, i) => arg === '-X' && argv[i + 1] === 'POST')) {
+    const body = JSON.parse(fs.readFileSync(0, 'utf8'));
+    fs.appendFileSync(config.posted, `${JSON.stringify(body)}\n`);
+    if (config.rulesetCreateFails) return fails(config.rulesetCreateFails);
+    says(answered(argv, body));
+    return 0;
   }
-  if (config.protection === 'present') return 0;
-  // A real 404 answers with this text; the heal must see it to distinguish
-  // "unprotected" from a transient failure it must not write over.
-  if (config.protection === 'unreadable') return fails('gh: API rate limit exceeded');
-  return fails('gh: Branch not protected (HTTP 404)');
+  if (config.rulesetsFail) return fails(config.rulesetsFail);
+  says(config.rulesetsSay ?? answered(argv, rulesetsListed([...config.rulesets, ...postedIn(config.posted)], route[1])));
+  return 0;
 };
 
-module.exports = { answerStandards, answered, PUT_DENIED };
+module.exports = {
+  answerStandards, answered, postedIn, PLAN_DENIED,
+};

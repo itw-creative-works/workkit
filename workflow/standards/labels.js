@@ -1,12 +1,11 @@
 /**
- * workflow/standards/labels.js: the heals that talk to GitHub about the repo
- * itself: branch protection (best effort), the label sync from labels.json, and
- * the public pairing: its key, the status labels on the public repo, the mirror
- * sweep. The sync's answer is kept as `run.labels`, the public repo as
+ * workflow/standards/labels.js: the label sync from labels.json, and the public
+ * pairing: its key, the status labels on the public repo, the mirror sweep.
+ * The sync's answer is kept as `run.labels`, the public repo as
  * `run.publicRepo`, since the claim sweeps (claims.js) and the mirror read them;
  * gh's readiness and the repo read are asked once a heal, kept as
  * `run.ghReady` and `run.repo` for every step that needs them.
- * Usage: const { ensureBranchProtection, syncLabels } = require('./labels');
+ * Usage: const { readPublicRepo, syncLabels } = require('./labels');
  */
 
 const path = require('path');
@@ -23,7 +22,6 @@ const {
   ok, skip, warn, warnLines,
 } = require('../lib/voice');
 const { SLUG_RE, runGh, ghSaid } = require('../public/lib');
-const { CALLER_CHECK } = require('../ship/caller');
 const { flag } = require('./flag');
 const { chomp } = require('../../hooks/mods/text.js');
 const { GH_MISSING, GH_TIMEOUT_MS } = require('../../hooks/mods/gh.js');
@@ -112,54 +110,6 @@ const repoRead = (run) => memo(run, 'repo', () => (ghReadiness(run) === null
   // The heal's one gh wait a person sees: every other call's output is captured.
   ? spin('reading the default branch', () => githubRepo(run.root, true, boundOf(run)))
   : githubRepo(run.root, false)));
-
-/**
- * The read the protection write starts from: the repo's full name, its
- * default branch (repoRead), and gh's answer for that branch's protection.
- * @param {{root: string}} run
- * @returns {{repo: string, branch: string, probe: {ok: boolean, stdout: string, stderr: string}}|null}
- *   null when gh cannot talk to GitHub, or the full name or the default branch does not read
- */
-const readProtection = (run) => {
-  const { name: repo, branch } = repoRead(run);
-  if (!repo || !branch) return null;
-  const probe = ghStep(run, ['api', `repos/${repo}/branches/${branch}/protection`]);
-  return { repo, branch, probe };
-};
-
-/**
- * Branch protection, best effort, never a failure: it needs admin, and free
- * plans protect only public repos, so every miss is a quiet skip. A new
- * protection requires the caller's check (CALLER_CHECK); an existing one is
- * left as found.
- * @param {{root: string, needsAttention: boolean}} run
- */
-const ensureBranchProtection = (run) => {
-  const read = readProtection(run);
-  if (read === null) return;
-  const { repo, branch, probe } = read;
-
-  // Only an explicit "not protected" answer may lead to a PUT: any other
-  // failure is indistinguishable from "protected but unreadable".
-  if (probe.ok) {
-    skip(`protection: ${branch} already protected`);
-    return;
-  }
-  const said = `${probe.stdout}${probe.stderr}`;
-  if (!said.includes('Branch not protected') && !said.includes('HTTP 404')) return;
-  const payload = JSON.stringify({
-    required_status_checks: { strict: false, contexts: [CALLER_CHECK] },
-    enforce_admins: false,
-    required_pull_request_reviews: null,
-    restrictions: null,
-  });
-  const put = ghStep(run, ['api', '-X', 'PUT', `repos/${repo}/branches/${branch}/protection`, '--input', '-'], payload);
-  if (put.ok) {
-    ok(`protection: ${branch} now requires the ${CALLER_CHECK} check before merge`);
-  } else {
-    skip(`protection: not applied to ${branch} (needs admin, and GitHub enforces it on private repos only on paid plans): ${ghSaid(put)}`);
-  }
-};
 
 /**
  * The desired labels of labels.json, every group's or one group's:
@@ -323,7 +273,6 @@ module.exports = {
   ghReadiness,
   repoBound,
   repoRead,
-  ensureBranchProtection,
   readPublicRepo,
   syncLabels,
   syncPublicLabels,

@@ -70,15 +70,16 @@ const heal = async (run) => {
   const { ensureGitHooks } = require('./standards/githooks');
   const { ensureIssueForms } = require('./standards/templates');
   const { ensureCiWorkflow } = require('./standards/checks');
+  const { ensureRulesets } = require('./standards/rulesets');
   const {
-    ensureBranchProtection, readPublicRepo, syncLabels, syncPublicLabels, sweepPublicMirror,
+    readPublicRepo, syncLabels, syncPublicLabels, sweepPublicMirror,
   } = require('./standards/labels');
   const { sweepStaleClaims, flipClaimedSpecced, checkIssueLabels } = require('./standards/claims');
   const { checkHookLayer } = require('./standards/hooks');
   const { checkTestRunner } = require('./standards/tests');
   const github = [
     ensureCiWorkflow,
-    ensureBranchProtection,
+    ensureRulesets,
     readPublicRepo,
     syncLabels,
     syncPublicLabels,

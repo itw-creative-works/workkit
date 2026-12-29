@@ -146,7 +146,7 @@
 | `ship/plan.js` | The ship's publish plan, `workkit ship plan [--dir <root>]`: which packages go to npm, in dependency order, and which are skipped and why |
 | `ship/publish.js` | The ship's publish, a library, of what HEAD holds: from a copy of HEAD when the folder differs from it, between the caller's before and after (the publish hooks) |
 | `ship/release-commits.js` | The release commits a history holds, no CLI: `releaseCommits(root, revs)`, which `ship/releases.js` and `.github/scripts/ci-release.js` read, `unreleasedCount(root)`, the work commits past the newest (`ship/next.js`'s release count), and `previousTag(root, version)`, each hook's `WORKKIT_PREVIOUS_TAG` |
-| `ship/caller.js` | A repo's checks caller, no CLI: `CALLER` (from `hooks/mods/generated.js`, its one home), `CALLER_CHECK`, `ownCaller` (over `KIT_REPO`), `hasReleaseJob`, `callerAtHead(root)` and `callerPending(root)`; `releases.js`, `commit.js`, `release.js`, `changelog/job.js`, `lib/checks-leaves.js`, `standards/checks.js` and `standards/labels.js` load it |
+| `ship/caller.js` | A repo's checks caller, no CLI: `CALLER` (from `hooks/mods/generated.js`, its one home), `CALLER_CHECK`, `ownCaller` (over `KIT_REPO`), `hasReleaseJob`, `callerAtHead(root)` and `callerPending(root)`; `releases.js`, `commit.js`, `release.js`, `changelog/job.js`, `lib/checks-leaves.js`, `standards/checks.js` and `standards/rulesets.js` load it |
 | `ship/deploy.js` | The ship's deploy, a library: the repo's deploy script (`deployScript`, over `deployName`), its grant taken and given back (`takeDeploy`, `returnDeploy`), and the script run at the root inside the ship's own run (`runDeploy`) |
 | `ship/commit.js` | The ship's commit, a library: the paths its scope holds to commit (`pendingPaths`, which `pendingChanges` and `ship/next.js` read), the files it will carry (`scopeFiles`, for preflight), the scope staged, its proof (the root `npm test`, or `workkit prove` on a subset; none for a commit the commit gate counts as docs), `git commit -F -` |
 | `ship/push.js` | The ship's push, a library: the current branch to `origin` (`-u` with no upstream); a branch origin already holds is no push; `aheadCount(root)`, the commits origin's copy lacks (0 on no branch, with no commit or with no `origin` remote (`hasOrigin` in `lib/git.js`), null for a branch origin lacks), which `pushPending` and `ship/next.js` read |
@@ -194,9 +194,12 @@
   - It writes the kit's four issue templates, a missing one and one that differs alike, and leaves a form of any other name (the `templates.js` entry).
   - It rewrites `.github/workflows/workkit-checks.yml` to the kit's CI caller whenever it differs, in every repo, the kit's own included.
     - A replaced copy gets one warning per customization it held: a step to move into `hooks.beforeInstall` or `hooks.afterInstall`, a trigger, a job or workflow setting.
-  - It asks for branch protection on the caller's check (best effort): `CALLER_CHECK` (`ship/caller.js`), `checks / test`, in every repo, the kit's own included, whether or not the default branch carries the caller yet.
-    - A PUT gh refuses is a quiet skip, `protection: not applied to <branch> (needs admin, and GitHub enforces it on private repos only on paid plans): <why>`.
-    - A protection already there is left as found: `protection: <branch> already protected`.
+  - It makes the kit's two GitHub rulesets on the default branch (best effort), in every repo, the kit's own included: `rulesets: created "<name>"`.
+    - `workkit: tests must pass before a merge` requires the caller's check, `CALLER_CHECK` (`ship/caller.js`), `checks / test`, whether or not the default branch carries the caller yet. An admin of the repo gets past it.
+    - `workkit: no force push or deletion` refuses both, an admin's too.
+    - One of that name already there is left as found, a disabled or edited one too: `rulesets: "<name>" already there`.
+    - One GitHub refuses to make is a quiet skip, `rulesets: could not create "<name>": <why>`, `<why>` gh's first stderr line (`ghSaid`), and the other is still tried.
+    - A list that does not read is a quiet skip that makes none, `rulesets: could not read the repo's list: <why>; skipped` (`readWhy`). A private repo on a free plan is one.
   - It keeps `.workkit/` in `.gitignore`, `settings.json` and the add-ons in `.workkit/agents/` excepted, along with the basics every repo needs (`.DS_Store`, `.env`).
     - Those basics are appended only when nothing already covers them.
   - It points git's `core.hooksPath` at the kit's commit hooks (`githooks/`), the repo's own hooks chained after them.
@@ -305,8 +308,12 @@
     - The kit's own checkout gets the same caller, with no special case.
     - A repo with no origin remote gets no caller and keeps any `workkit-checks.yml` it has.
     - A repo whose default branch nothing names keeps its file, with a warning naming `git remote set-head origin -a`.
-  - `labels.js`: branch protection, the label sync, and the public pairing (its key, the `status:` labels on the public repo, the mirror sweep).
-    - `ensureBranchProtection`, `readPublicRepo`, `syncLabels`, `syncPublicLabels`, `sweepPublicMirror`.
+  - `rulesets.js`: the kit's two GitHub rulesets on the default branch (`ensureRulesets`), each POSTed as its body stands in `RULESETS`.
+    - The repo's own list is read once, `repos/<repo>/rulesets?includes_parents=false&per_page=100`: an organization's rulesets are left out, and one page holds all a repo can have.
+    - It finds the two by exact name alone and makes only the missing ones. It changes no ruleset, and no miss of it flags the run.
+    - With no full name from `repoRead` it asks nothing and prints nothing.
+  - `labels.js`: the label sync, and the public pairing (its key, the `status:` labels on the public repo, the mirror sweep).
+    - `readPublicRepo`, `syncLabels`, `syncPublicLabels`, `sweepPublicMirror`.
     - A read of the public repo's labels gh refuses is a warning that does not flag the run: `public labels: could not read the labels of <repo>: <why>; skipped`.
     - `ghReadiness` and `repoRead` answer every step that asks, the checks step's default branch included: `repoRead` is `githubRepo`'s (`lib/git.js`), and gh that cannot talk to GitHub makes no read, so its branch is `origin/HEAD`'s alone.
     - Its `gh` reads and writes go through `runGh` (`public/lib.js`); the one whose wait shows is the repo read, through `spin` (`lib/spin.js`): frames at a terminal, `⏳ reading the default branch...` once anywhere else.
@@ -373,7 +380,7 @@
   - Its `changelog` job is the CHANGELOG entry format check, its comment saying what a push and a pull request judge.
     - Its one script is `.github/scripts/ci-changelog.js`, on `lts/*`, after a checkout at depth 2 that keeps a pull request's merge commit with its first parent: no `CHANGELOG.md` prints `no CHANGELOG.md, nothing to check` and passes.
     - With `WORKKIT_BASE_REF` set (a pull request, the step's `env:` setting it to `${{ github.base_ref }}`) it runs the linter with `--added-only --base=HEAD^1`, else with `--unreleased-only`, and passes the linter's exit code on.
-  - `ci.yml`'s `test` job (`needs: [scope, suite]`, `if: always()`) fans the matrix legs in: every caller reports it as `checks / test`, the one check branch protection requires by name.
+  - `ci.yml`'s `test` job (`needs: [scope, suite]`, `if: always()`) fans the matrix legs in: every caller reports it as `checks / test`, the one check the kit's ruleset requires by name.
     - Its one step's `if:` holds the rule, `needs.suite.result != 'success' && (needs.scope.result != 'success' || needs.scope.outputs.run != 'false')`, and its line is `exit 1`.
     - So it passes for a green suite, and for a skipped suite after a scope job that passed and answered `false`.
   - The reusable `release.yml` places the kit the same way, the commit under test in the kit's own repo, and runs `.github/scripts/ci-release.js` on a full checkout, `GH_TOKEN` the job's token.
@@ -1605,13 +1612,13 @@
     - Its reads of the private body and the public state are the bounded view (`ghView`): a read past its bound is a failed read. A failed body read fails that issue; a failed state read counts as open.
   - `lib.js`: the key, the link line, the `gh` calls; `ship/items.js` makes its own through `runGh` and `ghJson`.
     - `runGh(args, { cwd, input, timeoutMs })` runs `gh` by name, `input` its stdin when given. Given `timeoutMs`, a run past `ghTimeout`'s bound, `timeoutMs` its fallback, is ended and fails on `boundedGh`'s line.
-      - The heal's label and branch protection steps (`standards/labels.js`) and `ship/close.js` call it too.
+      - The heal's label steps (`standards/labels.js`), its rulesets step (`standards/rulesets.js`) and `ship/close.js` call it too.
     - `ghSaid(res)` is a failed gh call's first stderr line, its cause (a hint such as the shim's `or run: workkit setup --bot` may follow it), `gh is not on this machine` (`GH_MISSING`) when the spawn's own error is ENOENT, else `gh failed`; its one home is `hooks/mods/gh.js`, which the guards read too, and `lib.js` hands it on.
-      - It is the why of the heal's label and claim warnings, of `ship/close.js`'s failure lines, of `workkit/secrets.js`'s `gh secret set` warnings, of the home wizard's repo create, Discussions and Pages warnings, and of the publish's Pages teardown warning.
+      - It is the why of the heal's label and claim warnings, of its refused ruleset, of `ship/close.js`'s failure lines, of `workkit/secrets.js`'s `gh secret set` warnings, of the home wizard's repo create, Discussions and Pages warnings, and of the publish's Pages teardown warning.
       - And of the gh login warning (`workkit/install.js`, `gh auth status`'s reason), of the brief dispatch's refusals (`jobs/brief-dispatch.js`), of the ship's CI watch (`ship/watch.js`), and of the `PublicError` a refused `ghWrite`, `ghJson` or `ghView` throws.
     - `readWhy(read)` (`hooks/mods/gh.js`) is why a read in the `{ ok, text, stderr }` shape gave no answer: `ghSaid` when gh failed, `gh returned nothing` (`GH_EMPTY`) when it succeeded with nothing, `gh's answer did not parse` (`GH_UNPARSED`) when its text was not what the reader takes. A cause gh never gave is never named.
       - It is the why of the token handover's skips, of the secrets listing and `gh auth token` lines, of the home wizard's login line, of the account read (`ghAccount`, `workkit/install.js`) behind the cloud's gh login and git identity warnings, of the morning's brief marker, of the note's `gh issue create` lines (`note.js`) and of the Discussions answers (`lib/discussions.js`).
-      - And of each issue of a `workkit batch` issues read that came back with no data and no error of its own (`issuesAnswered` in `hooks/mods/gh.js`).
+      - And of the heal's list of rulesets that did not read (`standards/rulesets.js`), and of each issue of a `workkit batch` issues read that came back with no data and no error of its own (`issuesAnswered` in `hooks/mods/gh.js`).
     - `GH_MISSING` (`hooks/mods/gh.js`, `gh is not on this machine`) is the cause a step names when gh is not on PATH: the home wizard's (`home/repo.js`), the Discussions calls, the brief dispatch, the note, the publish's Pages teardown, the heal's label sync, setup's and doctor's gh check (`checkGh`, `workkit/install.js`) and the tower board's sweep (`tower/api/lib/board.js`).
       - And the check of the home repo before a cloud test run (`cloud/provider.js`).
     - `boundedGh(r, bound)` (`hooks/mods/gh.js`) is a `bounded` gh run in `runGh`'s shape, a run cut off at its bound carrying `no answer within <bound> ms` as its stderr, so `ghSaid` names the bound.
@@ -2338,7 +2345,7 @@
   - The template's address (`TEMPLATE`).
   - The rewrite (`checksRewrite(template, root, branchOf)`, the program's `rewrite [template]`).
     - It is the template with the repo's default branch in place of `__DEFAULT_BRANCH__`, whatever the file held. So no file is read.
-    - That branch is `branchOf()`, asked only once the template reads, so an unread template asks GitHub nothing: the heal's `repoRead` (`standards/labels.js`), the one read branch protection shares; the program's `githubRepo` (`lib/git.js`).
+    - That branch is `branchOf()`, asked only once the template reads, so an unread template asks GitHub nothing: the heal's `repoRead` (`standards/labels.js`); the program's `githubRepo` (`lib/git.js`).
     - Either is GitHub's answer, else `origin/HEAD`'s, else a failure, never a guess.
     - On a failure the rewrite exits 2, naming `git remote set-head origin -a` on stderr; an unread template exits 1.
   - The heal writes the rewrite.

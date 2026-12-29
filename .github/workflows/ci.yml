@@ -9,7 +9,7 @@
 #
 # Four jobs: scope (whether the event needs the suite, and the runners it runs on),
 # suite (the tests, one leg per runner), test (the fan-in every caller reports as
-# `checks / test`, the one check branch protection requires) and changelog (the
+# `checks / test`, the one check the kit's ruleset requires) and changelog (the
 # CHANGELOG entry format).
 # A repo customizes its CI in its own .workkit/settings.json: its hooks.beforeInstall
 # commands run before the dependency install, its hooks.afterInstall commands after

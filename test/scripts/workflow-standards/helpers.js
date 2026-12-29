@@ -16,6 +16,10 @@ const { writeGh } = require('../../lib/gh-stub');
 const { OPT_IN_SHAPES } = require('../../lib/git-repo');
 const { copyHooksReach } = require('../../lib/hooks-reach');
 const { KIT_FILE } = require('../../../workflow/lib/repo');
+const { postedIn } = require('./standards-answers');
+
+// The two rulesets the heal makes on a repo, by name, in the order it makes them.
+const RULESET_NAMES = ['workkit: tests must pass before a merge', 'workkit: no force push or deletion'];
 
 const WORKFLOW_DIR = path.join(__dirname, '..', '..', '..', 'workflow');
 const SCRIPT = path.join(WORKFLOW_DIR, 'standards.js');
@@ -94,10 +98,9 @@ const makeGhStub = ({
   // `gh issue list --label <name>` answers per label instead of handing back
   // the whole fixture. `labelQueryFails` is gh's stderr refusing that query.
   labeled = {}, labelQueryFails = false,
-  // Branch protection: 'absent' (404s, PUT accepted), 'present' (GET answers),
-  // 'denied' (404s, PUT rejected with PUT_DENIED: the free-plan private repo),
-  // 'unreadable' (GET rate-limited, PUT accepted).
-  protection = 'absent',
+  // The rulesets GitHub holds, each `{ name, enforcement, source_type }`, an active one of the repo's own by default.
+  // `rulesetsSay` is a text printed in place of the list, exit 0; the other two are gh's stderr refusing the list, or each POST.
+  rulesets = [], rulesetsSay = null, rulesetsFail = false, rulesetCreateFails = false,
   // `repoRead`: answer the repo's REST read, `defaultBranch` its branch, `isAdmin` his right there; off by
   // default, so a case meets the "cannot resolve" bail-out unless it opts in.
   repoRead = false, defaultBranch = 'main', isAdmin = true,
@@ -105,7 +108,7 @@ const makeGhStub = ({
   const dir = mkTmp('wf-std-');
   const logFile = path.join(dir, 'gh.log');
   const binDir = path.join(dir, 'bin');
-  const putBody = path.join(dir, 'put-body.json');
+  const posted = path.join(dir, 'rulesets.jsonl');
   fs.mkdirSync(binDir, { recursive: true });
   writeGh(binDir, {
     log: logFile,
@@ -117,15 +120,15 @@ const makeGhStub = ({
       labeled: Object.fromEntries(Object.entries(labeled).map(([label, numbers]) => [
         label, numbers.map((n) => (typeof n === 'object' ? n : { number: n })),
       ])),
-      protection, repoRead, defaultBranch, isAdmin, putBody,
+      rulesets, rulesetsSay, rulesetsFail, rulesetCreateFails, posted, repoRead, defaultBranch, isAdmin,
     },
   });
-  return { binDir, logFile, dir, putBody };
+  return { binDir, logFile, dir, posted };
 };
 
 const readFile = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
-// The body the stub's protection PUT sent, parsed, or null when none was sent.
-const putOf = (stub) => (fs.existsSync(stub.putBody) ? JSON.parse(readFile(stub.putBody)) : null);
+// The body of each ruleset POST the stub got, a refused one too, parsed, in order.
+const rulesetsOf = (stub) => postedIn(stub.posted);
 // One argv array per recorded `gh` invocation.
 const ghCalls = (stub) => readArgv(stub.logFile);
 
@@ -242,5 +245,5 @@ const copyKitSiblings = (root) => {
 module.exports = {
   copyKitSiblings, WORKFLOW_DIR, SCRIPT, MANIFEST, IGNORE_GLOB, IGNORE_GLOB_ALL, IGNORE_NEGATION,
   desiredLabels, cleanup, rosterOf, winRosterKey, makeRepo, kitRepo, makeGhStub, readFile, ghCalls,
-  putOf, pathWithout, seededEnv, heal, runScript, claudeHomeWith, linkedClaudeHome, finishedPid,
+  RULESET_NAMES, rulesetsOf, pathWithout, seededEnv, heal, runScript, claudeHomeWith, linkedClaudeHome, finishedPid,
 };

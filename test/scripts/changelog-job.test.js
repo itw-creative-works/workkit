@@ -84,8 +84,8 @@ const rewriteAt = (opts) => {
   return { ...res, asked };
 };
 
-describe('changelog-job rewrite: the default branch the caller and branch protection share', () => {
-  test('GitHub\'s answer wins over origin/HEAD, read as branch protection reads it, at every placeholder', () => {
+describe('changelog-job rewrite: the default branch the caller runs on', () => {
+  test('GitHub\'s answer wins over origin/HEAD, at every placeholder', () => {
     const { code, out, err, asked } = rewriteAt({ answer: 'develop' });
     assert.strictEqual(code, 0, `exit 0, stderr: ${err}`);
     assert.strictEqual(out, filled('develop'), 'the template on GitHub\'s default branch');

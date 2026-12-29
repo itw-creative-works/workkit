@@ -81,17 +81,20 @@ git diff backup-pre-rewrite main   # the trees are identical but for the value
 
 ## 6. Publish: the force push, run BY THE HUMAN
 
-- GitHub's classic branch protection blocks force pushes to a protected branch **even for repository admins**.
-  - So the branch protection is toggled around the push:
+- The ruleset `workkit: no force push or deletion` refuses a force push to the default branch from everyone, **a repository admin too**.
+  - So it is disabled around the push:
 
-1. In the repo's Settings → Branches, edit the rule on the default branch and turn **Allow force pushes** ON.
+1. In the repo's Settings → Rulesets → Rulesets, open `workkit: no force push or deletion`, set its enforcement status to **Disabled** and click **Save changes**.
 2. `git push --force origin main`
-3. Turn **Allow force pushes** back OFF immediately.
+3. Set it back to **Active** and save again, immediately.
 
+- The heal leaves a disabled ruleset as it finds it.
+  - So it never turns this one on between the steps, and it never turns it back on for you either: step 3 is yours.
+- `workkit: tests must pass before a merge` stays on: an admin's push passes it.
 - **Why the human:** the agent harness's own classifier blocks a force push.
   - This runbook does not ask anyone to work around that.
   - A rewrite that every collaborator must re-clone for is a decision, not a step.
-  - The person who owns the repo makes it, in the UI, with the protection they just disabled in front of them.
+  - The person who owns the repo makes it, in the UI, with the ruleset they just disabled in front of them.
 - **Tell the collaborators.** Anyone holding a clone of the rewritten range has to re-clone or reset to the new history.
   - A `git pull` onto the old history re-introduces the purged commits.
 

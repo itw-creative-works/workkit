@@ -185,7 +185,7 @@ const flagOf = (line) => (['true', 'false'].includes(line) ? line === 'true' : n
 
 /**
  * The repo gh picks at `root`, the one its label and issue calls there write to, as GitHub tells it: one
- * `gh api repos/{owner}/{repo}` when `ask` holds, the read the checks caller, branch protection and a hook's
+ * `gh api repos/{owner}/{repo}` when `ask` holds, the read the checks caller, the rulesets and a hook's
  * heal share. `name` is its full name, '' when GitHub did not answer or was not asked; `branch` its default
  * branch, else origin/HEAD's, else null: neither is a failure, never a guess.
  * @param {string} root

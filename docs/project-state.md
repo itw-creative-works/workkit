@@ -127,7 +127,7 @@
   - To take one repo out, run `workkit decline`. Deleting the committed file alone leaves the repo with the offer, since its history holds the file.
 - **A heal no person asked for writes to GitHub only where GitHub says it may** (`writesGitHub` in `workflow/standards/own.js`), whatever `autoEnable` says. It is a hook's heal, or the kit's own after a release.
   - The repo asked about is the one `gh` picks in that folder, since the labels and the issue edits land on it.
-  - It gets the labels, the CI caller, branch protection and the claim sweeps when it is not archived and either:
+  - It gets the labels, the CI caller, the rulesets and the claim sweeps when it is not archived and either:
     - he is an admin of it;
     - or its default branch holds `"enabled": true` in `.workkit/settings.json`: a team's repo that uses workkit.
   - Any other repo, an archived one, and one GitHub does not show him get the heal's local steps alone, and the day is done.
@@ -1060,12 +1060,13 @@ flowchart TB
   - The push that brings a release commit to the default branch, direct or a PR's merge, runs the caller's `release` job.
     - That job makes the GitHub release; the ship's `release` stage only waits for it, then runs its `afterRelease` hooks.
     - So a cloud session releases the way a machine does.
-  - The standards heal also asks GitHub to REQUIRE the caller's check, `checks / test` (branch protection), as a best effort.
+  - The standards heal also makes the kit's two GitHub rulesets on the default branch, as a best effort. It quietly skips them where GitHub refuses (free-plan private repos).
+  - `workkit: tests must pass before a merge` refuses a merge or a push until the caller's check, `checks / test`, has passed. An admin of the repo gets past it.
     - That check is the suite the caller runs, the fan-in of its every leg, so a repo with Windows runs still requires one check.
-    - It is applied where the plan allows it, and quietly skipped where it does not (free-plan private repos).
-  - The protection guards a pull request from anyone else.
-    - The owner's direct push is exempt by design (`enforce_admins: false`).
-    - So the push run, not the protection, is what checks direct work.
+    - The owner's direct push passes as an admin's. So the push run, not the ruleset, is what checks direct work.
+  - `workkit: no force push or deletion` refuses a force push to the branch, and its deletion. Nobody gets past it, an admin included.
+    - Renaming the default branch, or making another branch the default, needs this ruleset disabled first.
+  - To switch either one off, disable it: the heal leaves it as found. A deleted or renamed one is made again at the next heal.
 
 ## CHANGELOG entries
 
@@ -1418,12 +1419,12 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - a job setting (`env`, `timeout-minutes`, `services`, a matrix);
   - or a workflow setting (`concurrency`).
 - A push filter is kept silently only when it is exactly the default branch.
-- The default branch is GitHub's answer, else `origin/HEAD`'s, the one read branch protection shares.
+- The default branch is GitHub's answer, else `origin/HEAD`'s.
   - With neither, the heal leaves the file and warns, naming `git remote set-head origin -a`.
   - A repo with no origin remote gets no caller, and keeps any `workkit-checks.yml` it has.
   - The commit gate holds a staged `workkit-checks.yml` it cannot judge.
-- A new branch protection requires `checks / test`, the check the caller's top-level `checks` job reports, before the default branch carries the caller too.
-  - A protection already there is left as found, in the kit's own repo as in every other.
+- The ruleset `workkit: tests must pass before a merge` requires `checks / test`, the check the caller's top-level `checks` job reports, before the default branch carries the caller too.
+  - One already there is left as found, in the kit's own repo as in every other.
 - Someone without the local layer files issues through the templates, branches, and opens PRs like on any normal repo.
   - Their work meets the bar through CI instead of the hooks.
 - Cloud Claude (claude-code-action) is just such a contributor.
@@ -1476,7 +1477,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
     - creates every label from `labels.json` and corrects description/color drift;
     - builds the kit's four issue templates, rewritten whenever they differ (§ Capture);
     - keeps the required-checks CI workflow (`.github/workflows/workkit-checks.yml`, the kit's caller, rewritten whenever it differs: § The system works without the harness);
-    - asks GitHub for branch protection on the caller's check, `checks / test` (best effort, quietly skipped where the plan refuses);
+    - makes the kit's two rulesets on the default branch (best effort, quietly skipped where GitHub refuses);
     - seeds `.workkit/capture.md` (a work folder's `session.md` is `workkit work new`'s);
     - registers the repo in this machine's roster (`repos` in `~/.workkit/.repos.json`, pruning the entries that went away);
     - keeps `.workkit/` in `.gitignore` (settings.json and the add-ons excepted: the five lines of § The model), along with the basics every repo needs;

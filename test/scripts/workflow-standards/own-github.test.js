@@ -1,4 +1,4 @@
-// Tests for the GitHub steps (labels, the CI caller, branch protection) of a heal no person asked
+// Tests for the GitHub steps (labels, the CI caller, the rulesets) of a heal no person asked
 // for (WORKKIT_AUTO_HEAL=1) in an opted-in repo: they run only for a repo he administers or one whose
 // default branch says yes, the repo gh itself picks in that folder; a repo not on GitHub at all ends its
 // day quietly, and a GitHub that gives no answer leaves it unfinished. The machine and its stand-in gh are ./own-world.js.

@@ -1086,7 +1086,7 @@
       - It is printed only once the whole rule let the repo through, GitHub's answer included; any other repo gets the offer.
     - The heal asks GitHub only once nothing is waited for.
     - A plain `git commit` holds no lock while its hooks or its editor run. A setup meanwhile cannot reach it: it stages nothing, and git read its hooks folder when the commit started.
-  - **A remote that comes later**: labels, the CI caller and branch protection need GitHub, so a repo healed with no origin is healed once more when it has one.
+  - **A remote that comes later**: labels, the CI caller and the rulesets need GitHub, so a repo healed with no origin is healed once more when it has one.
     - Its daily mark ends in ` no remote`. The first call that leaves it with an origin heals it again, so an issue filed right after `gh repo create` finds its labels; that heal empties the mark first, so one that fails is the next session's.
     - A session start the same day heals such a repo again too, once it has an origin, and empties the mark first the same way.
     - On an origin GitHub does not let it write to, or one on another host or at a path on the disk, that heal does its local steps alone and the day is done. With no answer from GitHub it exits 1, so the next session start heals again.
@@ -1105,7 +1105,7 @@
   - `WORKKIT_QUIET=1` silences the heal's skips at the source.
   - A file or setting the heal keeps (an engine address held by a real file, a stale claim it could not release) is a ⚠ line that never flags the run, so this report and a manual `workkit heal` name the same kept things (`workflow/README.md`, the `standards/flag.js` entry).
   - With no gh installed, one ⚠ line says the GitHub steps are skipped, and the day is done.
-  - A gh not signed in, and a GitHub that gives no answer, is one ⚠ line that does flag it: `github: <why>; the labels, the CI caller and branch protection wait for the next session`. A repo with no origin remote, local-only by design, stays a quiet skip, and so does one whose remotes are on another host (GitLab) or at a path on the disk.
+  - A gh not signed in, and a GitHub that gives no answer, is one ⚠ line that does flag it: `github: <why>; the labels, the CI caller and the rulesets wait for the next session`. A repo with no origin remote, local-only by design, stays a quiet skip, and so does one whose remotes are on another host (GitLab) or at a path on the disk.
   - Only the lines opening with the engine's ✓ or ⚠ are kept.
   - Their indent and glyph are stripped before the report goes into the session's context (`engineLines` in `hooks/mods/standards.js`).
   - A heal that exits non-zero is reported as unfinished and retries next session. Only a clean one writes the day's mark.

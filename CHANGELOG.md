@@ -28,6 +28,7 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#702](../../issues/702) - After a full test run that ended red, the next one on exactly the same code runs only what is not green yet, then counts as a full green run. It names each file that was red and is green now. Any change runs everything.
 - [#702](../../issues/702) - `workkit test` starts the slowest test files first, so none is left running alone at the end. Each file's results print as it ends, with its time.
 - [#700](../../issues/700) - On a Mac, the copies of your repo that a claim, `workkit proof red` and `workkit prove` make are quicker, and share the disk's space with the repo until a file changes. On every system, none of them waits any more while an old copy is deleted.
+- [#703](../../issues/703) - The daily heal now makes two GitHub rulesets on the default branch, no branch protection: tests must pass before a merge, which an admin may skip, and no force push or deletion, for everyone. An old rule stays until you delete it under Settings, Branches.
 
 ### Fixed
 - [#700](../../issues/700) - `workkit proof red` no longer deletes files of your repo through a link. It could where git does not ignore `node_modules`: each changed file there was gone after the proof, with nothing said. A folder replaced by a link to a place outside the repo was emptied the same way.
