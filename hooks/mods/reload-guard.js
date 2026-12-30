@@ -200,11 +200,11 @@ export async function reloadPluginsGather(io, at) {
 }
 
 /**
- * A prompt's compare: the workkit notice and each plugin line, one context entry; each plugin
- * line also reaches the owner, and the record keeps the text last told. No stamp yet stamps silently.
+ * A prompt's compare: the workkit notice and each plugin line, one context entry. No stamp yet stamps silently.
  * @param {object} io reloadStampGather's
  * @param {object} env the variables the module read
- * @returns {Promise<string|null>}
+ * @returns {Promise<{context: string, over: () => Promise<void>}|null>} `over` says each plugin line to the owner and
+ *   records what was told; null for nothing new
  */
 export async function reloadPromptGather(io, env) {
   const [held, fingerprint, plugins] = await Promise.all([io.storeGet(RECORD), fingerprintOf(io, env), inUseOf(io, env).then((inUse) => textsOf(io, inUse))]);
@@ -212,11 +212,12 @@ export async function reloadPromptGather(io, env) {
     await io.storeSet(RECORD, { stamp: fingerprint, plugins });
     return null;
   }
-  const context = reloadGuardContext(held, fingerprint);
+  const notice = reloadGuardContext(held, fingerprint);
   const lines = pluginNotices(held.plugins ?? {}, held.told ?? {}, plugins);
-  if (context || lines.length > 0) {
-    await io.storeSet(RECORD, { ...held, ...(context ? { notified: fingerprint } : {}), told: { ...held.told, ...plugins } });
-  }
-  for (const line of lines) io.log(`workflow:reload-guard: ${line}`);
-  return [context, ...lines].filter(Boolean).join('\n') || null;
+  if (!notice && lines.length === 0) return null;
+  const over = async () => {
+    for (const line of lines) io.log(`workflow:reload-guard: ${line}`);
+    await io.storeSet(RECORD, { ...held, ...(notice ? { notified: fingerprint } : {}), told: { ...held.told, ...plugins } });
+  };
+  return { context: [notice, ...lines].filter(Boolean).join('\n'), over };
 }

@@ -706,7 +706,7 @@ flowchart TB
   - It is asked on this repo, on every repo this machine's roster knows as opted in and on the home repo. An issue on any other repo keeps that repo's own shape.
   - Every issue on the public repo paired with this one (§ Capture), linked to a private issue or not, takes its status, its close and an edit with no question asked: a stranger wrote its text, and the proof is on the private side.
   - The tower Board holds its own moves of a card to the same table, on the machine and in a published copy alike.
-  - An issue filed or changed outside a session, on GitHub's own page above all, always lands. The look at the next chat's first message in that repo finds it (`docs:state-check`), and its next edit or flip asks.
+  - An issue filed or changed outside a session, on GitHub's own page above all, always lands. The look that the next chat's first message in that repo starts finds it (`docs:state-check`), and its next edit or flip asks.
 
 - **The fixed forms**, the same words every time:
   - nothing to reproduce: `Nothing to reproduce.`;
@@ -722,7 +722,7 @@ flowchart TB
   - Two titles have fixed first words, which the kit searches by: `polish: <surface>` (§ How big is one issue) and the ship's `review notes from the <version-or-commit> ship: findings not fixed` (`skills/ship/SKILL.md` step 3.2b).
 
 - **The rewrite**: an issue in another shape, a person's or an old one, is rewritten by a model before work on it starts.
-  - The triggers: the refused flip and the refused edit, whose message names what is missing, and the look at a chat's first message, which hands the chat at most five issues to rewrite at once, with no word of the owner's.
+  - The triggers: the refused flip and the refused edit, whose message names what is missing, and the look a chat's first message starts, which hands the chat at most five issues to rewrite at once, with no word of the owner's.
   - The model already at work on the issue does it, so no code calls one:
     - an issue that needs a Spec: the spec pass's worker, whose draft is the whole issue (`skills/feature/SKILL.md` § 0a);
     - a small item: the agent making the flip, in triage or in the feature flow;
@@ -934,7 +934,8 @@ flowchart TB
   - An entry naming a kit skill, hook, agent or engine file reads the plugin's own checkout the same way.
   - An entry no checkout here owns stays local, with the skip named.
     - The reason: the home repo takes only what no repo on this machine owns.
-- Detection is automatic (the `docs:state-check` hook announces open `status:inbox` issues and a non-empty `.workkit/capture.md` at a chat's first message); filing stays deliberate. Full playbook: the `workkit:triage` skill.
+- Detection is automatic: the `docs:state-check` hook announces a non-empty `.workkit/capture.md` at a chat's first message and open `status:inbox` issues at its second. Filing stays deliberate.
+  - Full playbook: the `workkit:triage` skill.
   - The same hook hands the chat the open issues out of the issue format. Rewriting one is no triage: it moves no label and waits for no word (§ Issue anatomy, the rewrite).
 - **Every FULL drain includes the HQ pass** (a scoped run reads only its named issues).
   - After the local sources, triage lists the home repo's open `status:inbox` issues and routes them with the same table.
@@ -1491,7 +1492,8 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
     - A repo that has not answered is never written to, but for that setup.
   - Safe idempotent heals are silent; only real fixes are announced.
   - Remote-less = clean skip. Offline or unauthenticated = the local steps, and the GitHub ones again next session (§ The model).
-- **`docs:state-check`** (the start's steps): announces open `status:inbox` issues and a non-empty `.workkit/capture.md`.
+- **`docs:state-check`** (the start's steps, UserPromptSubmit): announces open `status:inbox` issues and a non-empty `.workkit/capture.md`.
+  - What it asks GitHub it tells with the message after, so no message waits for the answer ([`hooks.md`](hooks.md) § `docs:state-check`).
   - It also looks at the 100 open issues changed last, once in 30 minutes for each folder, and tells the chat to rewrite at most five that are out of the issue format (§ Issue anatomy, the rewrite).
   - It also announces a repo `CLAUDE.md`, with the one fix its shape calls for (delete, rename, or merge by hand; § Repo docs).
   - It also announces an `AGENTS.md` past either half of its budget (over 250 lines, or any line over 400 bytes).

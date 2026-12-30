@@ -73,6 +73,20 @@ const RULE_READER = {
   },
 }
 
+// A plugin of the kit's own tier, since one seated above it reaches no hook of the kit's, having it run a program: the
+// stream read to its end, then the run it answers.
+const RUNNER = {
+  name: 'consumer',
+  tier: 'user' as const,
+  register(on: any) {
+    on('classic.SessionStart', async ($: any) => {
+      const child = $.workkit.runBeside({ argv: ['git', 'rev-parse', '--show-toplevel'], cwd: '/w/repo', timeoutMs: 120000 })
+      for await (const _ of child);
+      return { additionalContext: [JSON.stringify(await child.result)] }
+    })
+  },
+}
+
 const WORK_MARKER = '/home/tester/.workkit/markers/claude-work/sess_wire'
 
 const start = ($: any) => $.classic.SessionStart({ source: 'startup', session_id: SID, cwd: REPO })
@@ -112,5 +126,20 @@ describe('engine.create: the $.workkit noun', () => {
   test('the rules a consumer\'s hooks ask (orderCovers, writesOf, buildingIssues, ownerPrompt, unwrapped, codeFamily) answer across the engine as plain data', { plugins: [RULE_READER] }, async ($, on) => {
     mkWorld(on)
     await answers($, JSON.stringify([true, ['record', 'write'], [{ number: 5, body: 'b5' }], true, 'ok\n', 'hash']))
+  })
+
+  for (const [what, env] of [['', {}], [', under WORKKIT_HOOKS_OFF=1 too', { WORKKIT_HOOKS_OFF: '1' }]] as const) {
+    test(`runBeside runs a consumer's program in its folder and answers its run, with no $.process.run going, which would hold his next message back${what}`, { plugins: [RUNNER] }, async ($, on) => {
+      const going: number[] = []
+      const w: any = mkWorld(on, { env, holds: (argv: any) => { if (Array.isArray(argv)) going.push(w.runsGoing.length) } })
+      await answers($, JSON.stringify({ exitCode: 0, stdout: `${REPO}\n`, stderr: '' }))
+      expect(going).toEqual([0])
+    })
+  }
+
+  test('a program past the consumer\'s own limit is ended there and answered as a run that did not finish', { plugins: [RUNNER] }, async ($, on) => {
+    const w = mkWorld(on, { runTakes: () => Infinity })
+    await answers($, JSON.stringify({ exitCode: 1, stdout: '', stderr: 'git was still running after 120000ms', isStarted: false }))
+    expect(w.elapsed()).toBe(120_000)
   })
 })

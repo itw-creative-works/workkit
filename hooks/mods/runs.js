@@ -1,12 +1,15 @@
 /**
  * hooks/mods/runs.js: a program's run as the hooks judge one, the one home of
  * whether it started, a run read as the kit reads one (a cut stdout a failed
- * run), whether a read failed, and the line naming a run: the engine's run, the
- * commit gate's holds, the generated check's failed read and the refusals and
- * notes that name it.
+ * run), whether a read failed, how long a run nothing waits for has, and the
+ * line naming a run: the engine's run, the commit gate's holds, the generated
+ * check's failed read and the refusals and notes that name it.
  */
 
 import { outputCut } from './text.js';
+
+/** How long a run nothing waits for has where its caller names no limit, in ms: what `$.process.run` gives one. */
+export const BESIDE_RUN_MS = 30000;
 
 /**
  * A run the program never started for is a failure whatever status it carries.

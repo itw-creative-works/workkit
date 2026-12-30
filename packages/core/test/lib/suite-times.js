@@ -9,6 +9,7 @@ import { suiteName } from './suites.js';
 import { CACHE_DIR, sharesNothing } from './share.js';
 import { kitModule } from './kit-module.js';
 
+const { tempOwner } = kitModule('owned-temp');
 const { writeWhole } = kitModule('whole-write');
 
 const TIMES_DIR = path.join(CACHE_DIR, 'test-times');
@@ -16,7 +17,7 @@ const TIMES_DIR = path.join(CACHE_DIR, 'test-times');
 // A package name as npm takes one, so any other text never leaves the folder.
 const PACKAGE_NAME = /^(?:@[\w.~-]+\/)?[\w~-][\w.~-]*$/;
 
-// The name of <root>'s package, else the folder's own.
+// The name of <root>'s package, else the folder's own; null for a throwaway folder's (tempOwner), which no later run has.
 const nameOf = (root) => {
   let name = '';
   try {
@@ -24,25 +25,32 @@ const nameOf = (root) => {
   } catch {
     // No package.json, or one that does not parse, which the runner speaks of itself.
   }
-  return PACKAGE_NAME.test(name) ? name : path.basename(root);
+  if (PACKAGE_NAME.test(name)) return name;
+  const folder = path.basename(root);
+  return tempOwner(folder) === null ? folder : null;
 };
 
 // The name the counts of cases stand under: no path from a folder starts with a `/`, and an older runner passes over what is no number.
 const CASES = '/cases';
 
-// The times <file> holds and its counts of cases; none when it is absent or cannot be read.
+// The times <file> holds and its counts of cases; none for null (fileOf), or when it is absent or cannot be read.
 const heldIn = (file) => {
+  if (file === null) return { times: {}, cases: {} };
   let said = null;
   try {
     said = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch {
-    // The first run, or a file somebody spoiled.
+    // This folder's first run, or a file somebody spoiled.
   }
   const numbersOf = (held) => Object.fromEntries(Object.entries(held ?? {}).filter(([, number]) => Number.isFinite(number)));
   return { times: numbersOf(said), cases: numbersOf(said?.[CASES]) };
 };
 
-const fileOf = (root) => path.join(TIMES_DIR, `${nameOf(root)}.json`);
+// The file of <root>'s times, null where nameOf gives no name.
+const fileOf = (root) => {
+  const name = nameOf(root);
+  return name === null ? null : path.join(TIMES_DIR, `${name}.json`);
+};
 
 // <items> by their ms, the longest first and equals as given.
 const longestFirst = (items, msOf) => {
@@ -66,7 +74,10 @@ export const timesOf = (root) => {
  * @param {number} from
  * @returns {boolean}
  */
-export const keptSince = (root, from) => (fs.statSync(fileOf(root), { throwIfNoEntry: false })?.mtimeMs ?? 0) >= from;
+export const keptSince = (root, from) => {
+  const file = fileOf(root);
+  return file !== null && (fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) >= from;
+};
 
 /**
  * How many cases each of <root>'s suites had in its last whole green run on this computer, by suite name.
@@ -129,9 +140,9 @@ export const cut = (names, {
 export const suiteTimes = (root, given = null) => {
   const orderBy = (times) => (suites) => longestFirst(suites, (suite) => times[suiteName(root, suite)] ?? Infinity);
   if (given !== null) return { slowestFirst: orderBy(given), keep: () => {} };
-  // A run that shares with nobody reads no times and leaves none.
-  if (sharesNothing()) return { slowestFirst: (suites) => suites, keep: () => {} };
-  const file = fileOf(root);
+  // A run that shares with nobody, and one in a throwaway folder, reads no times and leaves none.
+  const file = sharesNothing() ? null : fileOf(root);
+  if (file === null) return { slowestFirst: (suites) => suites, keep: () => {} };
   return {
     slowestFirst: (suites) => orderBy(heldIn(file).times)(suites),
     keep: (times, cases) => {

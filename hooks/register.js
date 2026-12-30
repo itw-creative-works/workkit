@@ -1,6 +1,6 @@
 /**
  * hooks/register.js: the workkit hooks module, the thirty-two in-process
- * hooks on thirteen events (docs/hooks.md § The hooks module); ten guards run in
+ * hooks on fourteen events (docs/hooks.md § The hooks module); ten guards run in
  * the `gh` and `git` shims, git's hooks and npm's script shell instead. With hooks/engine.js
  * (the engine's readers), one of the two files that touch `$`: each hook's logic is
  * plain functions in hooks/mods/<name>.js, and this file gathers their facts
@@ -9,7 +9,7 @@
  */
 
 import {
-  caught, configOf, engineLine, envOf, exists, ioLoud, ioOf, logFires, now, pause, physicalPath, quiet, readText, rewriteLog,
+  caught, configOf, engineLine, envOf, exists, ioLoud, ioOf, logFires, now, pause, physicalPath, quiet, readText, rewriteLog, runBeside,
   sessionCwd, sessionId, sessionModel, sessionNames, storeDrop, storeGet, storeKey, storeSet,
 } from './engine.js';
 import { REMINDERS } from './mods/acts.js';
@@ -37,7 +37,7 @@ import { ISSUE_TOOL } from './mods/issue-tools.js';
 import { pad, userDirOf } from './mods/log.js';
 import { crewClass, isAdvise } from './mods/manager.js';
 import { absolutePath, sessionPath, windowsKit } from './mods/markers.js';
-import { nextPromptGather, nextStopGather } from './mods/next.js';
+import { OPEN_ISSUES, nextPromptGather, nextStopGather } from './mods/next.js';
 import { workkit } from './mods/noun.js';
 import { dirOf, repoNames, rootOf } from './mods/optin.js';
 import { ownerReader } from './mods/owner-reader.js';
@@ -54,10 +54,12 @@ import { afterCallStandards, standardsGather, startSetup } from './mods/standard
 import {
   compactedStart, endStart, holdStart, onlyOpened, runStep, waitingStart,
 } from './mods/start.js';
-import { stateCheckGather } from './mods/state-check.js';
+import { STATE_DUE, stateCheckGather, stateDueGather } from './mods/state-check.js';
 import { duringPrompt, duringStop, lastAsking, stopsBegun } from './mods/stops.js';
 import { wordsIn, wordsVerdict } from './mods/triggers.js';
-import { STOP_NOTES, agentWords, stopNotesContext } from './mods/turn.js';
+import {
+  STOP_NOTES, agentWords, holdStopNotes, stopNotesGather,
+} from './mods/turn.js';
 import {
   startFollows, workEndGather, workFolderAt, workPromptGather, workStartGather,
 } from './mods/work-hook.js';
@@ -123,11 +125,11 @@ const withContext = (result, contexts) => (contexts.length === 0
   ? result
   : { ...result, additionalContext: [...contexts, ...(result?.additionalContext ?? [])] });
 
-// A start's contexts handed on, and the start over. An event he interrupted and one a hook beneath blocks lose theirs, so
-// the start then waits for the next prompt.
-async function carryStart(e, next, store, contexts) {
+// The contexts handed on, and what they carry once told: each function of `over` drops or marks one such thing. Claude gets
+// nothing of an event he interrupted or one a hook beneath blocks, so there all of it stays for the next message.
+async function carry(e, next, contexts, over) {
   const result = await next(e);
-  if (!next.signal.aborted && !result?.block) await endStart(store, e.session_id);
+  if (!next.signal.aborted && !result?.block) await Promise.all(over.map((told) => told()));
   return withContext(result, contexts);
 }
 
@@ -136,6 +138,9 @@ const after = async (earlier, run) => {
   await earlier;
   return run();
 };
+
+// The engine calls of a gatherer that leaves a program running (runBeside in engine.js).
+const leaving = (io) => ({ ...io, run: io.runBeside });
 
 // Our blocks lead any block from beneath, joined as one; none passes the event on.
 const withBlocks = (e, next, blocks) => (blocks.length === 0
@@ -164,7 +169,7 @@ async function startSteps($, env, start, signal) {
   const step = (name, run) => runStep(start, name, signal, () => caught($, name, run()));
   // The repo is set up before any hook reads it, so this start already runs as in an opted-in one; the signal tells a
   // step a run his interrupt ended from one with no answer.
-  const io = { ...ioOf($, env), signal };
+  const io = { ...ioOf($, env, start.session_id), signal };
   const { opted = false, setUp = null } = (await step('setup', () => startSetup(io, env, start.cwd))) ?? {};
   const took = await step(HOOK.work, () => workStartGather(io, env, start));
   const going = {
@@ -177,14 +182,26 @@ async function startSteps($, env, start, signal) {
   return { ...going, contexts: startContexts($, env, start, { io, step, opted, took, going }) };
 }
 
+// What docs:state-check asks of GitHub, a step nobody waits for: its answer is held for the next message (stateDueGather).
+async function askBeside(io, step, upkeep) {
+  const { ask } = (await upkeep) ?? {};
+  if (!ask) return;
+  await step(STATE_DUE, async () => {
+    const due = await ask(leaving(io));
+    if (due) await io.storeSet(STATE_DUE, due);
+  });
+}
+
 // The contexts of a start's steps, in their order: those that are going and the rest; then the start's lines in the hooks log.
 async function startContexts($, env, start, { io, step, opted, took, going }) {
   const batchAt = await caught($, HOOK.batch, batchRoot(io));
   // docs:session tells the folder the chat holds (workFolderAt) whatever the cwd; holding none, the prompt's no-folder root.
   const held = (await caught($, HOOK.work, workFolderAt(io, env, start.session_id, batchAt))) ?? {};
+  const upkeep = opted ? step(HOOK.stateCheck, () => stateCheckGather(io, env, start.cwd, lookLine)) : null;
+  askBeside(io, step, upkeep);
   const contexts = await Promise.all([
     opted ? step('engine-floor', () => engineLine($)) : null,
-    opted ? step(HOOK.stateCheck, () => stateCheckGather(io, env, start.cwd, lookLine)) : null,
+    Promise.resolve(upkeep).then((found) => found?.context),
     going.healed,
     going.texts,
     held.root ? step(HOOK.session, () => sessionGather(io, env, start, held)) : null,
@@ -252,16 +269,14 @@ async function promptWords($, env, e, { opted, isOwners, isUnseen, isReply, sign
 
 async function checkpointHook($, e, words) {
   const context = checkpointContext((await words).said.counts.compact, await storeGet($, e.session_id, 'checkpoint'));
-  if (context) await storeSet($, e.session_id, 'checkpoint', await now($));
-  return context;
+  return context && { context, over: async () => storeSet($, e.session_id, 'checkpoint', await now($)) };
 }
 
 // A reader that gave no answer spends no marker, so a later issue ask is still read.
 async function featureHook($, e, words) {
   const { said } = await words;
   const context = featureContext(said.counts.issue);
-  if (context && said.outcome !== 'unanswered') await storeSet($, e.session_id, 'feature', true);
-  return context;
+  return context && { context, over: said.outcome === 'unanswered' ? null : () => storeSet($, e.session_id, 'feature', true) };
 }
 
 // workflow:pass: the pass reminder for the prompt's `pass` count.
@@ -357,22 +372,6 @@ async function fileFacts($, e) {
   };
 }
 
-// The last stop's notes as this prompt's entry (stopNotesContext), the key
-// dropped once read; an owner prompt and a harness frame alike carry them.
-async function stopNotesHook($, e) {
-  const context = stopNotesContext(await storeGet($, e.session_id, STOP_NOTES));
-  if (context) await storeDrop($, storeKey(e.session_id, STOP_NOTES));
-  return context;
-}
-
-// The stop's notes: each one owner line, then held after any notes still
-// there, for the next prompt to carry.
-async function holdStopNotes($, e, notes) {
-  if (notes.length === 0) return;
-  for (const note of notes) $.ui.log(note);
-  await storeSet($, e.session_id, STOP_NOTES, [...((await storeGet($, e.session_id, STOP_NOTES)) ?? []), ...notes]);
-}
-
 // The facts of a Bash call that already ran (callSince, over its record in the
 // session's store): gh journal lines, start time, roots, session id; no command
 // text. A failed read is one owner line; so is a record missing for an id that
@@ -421,6 +420,12 @@ export function register(on) {
   // The `workkit` noun, in every folder and under WORKKIT_HOOKS_OFF=1: it only answers the kit's rules.
   on('engine.create', async ($, e, next) => ({ ...(await next(e)), workkit }));
 
+  // The noun's one method that runs a program. A stream with no pieces, since Claude Code holds his next message back while
+  // a plain call of a noun still goes, as it does for a $.process.run.
+  on('workkit.runBeside', async function* ($, { argv, ...init }) {
+    return { value: await runBeside($, argv, init) };
+  });
+
   on('classic.PostToolUse', { tool_name: ['Edit', 'Write'] }, async ($, e, next) => {
     const env = await envOf($);
     if (env.WORKKIT_HOOKS_OFF === '1') return next(e);
@@ -448,9 +453,13 @@ export function register(on) {
       // Each prompt writes the crew record, and after a compaction none may come.
       await caught($, HOOK.crew, crewGather(ioLoud($, env), env, e.session_id, { transcript: e.transcript_path }));
       await logFires($, env, 'SessionStart', e, [[HOOK.crew, 'run']]);
-      return carryStart(e, next, store, opening);
+      return carry(e, next, opening, [() => endStart(store, e.session_id)]);
     }
-    holdStart(store, e, previous, await now($), LOADS.has(e.source) ? caught($, HOOK.reloadGuard, reloadStampGather(store, env)) : null);
+    const at = await now($);
+    // A chat closed by force left what GitHub told it, old by now: one opened again starts with nothing heard.
+    const writes = [OPEN_ISSUES, STATE_DUE].map((name) => store.storeDrop(name));
+    if (LOADS.has(e.source)) writes.push(caught($, HOOK.reloadGuard, reloadStampGather(store, env)));
+    holdStart(store, e, previous, at, writes);
     return next(e);
   }).catch(passOn);
 
@@ -493,26 +502,29 @@ export function register(on) {
     // the rest of its steps beside them.
     const store = ioOf($, env, await sessionId($, e));
     const start = await waitingStart(store, e.session_id);
+    // What GitHub answered beside an earlier message, looked for before the steps ask it anew, once the opening's writes landed.
+    const due = await after(start?.landing, () => caught($, HOOK.stateCheck, stateDueGather(store, env)));
     const steps = start ? await startSteps($, env, start, next.signal) : {};
     const opted = await folderOpted(ioOf($, env), e.cwd);
     const batchAt = await caught($, HOOK.batch, batchRoot(ioOf($, env)));
     // The read of his words takes the session's project root off the crew record, so it waits for that write.
     const recorded = caught($, HOOK.crew, crewGather(ioLoud($, env), env, e.session_id, { transcript: e.transcript_path }));
     const words = after(recorded, () => promptWords($, env, e, { opted, isOwners, isUnseen, isReply, signal: next.signal }));
-    const fires = [HOOK.profile, HOOK.reloadGuard, HOOK.checkpoint, HOOK.feature, HOOK.pass].map((hook) => [hook, verdictOf(hook, opted)]);
+    const fires = [HOOK.stateCheck, HOOK.profile, HOOK.reloadGuard, HOOK.checkpoint, HOOK.feature, HOOK.pass].map((hook) => [hook, verdictOf(hook, opted)]);
     // The work folder the chat holds comes first: the batch line is its plan's, and holding none is no line. The
     // marker's keep and the lines run whatever the cwd; a chat holding none has the next line in an opted-in project alone.
     const work = caught($, HOOK.work, workPromptGather(ioOf($, env), env, e.session_id, batchAt));
     const folderOf = work.then((held) => held?.folder ?? null);
     const rootOf = work.then((held) => held?.root ?? null);
-    const batchLine = folderOf.then((folder) => (folder ? caught($, HOOK.batch, batchPromptGather(ioLoud($, env), env, e.session_id, folder)) : null));
-    // The next line reads the files the batch refresh and the day's heal write, so it waits for both.
-    const nextLine = after(Promise.all([batchLine, steps.healed]), async () => ((await rootOf) ? caught($, HOOK.next, nextPromptGather(ioOf($, env), env, await rootOf, await folderOf)) : null));
-    const contexts = await Promise.all([
-      caught($, STOP_NOTES, stopNotesHook($, e)),
+    const batchLine = folderOf.then((folder) => (folder ? caught($, HOOK.batch, batchPromptGather(leaving(ioLoud($, env)), env, e.session_id, folder)) : null));
+    // The next line reads files the day's heal writes, so it waits for it.
+    const nextLine = after(steps.healed, async () => ((await rootOf) ? caught($, HOOK.next, nextPromptGather(store, env, await rootOf, await folderOf)) : null));
+    const entries = await Promise.all([
+      caught($, STOP_NOTES, stopNotesGather(store)),
+      opted ? due : null,
       work.then((held) => held?.context ?? null),
       opted ? caught($, HOOK.profile, profileHook($, env, e)) : null,
-      e.session_id ? after(steps.texts, () => caught($, HOOK.reloadGuard, reloadPromptGather(ioOf($, env, e.session_id), env))) : null,
+      e.session_id ? after(steps.texts, () => caught($, HOOK.reloadGuard, reloadPromptGather(store, env))) : null,
       opted ? caught($, HOOK.checkpoint, checkpointHook($, e, words)) : null,
       opted ? caught($, HOOK.feature, featureHook($, e, words)) : null,
       opted ? caught($, HOOK.pass, passHook(words)) : null,
@@ -521,12 +533,16 @@ export function register(on) {
       batchLine,
       recorded,
     ]);
-    const carried = [...((await steps.contexts) ?? []), ...contexts.filter(Boolean)];
+    // An entry the message carries once is `{ context, over }` (carry); any other is its context, made anew for each message.
+    const own = entries.filter(Boolean).map((entry) => (typeof entry === 'string' ? { context: entry } : entry));
+    const contexts = [...((await steps.contexts) ?? []), ...own.map(({ context }) => context)];
+    const over = own.map((entry) => entry.over).filter(Boolean);
+    if (start) over.push(() => endStart(store, e.session_id));
     // safety:owner-pass's verdict is the read's outcome: none, bare, read or unanswered.
     const lined = Boolean(await rootOf);
     fires.push(...[HOOK.work, HOOK.next].map((hook) => [hook, verdictOf(hook, lined)]), [HOOK.ownerPass, (await words).verdict], [HOOK.batch, verdictOf(HOOK.batch, Boolean(await folderOf))], [HOOK.crew, 'run']);
     await logFires($, env, 'UserPromptSubmit', e, fires);
-    return start ? carryStart(e, next, store, carried) : withContext(await next(e), carried);
+    return carry(e, next, contexts, over);
   })).catch(passOn);
 
   on('classic.SubagentStart', { agent_type: /^workkit:/ }, async ($, e, next) => {
@@ -598,29 +614,35 @@ export function register(on) {
 
   // Every finding is a note, never a block, so nothing lands under the final
   // reply: one owner line now, and the next prompt's first context (STOP_NOTES).
-  on('classic.Stop', ($, e, next) => duringStop(async () => {
-    const env = await envOf($);
-    const io = ioOf($, env, e.session_id);
-    // The reply's asks are recorded under the switch too, as the prompt records his words.
-    if (env.WORKKIT_HOOKS_OFF === '1') return (await askStopHook($, io, env, e, next.signal)) !== 'none';
-    const opted = await folderOpted(io, e.cwd);
-    const warned = opted ? await caught($, HOOK.closeGuard, closeGuardGather(io, env, e)) : null;
-    const left = opted ? await caught($, HOOK.backgroundGuard, backgroundLeftGather(io, e)) : null;
-    const batchAt = await caught($, HOOK.batch, batchRoot(io));
-    const { folder, root } = (await caught($, HOOK.work, workFolderAt(io, env, e.session_id, batchAt))) ?? {};
-    const unlined = folder ? await caught($, HOOK.batch, batchStopGather(io, env, e, folder)) : null;
-    // The stop is the one event the crew record's effort level is read from.
-    await caught($, HOOK.crew, crewGather(ioLoud($, env), env, e.session_id, { transcript: e.transcript_path, effort: e.effort?.level }));
-    // The final reply's asks of the owner, in every folder; safety:owner-pass's verdict names them.
-    const asked = await askStopHook($, io, env, e, next.signal);
-    const fires = [HOOK.closeGuard, HOOK.backgroundGuard].map((hook) => [hook, verdictOf(hook, opted)]);
-    fires.push([HOOK.batch, verdictOf(HOOK.batch, Boolean(folder))], [HOOK.crew, 'run'], [HOOK.ownerPass, asked], [HOOK.next, verdictOf(HOOK.next, Boolean(root))]);
-    await logFires($, env, 'Stop', e, fires);
-    await caught($, STOP_NOTES, holdStopNotes($, e, [warned?.note, left?.note, unlined?.note].filter(Boolean)));
-    // workflow:next's line comes after the notes, and is no note: the next prompt reads the repo again.
-    if (root) await caught($, HOOK.next, nextStopGather(io, env, e, root, folder));
-    return asked !== 'none';
-  }).then(() => next(e))).catch(passOn);
+  on('classic.Stop', async ($, e, next) => {
+    let nextStep = () => {};
+    await duringStop(async () => {
+      const env = await envOf($);
+      const io = ioOf($, env, e.session_id);
+      // The reply's asks are recorded under the switch too, as the prompt records his words.
+      if (env.WORKKIT_HOOKS_OFF === '1') return (await askStopHook($, io, env, e, next.signal)) !== 'none';
+      const opted = await folderOpted(io, e.cwd);
+      const warned = opted ? await caught($, HOOK.closeGuard, closeGuardGather(io, env, e)) : null;
+      const left = opted ? await caught($, HOOK.backgroundGuard, backgroundLeftGather(io, e)) : null;
+      const batchAt = await caught($, HOOK.batch, batchRoot(io));
+      const { folder, root } = (await caught($, HOOK.work, workFolderAt(io, env, e.session_id, batchAt))) ?? {};
+      const unlined = folder ? await caught($, HOOK.batch, batchStopGather(io, env, e, folder)) : null;
+      // The stop is the one event the crew record's effort level is read from.
+      await caught($, HOOK.crew, crewGather(ioLoud($, env), env, e.session_id, { transcript: e.transcript_path, effort: e.effort?.level }));
+      // The final reply's asks of the owner, in every folder; safety:owner-pass's verdict names them.
+      const asked = await askStopHook($, io, env, e, next.signal);
+      const fires = [HOOK.closeGuard, HOOK.backgroundGuard].map((hook) => [hook, verdictOf(hook, opted)]);
+      fires.push([HOOK.batch, verdictOf(HOOK.batch, Boolean(folder))], [HOOK.crew, 'run'], [HOOK.ownerPass, asked], [HOOK.next, verdictOf(HOOK.next, Boolean(root))]);
+      await logFires($, env, 'Stop', e, fires);
+      await caught($, STOP_NOTES, holdStopNotes(io, [warned?.note, left?.note, unlined?.note].filter(Boolean)));
+      if (root) nextStep = () => caught($, HOOK.next, nextStopGather(leaving(io), env, e, root, folder));
+      return asked !== 'none';
+    });
+    // workflow:next's line comes after the notes, and is no note: the next prompt reads the repo again. It asks GitHub, so it
+    // starts once the part a message he sends waits for is over, and nothing waits for it.
+    nextStep();
+    return next(e);
+  }).catch(passOn);
 
   // Every subagent's stop, not only the crew's: sent back once while a task
   // recorded under it still runs.

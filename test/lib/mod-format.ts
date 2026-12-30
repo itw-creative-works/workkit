@@ -4,6 +4,9 @@
 
 import { ok } from './mod-git.ts'
 
+/** Whether what the world is about to answer (mkWorld's `opts.holds`) is a call of gh, as both questions of a first prompt are. */
+export const isAsked = (what: any) => Array.isArray(what) && what[0].split('/').pop() === 'gh'
+
 /** Whether a call the world saw is the look's read: `gh api` on a repo's issues. */
 export const isLook = ({ argv }: any) => argv[1] === 'api' && argv.some((a: string) => a.includes('/issues'))
 
@@ -11,14 +14,8 @@ export const isLook = ({ argv }: any) => argv[1] === 'api' && argv.some((a: stri
 export const looks = (w: any) => w.ghCalls().filter(isLook)
 export const inboxReads = (w: any) => w.ghCalls().filter((c: any) => c.argv.includes('status:inbox'))
 
-/**
- * What gh answers the look: `changed` as its list, newest change first (none unless given), a read that fails for
- * 'offline'. A function gives either, so a case can act while the read runs.
- */
-export const lookAnswer = async (changed: any) => {
-  const rows = typeof changed === 'function' ? await changed() : changed
-  return rows === 'offline' ? ok('', 'error connecting to api.github.com\n', 1) : ok(JSON.stringify(rows ?? []))
-}
+/** What gh answers the look: `changed` as its list, newest change first (none unless given), a read that fails for 'offline'. */
+export const lookAnswer = (changed: any) => (changed === 'offline' ? ok('', 'error connecting to api.github.com\n', 1) : ok(JSON.stringify(changed ?? [])))
 
 const FILED = ['## Problem', '## Reproduce', '## Solution', '## Done', '## Decisions']
 

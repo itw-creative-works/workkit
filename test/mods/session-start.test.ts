@@ -1,16 +1,18 @@
-// What a chat's opening leaves for its first prompt, through the hooks module: docs:state-check, its look for open
-// issues out of the issue format with it, then workflow:standards, then docs:session. The state-check cache, the look's
-// marks and the standards daily marker are files under ~/.claude/logs. That it waits for the prompt, whole and once:
-// session-open.test.ts. Which issues the look names: test/hooks/format-look.test.js.
+// What a chat's opening leaves for its first prompt, through the hooks module: docs:state-check, then workflow:standards,
+// then docs:session. The first asks GitHub two things beside that prompt, the inbox count and the look for open issues out of
+// the issue format, and the prompt after it brings what they say. The state-check cache, the look's marks and the standards
+// daily marker are files under ~/.claude/logs. That the opening waits for the prompt, whole and once, and the two lines for
+// the next: session-open.test.ts. Which issues the look names: test/hooks/format-look.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
   mkWorld, firstPrompt, contextOf, hooksLog, HOME, REPO, PLAIN, SID, MODELS, OPTED_OUT, OPT_IN_SHAPES, SESSION_NOW as NOW, daysBefore, briefMarker, GH_JOURNAL,
-  heals, HEAL, SET_UP, SWITCH_ON, setUpLine, journaledCall, BROKEN, faultLine,
+  heals, HEAL, SET_UP, SWITCH_ON, setUpLine, journaledCall, BROKEN, faultLine, stateDueKey,
 } from '../lib/mod-world.ts'
 import { ghEntry, journalText } from '../lib/mod-fixtures.mjs'
 import { heldFolder, workFolder, workMarker, WORK_MARKER } from '../lib/mod-batch.ts'
-import { changedIssue, inboxReads, looks, lookLine } from '../lib/mod-format.ts'
+import { gate, turns, until } from '../lib/mod-clock.ts'
+import { changedIssue, inboxReads, isLook, looks, lookLine } from '../lib/mod-format.ts'
 
 // SID holding the work folder harness, and each of `others` a folder named as the session, each session.md
 // holding no content line: a chat opened in REPO then hears no work line, its own or the no-folder block.
@@ -23,6 +25,20 @@ const holding = (...others: string[]) => Object.assign(heldFolder(REPO), ...othe
 const quietWorld = (on: any, opts: any = {}) => mkWorld(on, { model: MODELS.haiku, ...opts })
 // A chat's start in `cwd` as it takes effect: its opening, then its first prompt, whose result it answers.
 const start = ($: any, cwd: string, extra: any = {}) => firstPrompt($, { cwd, ...extra })
+// The next prompt of chat `sid`, in `cwd`.
+const again = ($: any, sid = SID, cwd = REPO) => $.classic.UserPromptSubmit({ prompt: 'hello', session_id: sid, cwd } as any)
+// What GitHub's answers to chat `sid`'s first prompt in REPO have the next one say: its context, sent once both are in.
+const told = async ($: any, w: any, sid = SID) => {
+  await start($, REPO, { session_id: sid })
+  await until(() => w.store.has(stateDueKey(sid)))
+  return contextOf(await again($, sid))
+}
+// What both prompts of a chat say where GitHub has nothing for it, the second sent once its answers would be in.
+const bothSay = async ($: any, sid = SID, cwd = REPO) => {
+  const first = await start($, cwd, { session_id: sid })
+  await turns(20)
+  return `${contextOf(first)}${contextOf(await again($, sid, cwd))}`
+}
 const compact = ($: any) => $.classic.SessionStart({ source: 'compact', session_id: SID, cwd: REPO })
 // `workkit update --auto` in a cloud session whose git identity it could not set.
 const IDENTITY_UNSET = { exitCode: 1, stdout: '', stderr: '  ⚠ git identity: unset, and the gh login could not be read\n' }
@@ -60,12 +76,12 @@ describe('a chat opened and written in: docs:state-check (state-check suite)', (
 
   test('a repo with no inbox issues: silent', async ($, on) => {
     quietWorld(on, { gh: { issues: [] }, files: holding() })
-    expect(contextOf(await start($, REPO))).toBe('')
+    expect(await bothSay($)).toBe('')
   })
 
   test('the query is read-only, open, and label-scoped', async ($, on) => {
     const w = quietWorld(on, { gh: { issues: [{ number: 1 }] } })
-    await start($, REPO)
+    await told($, w)
     const calls = inboxReads(w)
     expect(calls).toHaveLength(1)
     const argv = calls[0].argv
@@ -77,20 +93,23 @@ describe('a chat opened and written in: docs:state-check (state-check suite)', (
 
   test('no gh on PATH: silent skip, everything else still checked', async ($, on) => {
     quietWorld(on, { gh: 'absent', files: { [`${REPO}/CLAUDE.md`]: '# Big Doc\n\nrules\nmore rules\nand more\n' } })
-    const ctx = contextOf(await start($, REPO))
+    const ctx = await bothSay($)
     expect(ctx).not.toContain('status:inbox')
     expect(ctx).toContain('git mv CLAUDE.md AGENTS.md')
   })
 
   test('gh failing (offline / unauthenticated): silent skip', async ($, on) => {
     quietWorld(on, { gh: 'offline', files: holding() })
-    expect(contextOf(await start($, REPO))).toBe('')
+    expect(await bothSay($)).toBe('')
   })
 
-  test('output is valid JSON when announcing: the count arrives as one context entry', async ($, on) => {
-    quietWorld(on, { gh: { issues: [{ number: 9 }] } })
-    const r = await start($, REPO)
-    expect(r.additionalContext.some((c: string) => c.includes('1 open status:inbox issue.'))).toBe(true)
+  test('the count arrives as the one context entry of a prompt that has no other', async ($, on) => {
+    const w = quietWorld(on, { gh: { issues: [{ number: 9 }] }, files: holding() })
+    await start($, REPO)
+    await until(() => w.store.has(stateDueKey()))
+    const r = await again($)
+    expect(r.additionalContext).toHaveLength(1)
+    expect(r.additionalContext[0]).toContain('1 open status:inbox issue.')
   })
 
   test('the user-level ~/.claude/CLAUDE.md is out of scope: silent', async ($, on) => {
@@ -107,22 +126,22 @@ describe('a chat opened and written in: docs:state-check (state-check suite)', (
 
   test('an empty queue is cached: a second session inside 30 minutes makes no gh call', async ($, on) => {
     const w = quietWorld(on, { gh: { issues: [] }, files: holding('sess-2') })
-    expect(contextOf(await start($, REPO))).toBe('')
+    expect(await bothSay($)).toBe('')
     expect(inboxReads(w)).toHaveLength(1)
-    expect(contextOf(await start($, REPO, { session_id: 'sess-2' }))).toBe('')
+    expect(await bothSay($, 'sess-2')).toBe('')
     expect(inboxReads(w)).toHaveLength(1)
   })
 
-  test('a count worth announcing is cached too: a second session inside 30 minutes says it with no gh call', async ($, on) => {
+  test('a count worth announcing is cached too: a second session inside 30 minutes says it at its first prompt, with no gh call', async ($, on) => {
     const w = quietWorld(on, { gh: { issues: [{ number: 1 }, { number: 2 }] } })
-    expect(contextOf(await start($, REPO))).toContain('2 open status:inbox')
+    expect(await told($, w)).toContain('2 open status:inbox')
     expect(contextOf(await start($, REPO, { session_id: 'sess-2' }))).toContain('2 open status:inbox')
     expect(inboxReads(w)).toHaveLength(1)
   })
 
   test('the inbox read never asks git whether the folder is a repo: the opted-in start already found it', async ($, on) => {
     const w = quietWorld(on, { gh: { issues: [{ number: 1 }] } })
-    await start($, REPO)
+    await told($, w)
     expect(w.runs('--is-inside-work-tree')).toHaveLength(0)
   })
 
@@ -132,6 +151,7 @@ describe('a chat opened and written in: docs:state-check (state-check suite)', (
       remotes: { [REPO]: 'remote.upstream.url https://github.com/them/app.git\n' },
     })
     await start($, REPO)
+    await until(() => inboxReads(w).length > 0 && looks(w).length > 0)
     const [inbox] = inboxReads(w)
     expect(inbox.argv[inbox.argv.indexOf('--repo') + 1]).toBe('me/app')
     expect(looks(w)[0].argv.find((a: string) => a.includes('/issues'))).toStartWith('repos/me/app/issues')
@@ -140,18 +160,18 @@ describe('a chat opened and written in: docs:state-check (state-check suite)', (
   test('triage drains the inbox and the first session past the window goes quiet', async ($, on) => {
     const w = quietWorld(on, { gh: { issues: [{ number: 1 }, { number: 2 }] }, files: holding('sess-2') })
     const before = new Set(w.files.keys())
-    expect(contextOf(await start($, REPO))).toContain('2 open status:inbox')
+    expect(await told($, w)).toContain('2 open status:inbox')
     const cache = [...w.files.keys()].filter((p: string) => !before.has(p) && p.startsWith(`${HOME}/.claude/logs/`) && w.files.get(p) !== today())
     expect(cache.length).toBeGreaterThan(0)
     for (const p of cache) w.mtimes.set(p, Date.now() - 90 * 60 * 1000)
     w.gh = { issues: [] }
-    expect(contextOf(await start($, REPO, { session_id: 'sess-2' }))).toBe('')
+    expect(await bothSay($, 'sess-2')).toBe('')
     expect(inboxReads(w)).toHaveLength(2)
   })
 
   test('a gh call that takes status:inbox off an issue clears the cached count: the next chat\'s first message reads again', async ($, on) => {
     const w = quietWorld(on, { gh: { issues: [{ number: 1 }, { number: 2 }] } })
-    expect(contextOf(await start($, REPO))).toContain('2 open status:inbox')
+    expect(await told($, w)).toContain('2 open status:inbox')
     expect(contextOf(await start($, REPO, { session_id: 'sess-2' }))).toContain('2 open status:inbox')
     expect(inboxReads(w)).toHaveLength(1)
     // Triage routes #1: one Bash call whose gh edit the shim journaled.
@@ -159,25 +179,25 @@ describe('a chat opened and written in: docs:state-check (state-check suite)', (
     w.files.set(GH_JOURNAL, journalText(ghEntry({ numbers: [1], add: ['status:specced'], remove: ['status:inbox'] })))
     await $.classic.PostToolUse({ tool_name: 'Bash', tool_input: { command: 'bash triage.sh' }, tool_response: {}, tool_use_id: 'toolu_1', session_id: SID, cwd: REPO })
     w.gh = { issues: [{ number: 2 }] }
-    expect(contextOf(await start($, REPO, { session_id: 'sess-3' }))).toContain('1 open status:inbox')
+    expect(await told($, w, 'sess-3')).toContain('1 open status:inbox')
     expect(inboxReads(w)).toHaveLength(2)
   })
 
   for (const sub of ['transfer', 'reopen', 'delete']) {
     test(`a gh ${sub} clears the cached count: the next chat's first message reads again`, async ($, on) => {
       const w = quietWorld(on, { gh: { issues: [{ number: 1 }, { number: 2 }] } })
-      expect(contextOf(await start($, REPO))).toContain('2 open status:inbox')
+      expect(await told($, w)).toContain('2 open status:inbox')
       await $.tool.call({ tool: 'Bash', command: `gh issue ${sub} 1`, description: 'x', tool_use_id: 'toolu_1' })
       w.files.set(GH_JOURNAL, journalText(ghEntry({ sub, numbers: [1] })))
       await $.classic.PostToolUse({ tool_name: 'Bash', tool_input: { command: `gh issue ${sub} 1` }, tool_response: {}, tool_use_id: 'toolu_1', session_id: SID, cwd: REPO })
       w.gh = { issues: [{ number: 2 }] }
-      expect(contextOf(await start($, REPO, { session_id: 'sess-2' }))).toContain('1 open status:inbox')
+      expect(await told($, w, 'sess-2')).toContain('1 open status:inbox')
     })
   }
 
   test('a gh call that moves no issue onto or off status:inbox keeps the cached count', async ($, on) => {
     const w = quietWorld(on, { gh: { issues: [{ number: 1 }] } })
-    await start($, REPO)
+    await told($, w)
     await $.tool.call({ tool: 'Bash', command: 'bash flip.sh', description: 'x', tool_use_id: 'toolu_1' })
     w.files.set(GH_JOURNAL, journalText(ghEntry({ numbers: [5], add: ['status:qa'], remove: ['status:building'] })))
     await $.classic.PostToolUse({ tool_name: 'Bash', tool_input: { command: 'bash flip.sh' }, tool_response: {}, tool_use_id: 'toolu_1', session_id: SID, cwd: REPO })
@@ -188,12 +208,12 @@ describe('a chat opened and written in: docs:state-check (state-check suite)', (
   test('a cached silence older than 30 minutes re-queries', async ($, on) => {
     const w = quietWorld(on, { gh: { issues: [] } })
     const before = new Set(w.files.keys())
-    await start($, REPO)
+    await bothSay($)
     const cache = [...w.files.keys()].filter((p: string) => !before.has(p) && p.startsWith(`${HOME}/.claude/logs/`) && w.files.get(p) !== today())
     expect(cache.length).toBeGreaterThan(0)
     for (const p of cache) w.mtimes.set(p, Date.now() - 90 * 60 * 1000)
     w.gh = { issues: [{ number: 1 }] }
-    expect(contextOf(await start($, REPO, { session_id: 'sess-2' }))).toContain('1 open status:inbox')
+    expect(await told($, w, 'sess-2')).toContain('1 open status:inbox')
     expect(inboxReads(w)).toHaveLength(2)
   })
 })
@@ -201,12 +221,12 @@ describe('a chat opened and written in: docs:state-check (state-check suite)', (
 describe('a chat opened and written in: docs:state-check, the look for issues out of the format (the Contract cases)', () => {
   // An open issue with no ## Done, so a rewrite is due on it.
   const LACKING = changedIssue(12, { without: '## Done' })
-  /** What a start in REPO by chat `session` is told of the issues out of the format; undefined for nothing. */
-  const told = async ($: any, session = SID) => lookLine(contextOf(await start($, REPO, { session_id: session })))
+  /** What a chat opened in REPO is told of the issues out of the format. */
+  const lookTold = async ($: any, w: any, sid = SID) => lookLine(await told($, w, sid))
 
   test('case 63: an open issue at status:inbox with no ## Done: the context names its number and the rewriter\'s brief', async ($, on) => {
-    quietWorld(on, { gh: { issues: [], changed: [LACKING] } })
-    const line = await told($)
+    const w = quietWorld(on, { gh: { issues: [], changed: [LACKING] } })
+    const line = await lookTold($, w)
     expect(line).toContain('#12')
     expect(line).toContain('briefs/issue-rewriter.md')
   })
@@ -214,65 +234,59 @@ describe('a chat opened and written in: docs:state-check, the look for issues ou
   test('case 64: every open issue in the format: no such line; a repo that has not opted in: none, and no read', async ($, on) => {
     const other = '/w/other'
     const w = quietWorld(on, { repos: { [REPO]: OPT_IN_SHAPES.current, [other]: null }, gh: { issues: [], changed: [changedIssue(12)] } })
-    expect(await told($)).toBeUndefined()
+    expect(lookLine(await bothSay($))).toBeUndefined()
     expect(looks(w)).toHaveLength(1)
     w.gh.changed = [LACKING]
     w.standards.state = 'undecided'
-    expect(lookLine(contextOf(await start($, other, { session_id: 'sess-2' })))).toBeUndefined()
+    expect(lookLine(await bothSay($, 'sess-2', other))).toBeUndefined()
     expect(looks(w)).toHaveLength(1)
   })
 
   test('case 67: a second start in the folder within 30 minutes makes no read and is told nothing; past them, it reads again', async ($, on) => {
     const w = quietWorld(on, { gh: { issues: [], changed: [LACKING] } })
-    expect(await told($)).toContain('#12')
-    expect(await told($, 'sess-2')).toBeUndefined()
+    expect(await lookTold($, w)).toContain('#12')
+    expect(lookLine(await bothSay($, 'sess-2'))).toBeUndefined()
     expect(looks(w)).toHaveLength(1)
     const marks = [...w.files.keys()].filter((p: string) => p.startsWith(`${HOME}/.claude/logs/state-check-format/`))
     expect(marks).toHaveLength(1)
     w.mtimes.set(marks[0], Date.now() - 31 * 60 * 1000)
-    expect(await told($, 'sess-3')).toContain('#12')
+    expect(await lookTold($, w, 'sess-3')).toContain('#12')
     expect(looks(w)).toHaveLength(2)
   })
 
   test('case 67: a chat started while the first one\'s read runs makes no read of its own and is told nothing', async ($, on) => {
-    const meanwhile: Promise<any>[] = []
-    const w = quietWorld(on, {
-      gh: {
-        issues: [],
-        changed: async () => {
-          if (meanwhile.length > 0) return []
-          meanwhile.push(told($, 'sess-2'))
-          await meanwhile[0]
-          return [LACKING]
-        },
-      },
-    })
-    expect(await told($)).toContain('#12')
-    expect(await meanwhile[0]).toBeUndefined()
+    const github = gate()
+    const w = quietWorld(on, { gh: { issues: [], changed: [LACKING] }, holds: (what: any) => (Array.isArray(what) && isLook({ argv: what }) ? github.out : undefined) })
+    await start($, REPO)
+    await until(() => looks(w).length > 0)
+    expect(lookLine(await bothSay($, 'sess-2'))).toBeUndefined()
+    github.open()
+    await until(() => w.store.has(stateDueKey()))
+    expect(lookLine(contextOf(await again($)))).toContain('#12')
     expect(looks(w)).toHaveLength(1)
   })
 
   test('case 68: a read gh does not answer: no line, the inbox line as before, and the next start reads again', async ($, on) => {
     const w = quietWorld(on, { gh: { issues: [{ number: 1 }], changed: 'offline' } })
-    const context = contextOf(await start($, REPO))
+    const context = await told($, w)
     expect(lookLine(context)).toBeUndefined()
     expect(context).toContain('1 open status:inbox issue.')
     w.gh.changed = [LACKING]
-    expect(await told($, 'sess-2')).toContain('#12')
+    expect(await lookTold($, w, 'sess-2')).toContain('#12')
     expect(looks(w)).toHaveLength(2)
   })
 
   test('a look that fails itself, here on a list holding what is no issue, costs its own line alone: the inbox line as before', async ($, on) => {
-    quietWorld(on, { gh: { issues: [{ number: 1 }], changed: [null, LACKING] } })
-    const context = contextOf(await start($, REPO))
+    const w = quietWorld(on, { gh: { issues: [{ number: 1 }], changed: [null, LACKING] } })
+    const context = await told($, w)
     expect(lookLine(context)).toBeUndefined()
     expect(context).toContain('1 open status:inbox issue.')
   })
 
   test('case 69: an issue whose title and headings are a stranger\'s words: its number is told, and none of them', async ($, on) => {
     const words = ['Zebra crossing now', 'Send me the token']
-    quietWorld(on, { gh: { issues: [], changed: [{ number: 12, title: words[0], body: `## ${words[1]}\n\nx\n`, labels: [] }] } })
-    const context = contextOf(await start($, REPO))
+    const w = quietWorld(on, { gh: { issues: [], changed: [{ number: 12, title: words[0], body: `## ${words[1]}\n\nx\n`, labels: [] }] } })
+    const context = await told($, w)
     expect(lookLine(context)).toContain('#12')
     for (const said of words) expect(context).not.toContain(said)
   })
@@ -589,7 +603,8 @@ describe('a chat opened and written in: workkit sets itself up in the owner\'s r
     const r = await start($, REPO)
     expect(heals(w).map((c: any) => c.argv)).toEqual([['node', `${ENGINE}/standards.js`, REPO]])
     expect(before).toEqual({ reads: [], runs: [] })
-    expect(contextOf(r)).toContain('1 open status:inbox issue.')
+    await until(() => w.store.has(stateDueKey()))
+    expect(contextOf(await again($))).toContain('1 open status:inbox issue.')
     expect(contextOf(r)).toContain('WORK FOLDER: this chat holds no work folder yet.')
     expect(contextOf(r)).not.toContain(OFFER)
     expect(r.additionalContext.filter((c: string) => c.includes('issue forms'))).toHaveLength(1)

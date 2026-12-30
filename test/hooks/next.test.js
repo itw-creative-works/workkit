@@ -1,7 +1,7 @@
 // Tests for workflow:next's one pipeline in hooks/mods/stages.js and its gatherer in hooks/mods/next.js:
 // nextLine(state), the first pending stage of commit, push, release, deploy, build and plan, then the later
 // ship stages the repo has, then the first pending work stage; nextContext(line), the prompt's context entry;
-// nextPromptGather(io, env, root), the next-step program run once from the repo root within 8 seconds,
+// nextPromptGather(io, env, root, folder), the next-step program run once from the repo root within 8 seconds,
 // its line handed on as that entry, no line no entry. The program: test/scripts/ship-next.test.js; the prompt
 // and the stop through the hooks module: test/mods/next.test.ts.
 
@@ -20,13 +20,15 @@ const SHIPPED = {
 };
 const lineOf = (facts) => mods('stages').nextLine({ ...SHIPPED, ...facts });
 
-/** The engine calls the gatherer makes, in memory: each run kept, answered with the program's `stdout`. */
-const world = (stdout) => {
+/** The engine calls the gatherer makes, in memory, the store of a chat with no stop yet: each run kept, answered as the program prints `line`. */
+const world = (line) => {
+  const stdout = `${JSON.stringify({ line, open: null })}\n`;
   const runs = [];
   const logs = [];
   const io = {
     pluginRoot: '/kit',
     read: async () => null,
+    storeGet: async () => undefined,
     run: async (argv, opts) => {
       runs.push({ argv, opts });
       return { exitCode: 0, stdout, stderr: '' };
@@ -36,7 +38,7 @@ const world = (stdout) => {
   return { io, runs, logs };
 };
 
-const gather = (w) => mods('next').nextPromptGather(w.io, ENV, ROOT);
+const gather = (w) => mods('next').nextPromptGather(w.io, ENV, ROOT, null);
 
 describe('next: the line', () => {
   test('4 changed files, an origin, a version, no deploy script and batch 2 naming pass in hand: the ship stages, then the build', () => {
@@ -87,8 +89,8 @@ describe('next: the prompt\'s context entry', () => {
     assert.strictEqual(mods('stages').nextContext(null), null);
   });
 
-  test('a program that prints a line: that line\'s entry, from one run of the next-step program at the repo root within 8 seconds, no owner line', async () => {
-    const w = world(`${LINE}\n`);
+  test('a program that answers a line: that line\'s entry, from one run of the next-step program at the repo root within 8 seconds, no owner line', async () => {
+    const w = world(LINE);
     const entry = await gather(w);
     assert.ok(entry.startsWith(`workkit next: ${LINE}. It is a nudge: `), `the line's entry, got: ${entry}`);
     assert.strictEqual(w.runs.length, 1, 'one run');
@@ -98,7 +100,7 @@ describe('next: the prompt\'s context entry', () => {
     assert.deepStrictEqual(w.logs, [], 'no owner line');
   });
 
-  test('a program that prints nothing: no entry', async () => {
-    assert.strictEqual(await gather(world('')), null);
+  test('a program that answers no line: no entry', async () => {
+    assert.strictEqual(await gather(world(null)), null);
   });
 });

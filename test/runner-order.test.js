@@ -100,13 +100,20 @@ describe('run.js: the order suites start in', () => {
 describe('suite-times.js: the file a run keeps its suites\' times in', () => {
   const PASSES = { 'test/a.test.js': SUITE("test('a', () => {});"), 'test/b.test.js': SUITE("test('b', () => {});") };
 
-  test('it sits in the account\'s home, named by the package, or by the folder where there is no package.json', () => {
-    for (const files of [{ 'package.json': { name: 'timed', private: true } }, {}]) {
+  // The world itself is such a throwaway folder.
+  test('case 64: it sits in the account\'s home, named by the package, or by the folder where there is no package.json; a throwaway folder with none leaves no file', () => {
+    for (const [what, folder, files, kept] of [
+      ['a package with a name in a throwaway folder', '', { 'package.json': { name: 'timed', private: true } }, ['timed.json']],
+      ['a folder inside one', 'plain', {}, ['plain.json']],
+      ['the throwaway folder itself', '', {}, []],
+    ]) {
       const account = mkTmp('runner-account-');
-      const { code, output, root } = runWith({ ...files, ...PASSES }, [], { env: onAccount(account) });
-      const name = files['package.json']?.name ?? path.basename(root);
-      assert.strictEqual(code, 0, `${name}: exit 0, got: ${output}`);
-      assert.deepStrictEqual(fs.readdirSync(timesIn(account)), [`${name}.json`], `${name}: the one file`);
+      const w = mkWorld();
+      w.write(Object.fromEntries(Object.entries({ ...files, ...PASSES }).map(([rel, body]) => [path.join(folder, rel), body])));
+      const { code, output } = w.run([], { cwd: folder, env: onAccount(account) });
+      assert.strictEqual(code, 0, `${what}: exit 0, got: ${output}`);
+      const times = timesIn(account);
+      assert.deepStrictEqual(fs.existsSync(times) ? fs.readdirSync(times) : [], kept, what);
     }
   });
 

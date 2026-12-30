@@ -110,7 +110,8 @@ export type WorkkitRun = {
  * The noun: every method one plain-data argument and its answer: a string (`ghRepo`, `workFolderOf` and `codeFamily`
  * also null, `runSaid`, `placeAt`), a boolean (`stagesCall`, `gone`, `orderCovers`, `runFailed`, `testName`, `testPath`,
  * `parked`, `ownerOrigin`, `ownerPrompt`), word lists (`commandsIn`, `buildingRead`), a list of writes (`writesOf`), or an
- * object (`buildingIssues` also null, `generatedReads`, `generated`, `runRead`, `runThrown`, `placeReads`, `place`).
+ * object (`buildingIssues` also null, `generatedReads`, `generated`, `runRead`, `runThrown`, `placeReads`, `place`). The
+ * one that runs a program itself, `runBeside`, answers a stream.
  */
 export type Workkit = {
   /** The temp folder the kit keeps per-session files under. */
@@ -205,6 +206,13 @@ export type Workkit = {
   runFailed: (input: { run: WorkkitRun }) => Promise<boolean>;
   /** A run as the kit's refusals and notes name it: `<argv>: <exit, or did not start>`, then its stderr trimmed when it says anything. */
   runSaid: (input: { argv: string[]; run: WorkkitRun }) => Promise<string>;
+  /**
+   * Runs a program nothing waits for: `argv` in `cwd` (the session's folder) with `env` set over its variables, ended after
+   * `timeoutMs` (30 seconds). The stream has no pieces: read to its end, `result` is the run, one that could not start or
+   * was still going at the limit as `runThrown` answers it. Claude Code holds the owner's next message back while a
+   * `$.process.run` or a plain noun call still goes, one left running after its hook too, and never for a stream.
+   */
+  runBeside: (input: { argv: string[]; cwd?: string; env?: Record<string, string>; timeoutMs?: number }) => AsyncGenerator<never, WorkkitRun> & { readonly result: Promise<WorkkitRun> };
   /** Whether a path's name is a test file's (`*.test.*`, `*.spec.*`, `*_test.*`). */
   testName: (input: { path: string }) => Promise<boolean>;
   /** Whether a path is a test file: a test name, or a file under a `test/`, `tests/` or `__tests__/` folder. */

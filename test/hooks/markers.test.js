@@ -630,10 +630,10 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
     }
   });
 
-  test('the noun holds these thirty-two methods and no other', () => {
+  test('the noun holds these thirty-three methods and no other', () => {
     assert.deepStrictEqual(Object.keys(noun()).sort(), [
       'buildingIssues', 'buildingRead', 'codeFamily', 'commandsIn', 'generated', 'generatedReads', 'ghHostsPath', 'ghRepo', 'gone', 'orderCovers', 'ownerOrigin', 'ownerPrompt',
-      'parked', 'passPath', 'place', 'placeAt', 'placeReads', 'planPath', 'runFailed', 'runRead', 'runSaid', 'runThrown', 'sessionFile', 'sessionKey', 'stagesCall', 'tempDir',
+      'parked', 'passPath', 'place', 'placeAt', 'placeReads', 'planPath', 'runBeside', 'runFailed', 'runRead', 'runSaid', 'runThrown', 'sessionFile', 'sessionKey', 'stagesCall', 'tempDir',
       'testName', 'testPath', 'unwrapped', 'workFolderOf', 'workMarkerPath', 'writesOf',
     ]);
   });

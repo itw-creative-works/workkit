@@ -1,8 +1,9 @@
 /**
  * hooks/mods/state-check.js: docs:state-check's announcement of the upkeep a
- * repo owes at a chat's first message: open status:inbox issues, open issues out of
- * the issue format, a non-empty capture file, a repo CLAUDE.md, an AGENTS.md
- * past its budget (docs/hooks.md § docs:state-check).
+ * repo owes: at a chat's first message a non-empty capture file, a repo CLAUDE.md, an
+ * AGENTS.md past its budget; and what GitHub answers beside that message, told with the
+ * next: open status:inbox issues, open issues out of the issue format (docs/hooks.md §
+ * docs:state-check).
  */
 
 import { AGENTS_MAX_BYTES, AGENTS_MAX_LINES, agentsBudget } from './board-guard.js';
@@ -44,6 +45,9 @@ const MOVES_ISSUE = new Set(['close', 'reopen', 'transfer', 'delete']);
 const changesInbox = (line) => onIssue(line)
   && (MOVES_ISSUE.has(line.sub) || line.add.includes('status:inbox') || line.remove.includes('status:inbox'));
 
+// How many Bash calls of this chat moved an inbox: a count asked for before the last of them is old as it comes (askInbox).
+let moves = 0;
+
 /**
  * docs:state-check on the chain after a Bash call: a gh journal line that changes an inbox
  * count (changesInbox) empties every cached count, so the next chat's first message asks GitHub again
@@ -53,6 +57,7 @@ const changesInbox = (line) => onIssue(line)
  */
 export async function inboxGuard(facts) {
   if (!facts.lines.some(changesInbox)) return null;
+  moves += 1;
   const dir = inboxCacheDir(facts.env);
   // A count that cannot be emptied keeps its window, as an unwritten count does.
   await Promise.all((await facts.list(dir)).map((name) => facts.write(`${dir}/${name}`, '').catch(() => null)));
@@ -123,17 +128,24 @@ async function freshText(io, file) {
   return text !== null && stat !== null && (await io.now()) - stat.mtimeMs < CACHE_MS ? text : null;
 }
 
-// The open inbox count, cached per session folder, silence and a count alike, until a gh call changes one (inboxGuard). It
-// names the origin's repo (repoSlug), as the look does: in a fork clone, gh's own pick is the upstream.
-async function inboxOf(io, env, cwd) {
-  const cache = `${inboxCacheDir(env)}/${await io.sha1(cwd)}`;
-  const held = await freshText(io, cache);
-  if (/^\d+$/.test(held ?? '')) return Number(held);
+// The file a folder's open inbox count is cached in, silence and a count alike, until a gh call changes one (inboxGuard).
+const inboxCache = async (io, env, cwd) => `${inboxCacheDir(env)}/${await io.sha1(cwd)}`;
+
+// The count a cache file's text holds; null for no file and for one inboxGuard emptied.
+const countIn = (text) => (/^\d+$/.test(text ?? '') ? Number(text) : null);
+
+// The cached count while it is fresh, else null.
+const cachedInbox = async (io, env, cwd) => countIn(await freshText(io, await inboxCache(io, env, cwd)));
+
+// The open inbox count asked of GitHub and cached; 0 for none to tell: no answer, his interrupt, or a gh call of this chat
+// that moved the inbox meanwhile, each of which leaves it to be asked again. It names the origin's repo (repoSlug), as the
+// look does: in a fork clone, gh's own pick is the upstream.
+async function askInbox(io, env, cwd) {
+  const before = moves;
   const { text } = await stageList(io.run, 'status:inbox', { repo: await repoSlug(cwd, io.run), cwd, timeoutMs: GH_TIMEOUT_MS });
-  if (text === null) return 0;
+  if (text === null || io.signal?.aborted || moves !== before) return 0;
   const count = inboxCount(text);
-  // An unwritten cache asks again next session.
-  await io.write(cache, String(count));
+  await io.write(await inboxCache(io, env, cwd), String(count));
   return count;
 }
 
@@ -152,6 +164,29 @@ async function lookOf(io, env, cwd, lookLine, inbox) {
   return null;
 }
 
+/** The name in the session's store of the answer to the two questions (stateCheckGather's `ask`) whose lines are due. */
+export const STATE_DUE = 'state-due';
+
+/**
+ * The lines GitHub's answers gave beside an earlier message, as this one's entry: the count as its cache has it now, since
+ * the chat may have emptied the inbox meanwhile, and however old, since no message told it yet. Nothing left to say drops
+ * them at once.
+ * @param {object} io the engine calls register.js hands over (`ioOf`), their store the session's
+ * @param {object} env the variables the module read
+ * @returns {Promise<{context: string, over: () => Promise<void>}|null>} null for none
+ */
+export async function stateDueGather(io, env) {
+  const due = await io.storeGet(STATE_DUE);
+  if (!due) return null;
+  const { cwd, isCounted, format } = due;
+  const held = isCounted ? countIn(await io.read(await inboxCache(io, env, cwd))) : null;
+  const context = stateCheckContext({ cwd, inbox: held ?? 0, format });
+  const over = () => io.storeDrop(STATE_DUE);
+  if (context) return { context, over };
+  await over();
+  return null;
+}
+
 /**
  * The start's step: the announcement's facts gathered, asked only for an opted-in folder, so a repo holds it.
  * @param {object} io the engine calls register.js hands over (`ioOf`)
@@ -159,19 +194,26 @@ async function lookOf(io, env, cwd, lookLine, inbox) {
  * @param {string|undefined} cwd the session's directory
  * @param {(issues: object[]) => string|null} lookLine format-look.js's, handed in since a Node program loads this file; its
  *   failure costs its own line alone
- * @returns {Promise<string|null>} stateCheckContext's
+ * @returns {Promise<{context: string|null, ask: (calls: object) => Promise<{cwd: string, isCounted: boolean, format: string|null}|null>}|null>}
+ *   `context` what the disk says, a count still fresh in its cache too (stateCheckContext); `ask` puts the two questions to
+ *   GitHub and answers the lines they give, null for none, by `calls`, the engine calls of the message that asks, since his
+ *   interrupt ends those of an earlier one
  */
 export async function stateCheckGather(io, env, cwd, lookLine) {
   if (!cwd) return null;
-  const count = inboxOf(io, env, cwd);
-  const look = lookOf(io, env, cwd, lookLine, count).catch((err) => {
-    io.debug(`docs:state-check: the look for issues out of the format failed: ${err.message}`);
-    return null;
-  });
-  const [inbox, format, capture, claude, agents] = await Promise.all([
-    count, look, io.read(`${cwd}/.workkit/capture.md`), io.read(`${cwd}/CLAUDE.md`), io.read(`${cwd}/AGENTS.md`),
+  const [held, capture, claude, agents] = await Promise.all([
+    cachedInbox(io, env, cwd), io.read(`${cwd}/.workkit/capture.md`), io.read(`${cwd}/CLAUDE.md`), io.read(`${cwd}/AGENTS.md`),
   ]);
   const here = claude === null ? null : await io.real(cwd);
   const isUserClaude = here !== null && here === (await io.real(`${homeOf(env)}/.claude`));
-  return stateCheckContext({ cwd, inbox, format, capture, claude, agents, isUserClaude });
+  const ask = async (calls) => {
+    const count = held === null ? askInbox(calls, env, cwd) : 0;
+    const look = lookOf(calls, env, cwd, lookLine, count).catch((err) => {
+      calls.debug(`docs:state-check: the look for issues out of the format failed: ${err.message}`);
+      return null;
+    });
+    const [inbox, format] = await Promise.all([count, look]);
+    return inbox > 0 || format !== null ? { cwd, isCounted: inbox > 0, format } : null;
+  };
+  return { context: stateCheckContext({ cwd, inbox: held ?? 0, capture, claude, agents, isUserClaude }), ask };
 }

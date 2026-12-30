@@ -9,8 +9,8 @@
 const START = 'start';
 
 // The start each session still owes its steps, by its id, null once their contexts were handed on: the event they take,
-// with `steps`, those that began, by name, each the promise of its answer, `isAsked`, whether a message asked for them, and
-// `landing`, the opening's writes on their way.
+// with `steps`, those that began, by name (runStep), `isAsked`, whether a message asked for them, and `landing`, the
+// opening's writes on their way.
 const waiting = new Map();
 
 const eventOf = (session, { transcript, ...fields }, landing) => ({
@@ -23,13 +23,13 @@ const eventOf = (session, { transcript, ...fields }, landing) => ({
  * @param {object} e the SessionStart input, its `session_id`, `source`, `cwd` and `transcript_path`
  * @param {string|null} previous the session a `/clear`'s start follows (startFollows in work-hook.js)
  * @param {number} at the moment of the opening, in milliseconds
- * @param {Promise<*>|null} stamp the reload stamp on its way, which never rejects
+ * @param {Array<Promise<*>>} writes the opening's other writes on their way, none of which rejects
  */
-export function holdStart(io, e, previous, at, stamp) {
+export function holdStart(io, e, previous, at, writes) {
   const start = {
     source: e.source, cwd: e.cwd, transcript: e.transcript_path ?? null, previous, at,
   };
-  waiting.set(e.session_id, eventOf(e.session_id, start, Promise.all([io.storeSet(START, start), stamp])));
+  waiting.set(e.session_id, eventOf(e.session_id, start, Promise.all([io.storeSet(START, start), ...writes])));
 }
 
 /**
@@ -58,22 +58,25 @@ export const compactedStart = async (io, e) => (await waitingStart(io, e.session
 };
 
 /**
- * One step of a start, run once however many prompts ask for it, but for one that ended after his interrupt: no program
- * starts after that, so its answer is dropped and the next prompt runs it again.
- * @param {{steps: Map<string, Promise<*>>}} start waitingStart's or compactedStart's event
+ * One step of a start, run once however many prompts ask for it. His interrupt ends the program of one still running and
+ * lets none start, so the next prompt runs that step again, once the cut run is over: it may not be yet, since no prompt
+ * waits for `state-due`.
+ * @param {{steps: Map<string, {answer: Promise<*>, isCut: () => boolean}>}} start waitingStart's or compactedStart's event
  * @param {string} name the step
  * @param {AbortSignal} signal the event's, which his interrupt aborts
  * @param {() => Promise<*>} run the step, which never rejects
  * @returns {Promise<*>|null} its answer; null for a step not begun before his interrupt
  */
 export function runStep({ steps }, name, signal, run) {
-  if (!steps.has(name) && !signal.aborted) {
-    steps.set(name, run().then((answer) => {
-      if (signal.aborted) steps.delete(name);
-      return answer;
-    }));
-  }
-  return steps.get(name) ?? null;
+  const begun = steps.get(name);
+  if (signal.aborted || (begun && !begun.isCut())) return begun?.answer ?? null;
+  let isOver = false;
+  const answer = Promise.resolve(begun?.answer).then(run).then((said) => {
+    isOver = !signal.aborted;
+    return said;
+  });
+  steps.set(name, { answer, isCut: () => !isOver && signal.aborted });
+  return answer;
 }
 
 /**

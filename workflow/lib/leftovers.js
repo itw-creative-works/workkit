@@ -137,7 +137,7 @@ const sweepDays = (say) => {
 // The times of a package tested again within a month still order its next run.
 const TIMES_KEEP_DAYS = 30;
 
-/** The old test times, one file per package: each folder a test makes and runs the runner in leaves one too. */
+/** The old test times, one file per package: one a test makes, with a name of its own, leaves one too. */
 const sweepTimes = (say) => sweepOld(`${cacheDirOf(shellEnv())}/test-times`, TIMES_KEEP_DAYS, say);
 
 // Each step, in order, with the words its failure names it by.

@@ -88,7 +88,7 @@ describe('skills + agents + docs: portability', () => {
   // repo: an absolute /Users/… path, a ~/Developer/… checkout, or the dotfiles
   // this kit came from. Generic placeholders (`<path-to-checkout>`, `<owner>`)
   // are how an example path is written instead.
-  const MACHINE_SPECIFIC = [/\.dotfiles\b/, /(?<![A-Za-z]:|\/[a-z])\/Users\//, /~\/Developer\//, /\bthe dotfiles repo\b/i];
+  const MACHINE_SPECIFIC = [/\.dotfiles\b/, /[\w-]\/dotfiles\b/i, /(?<![A-Za-z]:|\/[a-z])\/Users\//, /~\/Developer\//, /\bthe dotfiles repo\b/i];
   const machineSpecific = (text) => MACHINE_SPECIFIC.some((pattern) => pattern.test(text));
 
   test('no machine-specific path appears in shipped content', () => {

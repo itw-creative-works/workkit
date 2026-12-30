@@ -7,6 +7,7 @@ import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, contextOf, passRequests, kitLogs, managerStop, readerReply, row, HOME, REPO, SID, MODELS, OPTED_IN, OPTED_OUT, UNANSWERED, stopNotesKey } from '../lib/mod-world.ts'
 import { heldFolder } from '../lib/mod-batch.ts'
 import { turns } from '../lib/mod-clock.ts'
+import { INTERRUPTS_PROMPT, LOST } from '../lib/mod-interrupt.ts'
 import { PASS_FILES, heldLines } from '../lib/mod-passes.ts'
 import { FORM, formIn } from '../lib/mod-format.ts'
 import { HEARD_RULE } from '../../hooks/mods/owner-reader.js'
@@ -18,7 +19,7 @@ const sessionStart = ($: any, extra: any = {}) => $.classic.SessionStart({ sourc
 // SID's opening, over once its stamp of the loaded files is kept, which the start itself does not wait for.
 const STAMP = `workkit:${SID}:reload-guard`
 const opened = async ($: any, w: any) => (await Promise.all([sessionStart($), w.stored(STAMP)]))[0]
-const GATED = ['manager:profile', 'docs:checkpoint', 'workflow:feature', 'workflow:pass']
+const GATED = ['docs:state-check', 'manager:profile', 'docs:checkpoint', 'workflow:feature', 'workflow:pass']
 const REMINDERS = 'compact the chat, then work on #12\npass'
 const LINE = '[Issue work detected: load the workkit:feature skill before working the issue.]'
 const FULL = 'run the workkit:checkpoint skill before anything else'
@@ -128,6 +129,18 @@ describe('classic.UserPromptSubmit: docs:checkpoint markers (checkpoint suite)',
     expect(contextOf(await prompt($, 'ship the release when CI is green'))).toBe('')
     expect([...w.store.keys()].sort().join(',')).toBe(before)
   })
+
+  for (const [how, mk] of LOST) {
+    test(`case 28: "can i compact?" in a message ${how}: the next such message gets the whole order, never the short one, and the one after it the short one`, { plugins: [INTERRUPTS_PROMPT] }, async ($, on) => {
+      const { opts, lose } = mk()
+      const w = mkWorld(on, { reader: () => reply({ compact: 1 }), ...opts })
+      await lose(w, () => prompt($, 'can i compact?'))
+      const next = contextOf(await prompt($, 'can i compact?'))
+      expect(next).toContain(FULL)
+      expect(next).not.toContain('already issued')
+      expect(contextOf(await prompt($, 'can i compact?'))).toContain('already issued')
+    })
+  }
 
   test('a payload with no prompt key is silent (checkpoint and feature)', async ($, on) => {
     mkWorld(on)
@@ -972,6 +985,16 @@ describe('classic.UserPromptSubmit: workflow:feature markers (workflow-feature s
     expect(feature(await prompt($, 'work on #12'))).toEqual([LINE])
     expect(feature(await prompt($, 'continue'))).toEqual([])
   })
+
+  for (const [how, mk] of LOST) {
+    test(`case 29: "work on #12" in a message ${how}: the next such order still brings the line, and the one after it nothing`, { plugins: [INTERRUPTS_PROMPT] }, async ($, on) => {
+      const { opts, lose } = mk()
+      const w = mkWorld(on, { reader: () => reply({ issue: 1 }), ...opts })
+      await lose(w, () => prompt($, 'work on #12'))
+      expect(feature(await prompt($, 'work on #12'))).toEqual([LINE])
+      expect(feature(await prompt($, 'work on #12'))).toEqual([])
+    })
+  }
 
   test('a different session id fires again', async ($, on) => {
     mkWorld(on, { reader: () => reply({ issue: 1 }) })

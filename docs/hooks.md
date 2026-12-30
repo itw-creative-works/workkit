@@ -307,6 +307,7 @@
     - Each `kind` is `build` for an issue edit adding `status:building` (`gh issue edit` or `workkit issue edit`), `record` for every other `gh issue` or `workkit issue` write (a create, a comment, a close, an edit), `batch-go` for `workkit batch go`, `join` for `workkit batch add --batch`, else `write`; a `gh api` call is a `write` whatever it posts.
   - `runs.js`: a program's run as the hooks judge one, the one home of whether it started (`started`), whether a read failed (`failed`: it did not start, exited non-zero, or its stdout came back cut), and the line naming a run (`runText`, `<argv>: <exit>`, its exit a code or `did not start`; `runSaid`, that and `, <stderr>` when its stderr says anything).
     - And a run as the kit reads one: `thrownRun(err)`, one that threw, exit 1 and not started; `runRead(argv, run)`, one whose stdout was cut, exit 1 naming the cut. The engine's `run` reads every run through both.
+    - `BESIDE_RUN_MS`, 30 seconds, is the one limit of a run nothing waits for: `runBeside`'s where its caller names none, `workflow:next`'s stop and `workflow:batch`'s refresh.
     - The commit gate's holds, the generated check's failed read and the refusals that name a run read it.
   - `generated.js`: the one check whether a file is generated output (`generatedOf`), § `safety:vendor-guard`, and, off the same read, which files count as docs at a commit (its `docs`), § `safety:commit-gate`.
     - It holds each attribute's one spelling (`GENERATED`, `VENDORED`, `DOCS`), the heal's caller (`CALLER`, which `workflow/ship/caller.js` and the commit gate's heal arm take from here), and `KIT_WORKFLOW_WHY`, why a `workkit-*` workflow is never an agent's edit, which `safety:vendor-guard` and `safety:workkit-guard` both say.
@@ -686,7 +687,8 @@
 - The prompt waits for a stop still running and for each message of his before it (`duringPrompt` in `hooks/mods/stops.js`), before anything of the owner's message is read. So it finds every question of that reply recorded, and carries the stop's notes.
   - Only while a stop runs does Claude Code run the prompt hook of a message he sends at once. At any other time it holds the message until the turn is over, and after his interrupt it hands it on right behind the one before.
   - His messages are read and written one at a time, in the order he sent them, so his last word wins: "8.1 yes, and why did it fail?" and then "8.1 no" leaves 8.1 shut, whichever way the second was held.
-  - A stop runs from its first line to its last, just before it passes the event on (`duringStop`), however it ends. The wait is the same pause, a second at a time, and lasts four minutes at most for each thing before it, what a stop's read and its two writes can take.
+  - A stop runs from its first line to its last note (`duringStop`), however it ends. Its `Next:` line, which asks GitHub, comes after that, so no message waits for it (§ `workflow:next`, the stop).
+  - The wait is the same pause, a second at a time, and lasts four minutes at most for each thing before it, what a stop's read and its two writes can take.
   - His interrupt ends the wait and the stop. Claude Code then runs the hook again for the message it still sends, so the first run says nothing.
   - A prompt that is not his, a hand-back, a task notification or a wake-up, waits for nothing.
 - What a read with no answer is, and what it leaves:
@@ -725,9 +727,14 @@
 - Most hooks gather in their mods file.
   - Every guard gathers through its `<name>Guard` gatherer.
   - The session hooks gather through `<name>Gather` (`standardsGather`, `sessionGather`, `closeGuardGather`, `safety:background-guard`'s `backgroundRecordGather`, `backgroundStopGather`, `backgroundLeftGather`, `workflow:work`'s `workStartGather`, `workPromptGather`, `workEndGather`, `workflow:batch`'s `batchPromptGather`, `batchStopGather`, and `workflow:crew`'s `crewGather`, `crewEndGather`).
-    - `workflow:reload-guard` gathers through `reloadStampGather`, `reloadPluginsGather` and `reloadPromptGather`, `docs:state-check` through `stateCheckGather`, `workflow:next` through `nextPromptGather` and `nextStopGather`, and `safety:owner-pass` through `askPromptGather` and `askStopGather`.
+    - `workflow:reload-guard` gathers through `reloadStampGather`, `reloadPluginsGather` and `reloadPromptGather`, `docs:state-check` through `stateCheckGather` and `stateDueGather`, `workflow:next` through `nextPromptGather` and `nextStopGather`, and `safety:owner-pass` through `askPromptGather` and `askStopGather`.
+    - The last stop's notes go through `holdStopNotes` and `stopNotesGather` in `hooks/mods/turn.js`.
   - `register.js` hands them the engine calls as plain functions, built by `ioOf` in `hooks/engine.js`, so no mods file touches `$`.
     - Its `readRange(path, offset, length)` is the engine's ranged read (`$.fs.read` with `offset` and `length`): the file's bytes from `offset`, at most `length`, null for a file it cannot read.
+    - Its `runBeside(argv, init)` is a program nothing waits for, answered as `run` answers one: a streamed child (`$.process.spawn`), ended here at its `timeoutMs`. A plugin beside the kit has it through `$.workkit.runBeside`.
+      - Claude Code holds his next message back while a `$.process.run` or a plain call of a noun still goes, one left running after its hook included, and never for a stream (seen in 2.1.358, in the mode an editor starts a chat in).
+      - `leaving(io)` in `hooks/register.js` puts it in place of `run` for the three gatherers that leave a program running: `docs:state-check`'s questions, `workflow:batch`'s refresh and `workflow:next`'s stop.
+      - Each of the three fails as any hook does, one debug line naming it (`caught`, the io's `caught(hook, work)` for the refresh).
     - Its `write` is the engine's, which makes the file's missing folders.
     - Its `list(path)` is a folder's names under the one listing rule (`workflow/lib/read.js`): in name order, none for a folder that is not there or is no folder, a rejection for any other read error. `entries(path)` beside it answers the entries (`{ name, kind }`) under that rule, for the reload guard's surfaces.
     - `ioLoud` beside it is `ioOf` with a `write` and a `storeSet` that reject on a failure, for the callers that report their own failed write: a Bash call's record, `workflow:batch`'s refresh marker, and `workflow:crew`'s crew record.
@@ -751,7 +758,7 @@
 | Hook | Event | What it does |
 |---|---|---|
 | `workflow:standards` | the start's steps, and after a Bash call, an Edit or a Write | The daily heal in a participating repo, `workkit update --auto`, the start of the machine's daily cleanup, a line on an unreadable settings file, and the setup pester above every gate; with `autoEnable` on, workkit set up in the repo worked in, and in the plain folder a chat started in at its first file |
-| `docs:state-check` | the start's steps, and after a Bash call | Announces open `status:inbox` issues, open issues out of the issue format for the chat to rewrite, a non-empty `.workkit/capture.md`, a repo `CLAUDE.md` to delete, rename or merge, an AGENTS.md over its line or density budget; empties the cached inbox counts after a gh call that changes one |
+| `docs:state-check` | the start's steps, `classic.UserPromptSubmit`, and after a Bash call | Announces a non-empty `.workkit/capture.md`, a repo `CLAUDE.md` to delete, rename or merge, an AGENTS.md over its budget; one message later, open `status:inbox` issues and open issues out of the issue format, to rewrite; empties the cached inbox counts after a gh call that changes one |
 | `workflow:reload-guard` | `classic.SessionStart`, the start's steps and `classic.UserPromptSubmit` | Nags once when a surface that loads as a chat opens has changed: the case `/reload-plugins` exists for; tells once, in chat, each plugin in use whose version or release changed since the chat opened |
 | `manager:resolver` | `agent.spawn` | Supplies each crew spawn's model from `manager/resources/ladder.json` and the session's own model |
 | `manager:spawn-guard` | `classic.PreToolUse` (Task/Agent) | Warns (never blocks) on a hand-passed spawn `model`, a frontier session spawning the advisor, or a worker spawn naming no issue |
@@ -804,15 +811,16 @@
 | Handler | Its hooks, in order |
 |---|---|
 | `engine.create` | the `$.workkit` noun (`hooks/mods/noun.js`) added beside what the steps beneath built, in every folder and under `WORKKIT_HOOKS_OFF=1` (§ `$.workkit`, below) |
+| `workkit.runBeside` | no hook of its own: the noun's one method that runs a program, answered here (§ `$.workkit`, below) |
 | `classic.PostToolUse` (Edit/Write) | `docs:board-guard`, `docs:changelog-guard`, `docs:session-guard`, `safety:test-reminder`, `safety:test-bar`, through `writeChecks` in `hooks/mods/script-write.js`: the first block wins, and the hooks after it do not run; `~/.claude/AGENTS.md` in no opted-in repo, from a `cwd` in one, gets only `docs:session-guard`'s reminder; then `workflow:standards` |
 | `classic.SessionStart` | the `git` shim's folder first on PATH (§ `safety:tree-guard`); then the start held for the chat's first message, and `workflow:reload-guard`'s stamp on `startup` or `resume`, or, after a compaction, the start's steps at once, then `workflow:crew`, no context |
-| the start's steps | `workflow:standards`' setup, `workflow:work`'s take, each waited for, no context; the engine floor line, their first context; `docs:state-check`, `workflow:standards`, `workflow:reload-guard`'s texts of the plugins after a `startup` or `resume` (no context), `docs:session`, its context last |
+| the start's steps | `workflow:standards`' setup, `workflow:work`'s take, each waited for, no context; the engine floor line, their first context; `docs:state-check`, `workflow:standards`, `workflow:reload-guard`'s texts of the plugins after a `startup` or `resume` (no context), `docs:session`, its context last; beside them all `docs:state-check`'s questions to GitHub, which nothing waits for |
 | `prompt.submit` | no hook of its own: it holds the prompt's origin, and how many stops had begun when it came, for `classic.UserPromptSubmit`, which fires inside it (below) |
-| `classic.UserPromptSubmit` | the start's steps, if one waits; the owner-word read; the last stop's notes; `workflow:work`'s line holding no folder; `manager:profile`, `workflow:reload-guard`, `docs:checkpoint`, `workflow:feature`, `workflow:pass`, `workflow:next`, in that order; `safety:owner-pass`, its asks' entry and the form; `workflow:batch`, its context last; `workflow:crew`, no context |
+| `classic.UserPromptSubmit` | the start's steps, if one waits; the owner-word read; the last stop's notes; `docs:state-check`'s lines due; `workflow:work`'s, holding no folder; `manager:profile`, `workflow:reload-guard`, `docs:checkpoint`, `workflow:feature`, `workflow:pass`, `workflow:next`, in that order; `safety:owner-pass`; `workflow:batch`, its context last; `workflow:crew`, no context |
 | `classic.SubagentStart` (`^workkit:`) | `manager:addon` |
 | `classic.PreToolUse` (Task/Agent) | `manager:spawn-guard`: its warning as `additionalContext`, and one `$.ui.log` line the owner sees |
 | `agent.spawn` | `manager:resolver`: `next({ ...e, model })`, or `{ deny }` in advise mode |
-| `classic.Stop` | `manager:close-guard`, then `safety:background-guard`, then `workflow:batch`: each finding a note (below), never a block or a context; then `workflow:crew`: the crew record with the stop's effort level when it differs, no note; then `safety:owner-pass`: the reply's asks recorded; then `workflow:next`: its line as one owner line, no note |
+| `classic.Stop` | `manager:close-guard`, then `safety:background-guard`, then `workflow:batch`: each finding a note (below), never a block or a context; then `workflow:crew`: the crew record with the stop's effort level when it differs; then `safety:owner-pass`: the reply's asks recorded; then, which nothing waits for, `workflow:next`: its line as one owner line, no note |
 | `classic.SubagentStop` | `safety:background-guard`: its reason as the `block`, which sends the subagent back on purpose |
 | `session.end` | it deletes every `$.store` key of the ending session; then `workflow:work`: the session's work folder released, deleted when empty; then `workflow:crew`: the session's crew record ended; neither for a chat only opened, whose start still waits |
 | `tool.call` (Bash) | `BASH_GUARDS` in `hooks/mods/guards.js`: `safety:capture-guard`, then `safety:background-guard`; once the chain has answered, `safety:background-guard`'s record of a subagent's background task |
@@ -827,8 +835,11 @@
     - A compaction is no opening: its turn may go on with no new message, so the steps run at once. They run for the start that still waits, when one does.
   - **The start that waits** is the event the steps take: its `source`, `cwd` and transcript, the session a `/clear`'s start follows, and the moment of the opening.
     - `holdStart` in `hooks/mods/start.js` keeps it in the module's memory, and a copy in the session's store under `start`, which a reload of the mods reads. The opening waits for no write.
-    - It is dropped once the steps' contexts were handed on (`endStart`), so a second prompt brings none of them.
-    - A first message he interrupts, or one a hook beneath blocks, hands nothing on, so the start waits for the next one. Each step runs once (`runStep`), so that one runs only what his interrupt cut off, and brings every context.
+    - It is over once a message carried the steps' contexts (`endStart`, by the rule on what a message carries once, below), so a second prompt brings none of them.
+    - Each step runs once (`runStep`). So the prompt after one that carried nothing runs only what his interrupt cut off, and brings every context.
+  - **GitHub's part of the steps** is one of its own, `state-due`: `docs:state-check`'s two questions. No message waits for it, and its lines come with the next one (§ `docs:state-check`).
+    - A program left running (`runBeside`, above) goes on once the message was passed on, also when he interrupts the reply. His interrupt while the message's hooks still run ends it, and so does the end of the chat.
+  - Two waits for GitHub are left on a message's way: the day's heal, once a day in each repo, and the setup of a repo workkit is not set up in yet. Both write files the work then reads (§ `workflow:standards`).
   - In the hooks log each step's line names the event `SessionStart` and is written when the steps run. The opening writes none.
   - The steps' first context is the engine floor line, said on every source in a repo that opted in; it stands down with the rest elsewhere.
     - The floor is the oldest Claude Code build the hooks are proved on, the one whose ranged read (`readRange`, above) the journal tail needs. Its one home is `ENGINE_FLOOR` in `hooks/mods/engine-floor.js`.
@@ -854,12 +865,21 @@
   - Its result goes to each hook that acts on a word, `docs:checkpoint`, `workflow:feature`, `workflow:pass` and `safety:owner-pass`, and its outcome is `safety:owner-pass`'s log verdict (§ The hooks log).
   - `safety:owner-pass` writes the passes, then hands over its entry of what he approved and what still waits, the issue form under it where he orders a filing, and prints one owner line naming what his yes opened (§ `safety:owner-pass`).
   - `workflow:work` reads the session's work marker first: holding a folder, in whichever repo, it writes the marker again once it is an hour old; holding none, it hands over its line (§ `workflow:work`).
-  - `workflow:batch` runs on the folder the chat holds, its refresh first, then hands over its context line last (§ `workflow:batch`, the refresh); holding none, it runs nothing.
+  - `workflow:batch` runs on the folder the chat holds: its refresh starts beside the message, and its context line is the last (§ `workflow:batch`, the refresh). Holding none, it runs nothing.
   - `workflow:next` hands over `workkit next: <line>. ...` when a step is pending in the session's opted-in repo, else nothing (§ `workflow:next`).
   - `workflow:crew` writes the crew record when it is missing or differs (§ `workflow:crew`). The owner-word read takes the session's project root off it, so it waits for that write.
   - The last stop's notes ride every prompt, an owner prompt or a harness frame (a hand-back, a task notification), in every folder, since only an opted-in hook writes the key.
-    - When the session's `stop-notes` key holds notes, the first context entry, but for those of the start's steps, is `stopNotesContext(notes)` in `hooks/mods/turn.js`, and the key is dropped.
+    - When the session's `stop-notes` key holds notes, the first context entry, but for those of the start's steps, is `stopNotesContext(notes)` in `hooks/mods/turn.js`.
     - The entry is `[workkit, at your last stop: <note> <note> ... Act on each in this turn; never send that reply again, whole or corrected.]`, the notes joined by one space.
+  - **What a message carries once** is told only when Claude got that message. One rule says so for all of it, `carry` in `hooks/register.js`.
+    - A message he interrupts while its hooks run, and one a hook beneath blocks, never reach Claude. So what it carried stays for the next one, and once a message was passed on, each thing it carried is dropped or marked.
+    - Each such gatherer answers `{ context, over }`, `over` the drop or the mark:
+      - the start's contexts (`endStart`);
+      - the last stop's notes, but only the ones that message carried, since a stop may add one meanwhile (`changeNotes`);
+      - `docs:state-check`'s lines due;
+      - `workflow:reload-guard`'s notice and plugin lines, the owner's own lines with them;
+      - the time of `docs:checkpoint`'s order, and `workflow:feature`'s mark.
+    - Every other entry is made anew for each message, and what a prompt writes but tells nobody (the passes, the crew record, the work and refresh markers) is written whatever becomes of it.
 - **`classic.Stop`**, the row's detail:
   - No kit hook sends the main chat back after its final reply: the handler answers `next(e)` untouched, every time.
   - Each finding is one line, a note: one `$.ui.log` line the owner sees, and added to the session's `stop-notes` store key (`STOP_NOTES` in `hooks/mods/turn.js`), after any notes still held there.
@@ -867,7 +887,7 @@
   - The order is `manager:close-guard`, then `safety:background-guard`, then `workflow:batch`.
   - A stop already continued (`stop_hook_active`, read by `stopContinued`) adds no note: that turn was judged once.
   - `safety:owner-pass` records the final reply's asks, no note and no context, in every folder (§ `safety:owner-pass`, the stop).
-  - After the notes, `workflow:next` logs its line, one `$.ui.log` line and no note: nothing is held, since the next prompt reads the repo again. A stop already continued prints nothing (§ `workflow:next`).
+  - After the notes, once the stop's own part is over (`duringStop`), `workflow:next` starts: one `$.ui.log` line when it comes, and no note. The stop passes the event on without it, and one already continued starts none (§ `workflow:next`, the stop).
 - **`tool.call` (Bash)**, the row's detail:
   - The chain first stores the call's one record in the session's store (`markCall` in `hooks/mods/guards.js`), under the name `call:<tool_use_id>` (`callKey`): `{ ms, root, journals }`. No file is written for a call.
     - `ms` is the time taken when the call began, first; `journals` then holds every gh journal on the machine with its length in bytes (`journalSizes`), `[]` for an empty folder.
@@ -974,7 +994,7 @@
   - Every other handler's `.catch` passes the event on.
 - **`$.workkit`, the kit's noun.** The module's one `engine.create` hook adds `workkit` (`hooks/mods/noun.js`) beside what the steps beneath built, so a plugin beside the kit calls the kit's rules instead of copying them.
   - Each method is an event, `workkit.<method>`: one plain-data argument and the kit's own export over the same input, with no rule of its own.
-    - The answer is a string (`ghRepo`, `workFolderOf` and `codeFamily` also null, `runSaid`, `placeAt`), a boolean (`stagesCall`, `gone`, `orderCovers`, `runFailed`, `testName`, `testPath`, `parked`, `ownerOrigin`, `ownerPrompt`), word lists (`commandsIn`, `buildingRead`), or an object.
+    - The answer is a string (`ghRepo`, `workFolderOf` and `codeFamily` also null, `runSaid`, `placeAt`), a boolean (`stagesCall`, `gone`, `orderCovers`, `runFailed`, `testName`, `testPath`, `parked`, `ownerOrigin`, `ownerPrompt`), word lists (`commandsIn`, `buildingRead`), a stream with no pieces whose `result` is the answer (`runBeside`), or an object.
       - The objects: a list of writes (`writesOf`), `buildingIssues` (also null), `generatedReads`, `generated`, `runRead`, `runThrown`, `placeReads` and `place`.
     - `tempDir({ env, platform })`: the temp folder the kit keeps per-session files under (`tempDirOf`, § Platforms).
     - `sessionKey({ sessionId })`: a session id as a marker's file name, every character but a letter or a digit as `_` (`sessionKey`).
@@ -1009,11 +1029,15 @@
       - `runThrown` is a run that threw (could not start, or outlived its timeout) as the kit reads one, the engine's own `run` included (`thrownRun`): exit 1, not started, the message its stderr;
       - `runRead` is a run as the kit reads one, the engine's own `run` included: a cut stdout is a failed run, exit 1, its stderr the line naming the cut, so it is never named `<argv>: 0`;
       - `runFailed` is whether a run failed as the kit reads one (`failed`: it did not start, exited past 0, or its stdout came back cut), and `runSaid` the line naming it.
+    - `runBeside({ argv, cwd, env, timeoutMs })`: a program nothing waits for, 30 seconds unless `timeoutMs` says else. It is no rule but the kit's own way to leave one running (`runBeside` in `hooks/engine.js`, above).
+      - It answers a stream with no pieces, whose `result` is the run: `for await (const _ of child);`, then `await child.result`. One that could not start or was still going at its limit comes as `runThrown` answers it.
+      - No method of the noun has a `$`, and the engine lets a module keep none, so `hooks/register.js` answers it in a hook on its event, `workkit.runBeside`.
+      - A plugin seated above the kit's tier reaches no hook of the kit's, so it gets no run.
     - `testName({ path })`, `testPath({ path })` and `codeFamily({ path })`: whether a path is a test file by name, a test file at all (by name, or under a `test/`, `tests/` or `__tests__/` folder), and a code file's comment family, `js`, `hash` or null (`isTestName`, `isTestPath` and `codeFamily` in `hooks/mods/test-reminder.js`).
     - `ownerOrigin({ origin })` and `ownerPrompt({ text, origin })`: whether a prompt's origin can be the owner's, and whether a submitted prompt is his, `origin` null when none was seen (`isOwnerOrigin` and `isOwnerPrompt` in `hooks/mods/frame.js`, § Owner words).
     - `unwrapped({ text })`: the prompt with every block wrapped in a tag pair taken out, the innermost first, until nothing changes (`unwrapped` in `hooks/mods/frame.js`).
   - `env` holds the variables the rules read, as the caller read them, each a string or absent: `WORKKIT_USER_DIR`, `HOME`, `USERPROFILE`, `TMPDIR`, `TMP`, `TEMP`, `LOCALAPPDATA`, for `ghHostsPath` `GH_CONFIG_DIR`, `XDG_CONFIG_HOME` and `APPDATA`, and for `ghRepo` `GH_HOST` and `CLAUDE_CODE_REMOTE`. `platform` is `win32` on Windows, any other string elsewhere.
-    - The noun reads no variable and touches no `$`, so it answers the same in every environment.
+    - The noun reads no variable and touches no `$`, so it answers the same in every environment, but for `runBeside`.
   - The paths and rules behind it are the kit's own and may change; the noun follows them, since each method only calls the export that holds the path, the name or the rule.
   - One export is a contract of its own: a program no `$` reaches, such as a scheduled job outside any session, loads `tempDirOf(env, platform)` from `hooks/mods/markers.js` by path, through the kit's engine link, to find its marker folder.
     - That export's file, name and form are held like a noun method's; a change to any of them is a change to this contract.
@@ -1038,7 +1062,7 @@
     - and the terminal questions and the spinner (`askYes` and `openUrl` in `workflow/lib/flows.js`, the spin's and the poll's frames in `workflow/lib/spin.js`).
   - The prompt shape (`hooks/mods/frame.js`, with `hooks/mods/grant.js` beside it) and the manager config and model tier (`hooks/mods/manager.js`) have no shell side.
 - **State.**
-  - Per-session state lives in `$.store` under `workkit:<session_id>:` (`start`, `test-reminder`, `checkpoint`, `feature`, `reload-guard`, `plugins-in-use`, `stop-notes`, one `background:<task id>` per recorded task, and one `call:<tool use id>` per Bash call until its after-call read).
+  - Per-session state lives in `$.store` under `workkit:<session_id>:` (`start`, `test-reminder`, `checkpoint`, `feature`, `reload-guard`, `plugins-in-use`, `stop-notes`, `state-due`, `open-issues`, one `background:<task id>` per recorded task, and one `call:<tool use id>` per Bash call until its after-call read).
   - `session.end` drops it.
   - A few things live in the module's own memory, and a reload of the module forgets them:
     - the session a `/clear`'s start follows (`startFollows` in `hooks/mods/work-hook.js`, § `workflow:work`, the take), which the next prompt brings back;
@@ -1060,7 +1084,7 @@
   - `CLAUDE_CODE_REMOTE` (the cloud session flag the setup pester reads);
   - `GH_HOST`, `GH_CONFIG_DIR`, `XDG_CONFIG_HOME` and `APPDATA` (the hosts gh knows and its config folder, for `ghRepoSlug`, § Platforms);
   - and `PATH`, which `classic.SessionStart` sets again through `$.env.set` with the `git` shim's folder first.
-  - `claude plugin validate .` lists them, with the thirteen events (`engine.create` among them), every `$` call and the noun the module adds (`adds to $: workkit`).
+  - `claude plugin validate .` lists them, with the fourteen events (`engine.create` among them), every `$` call and the noun the module adds (`adds to $: workkit`).
   - Each folder the shell spelled (`TMPDIR`, `/tmp` when unset, `WORKKIT_USER_DIR`, `WORKKIT_CLAUDE_HOME` and `HOME`) is read as the folder Git Bash means by it (`shellEnvOf` in `hooks/mods/markers.js`).
     - On Windows `/tmp/<rest>` is the Windows temp folder plus the rest: the first native `TMP` or `TEMP`, else `%LOCALAPPDATA%\Temp`.
     - On Windows `/c/<rest>` is `C:/<rest>`.
@@ -1160,9 +1184,10 @@
   - Outside a repo the pester is all it says.
 - A missing `standards.js` (`workflow engine not found at <engine>/standards.js`) or unreadable `labels.json` is a broken install, said once, only for a repo whose settings said yes.
 
-### `docs:state-check`: the start's steps + PostToolUse
+### `docs:state-check`: the start's steps, UserPromptSubmit + PostToolUse
 
-- Announces, at a chat's first message (the start's steps, § The hooks module), open `status:inbox` issues, open issues out of the issue format, a non-empty `.workkit/capture.md`, a repo `CLAUDE.md`, and an AGENTS.md that breaks its budget.
+- Announces what the disk says at a chat's first message (the start's steps, § The hooks module): a non-empty `.workkit/capture.md`, a repo `CLAUDE.md`, and an AGENTS.md that breaks its budget.
+- Announces what GitHub says with the message after it: open `status:inbox` issues, and open issues out of the issue format. A count still fresh in its cache comes with the first.
 - A repo `CLAUDE.md` is announced with the one fix its shape calls for (the spec § Repo docs).
   - Pointer only (every non-blank line the bare `@AGENTS.md`) says delete it with `git rm`.
   - Content with no `AGENTS.md` beside it says `git mv CLAUDE.md AGENTS.md`.
@@ -1179,17 +1204,23 @@
   - It names the rule and says `docs:board-guard` bounces writes until it fits.
   - The limits and the measurement are the ones board-guard reads: `AGENTS_MAX_LINES`, `AGENTS_MAX_BYTES` and `agentsBudget` in `hooks/mods/board-guard.js`.
   - They count in BYTES, the same unit board-guard uses.
-- The inbox count and the look are its two network calls, made at once.
+- The inbox count and the look are its two network calls, made at once, beside the message: a step of their own, `state-due`, which nothing waits for.
+  - Once both are answered, the session's store holds under `state-due` that their lines are due: `{ cwd, isCounted, format }`. With no line to bring it holds nothing.
+  - Each message looks there as it comes in, before the start's steps run, so a first message never brings its own. While GitHub has not answered, the lines wait for a later one.
+  - The entry says the count its cache has at that moment (`stateDueGather`), however old, since no message told it yet. So a chat that emptied the inbox meanwhile is told of none.
+  - His interrupt while they are out ends both, and the next message asks again. A message that never reached Claude leaves the lines for the next (§ The hooks module, what a message carries once).
+  - A compaction asks the same way, and its lines come with the next message. A chat opened again drops what an earlier opening left there.
   - Both ask the repo of the folder's origin (`repoSlug` in `hooks/mods/optin.js`), since in a fork clone `gh`'s own pick is the upstream; a folder whose origin names none leaves the pick to `gh`.
-  - The count is `stageList` at `status:inbox` (`hooks/mods/gh.js`) through `$.process.run` with a 5-second limit, asked only in an opted-in repo, which the setup already found.
+  - The count is `stageList` at `status:inbox` (`hooks/mods/gh.js`) through the io's `runBeside` with a 5-second limit, asked only in an opted-in repo, which the setup already found.
   - A `gh` that is missing, fails or runs out of time is a silent skip.
   - The count is cached about 30 minutes per repo (`inboxCacheDir`, one file per session folder), silence and a non-empty count alike, so a session inside the window makes no `gh` call.
 - A gh call that changes an inbox count empties every cached count, so the next chat's first message asks GitHub again.
   - It is the hook's guard on the chain after a Bash call (`inboxGuard` on `POST_BASH_GUARDS`, after `workflow:batch`), reading the chat's own gh journal lines (`facts.lines`): an edit adding or removing `status:inbox`, or a close, reopen, transfer or delete.
     - Another chat's write needs nothing here: that chat empties the same counts.
   - Every count, not one repo's: a count is kept per session folder, which a journal line's folder need not be, and an emptied count costs one `gh` read at the next chat's first message.
+  - A count this chat asked for before such a call, and heard after it, is not kept.
   - A count that cannot be emptied keeps its window. The guard never blocks and adds no context.
-- **The look** finds the open issues out of the issue format, one written on GitHub's own page above all, and hands them to the chat at its first message, with no word of the owner's.
+- **The look** finds the open issues out of the issue format, one written on GitHub's own page above all, with no word of the owner's. A chat's first message starts it, and the next one hands the chat what it found.
   - It reads one page of the repo's open issues, the 100 changed last (`changedIssuesArgv` in `hooks/mods/gh.js`), under the count's 5-second limit and in an opted-in repo alone. An issue touched on GitHub moves to the top of that page.
   - One look for each session folder in 30 minutes. Its mark (`lookDir`) is written before the read, so a chat first written in meanwhile reads nothing and is told nothing; a read with no answer, and the owner's interrupt, empties it, so the next chat or message looks again. A later prompt and a Bash call never look.
   - It names an open issue that lacks what is due at filing, but not:
@@ -1202,7 +1233,8 @@
   - Two chats handed the same issue: the second landing is refused, since the issue changed after its `--read-at`.
   - A look that breaks costs its own line alone, one debug log line naming why.
   - The logic is `rewriteDue(issue)` and `lookLine(issues)` in `hooks/mods/format-look.js`. `hooks/register.js` alone loads that file and hands `lookLine` to the gatherer, so the daily cleanup, which loads `state-check.js`, loads no look.
-- The logic is `stateCheckContext(facts)`, `inboxCount(stdout)`, `inboxGuard(facts)` and the step's gatherer `stateCheckGather(io, env, cwd, lookLine)` in `hooks/mods/state-check.js`.
+- The logic is `stateCheckContext(facts)`, `inboxCount(stdout)`, `inboxGuard(facts)`, the step's gatherer `stateCheckGather(io, env, cwd, lookLine)` and the message's, `stateDueGather(io, env)`, in `hooks/mods/state-check.js`.
+  - The first answers `{ context, ask }`: the disk's entry, and the function that puts the two questions.
   - The capture count is `unfiledCount` in `hooks/mods/change-tracker.js`, the change tracker's own.
 
 ### `workflow:reload-guard`: SessionStart, the start's steps + UserPromptSubmit
@@ -1215,7 +1247,7 @@
 - Injects one line when they change.
   - Skill bodies and engine edits are already live, so only these need `/reload-plugins`.
   - A prompt in a session with no stamp re-stamps silently.
-- Each change nags once: the record keeps the fingerprint last told.
+- Each change nags once: the record keeps the fingerprint last told, a message that never reached Claude counting as none (§ The hooks module, what a message carries once).
 - It saves, per plugin in use, its text as the chat opened, and each prompt compares it with the one of now.
   - The opening keeps which plugins are in use, by file reads alone (`plugins-in-use` in the session's store). The first message makes their texts of it (`reloadPluginsGather`), before its own compare, so a release pulled in between is told.
   - The plugins in use are what Claude Code keeps, no list by hand:
@@ -1227,7 +1259,7 @@
   - A plugin's text is its distinct versions, then its folders' distinct tags, each part sorted so a reordered record is no change, joined by `, `; a plugin with no text is left out.
   - The logic is `pluginsInUse`, `pluginStamp` and `pluginNotices` in `hooks/mods/reload-guard.js`.
 - Each changed plugin is one line, `<plugin> updated from <old> to <new> since this session started: restart to load it.`
-  - The agent gets it in the hook's one context entry, after the workkit notice when both fire; the owner gets it as one `$.ui.log` line led by the hook's name, `workflow:reload-guard: <plugin> updated from ...`.
+  - The agent gets it in the hook's one context entry, after the workkit notice when both fire; the owner gets it at the same moment as one `$.ui.log` line led by the hook's name, `workflow:reload-guard: <plugin> updated from ...`.
   - The record (`{ stamp, notified, plugins, told }`) keeps the text last told per plugin, so each change is told once and a further change again.
   - A plugin in use at the opening and not now, or new since then, is not told.
 
@@ -1311,7 +1343,7 @@
 - Stands down outside an opted-in repo, where the read skips `compact`.
 - A fire injects one instruction: run the `workkit:checkpoint` skill before anything else in the turn, then answer the line.
   - What the skill does with the chat is its own home, [`skills/checkpoint/SKILL.md`](../skills/checkpoint/SKILL.md).
-- The session's `workkit:<session_id>:checkpoint` key holds the time of the last fire.
+- The session's `workkit:<session_id>:checkpoint` key holds the time of the last fire Claude got (§ The hooks module, what a message carries once).
   - The second fire in a session asks for a DELTA instead, naming the time the instruction was last issued.
   - So the second run files only what has been spoken since.
   - A payload with no session id gets the full line and writes no marker.
@@ -1331,7 +1363,7 @@
 - A fire injects one instruction: load the `workkit:feature` skill before working the issue.
   - The build procedure itself is the skill's own home, [`skills/feature/SKILL.md`](../skills/feature/SKILL.md).
 - The session's `workkit:<session_id>:feature` key makes every later prompt in the session silent: the read skips `issue` once it is set, so no model is asked about it.
-  - The skill is already in context, and a compaction summary keeps the skills invoked.
+  - It is set once Claude got a fire (§ The hooks module, what a message carries once). The skill is then in context, and a compaction summary keeps the skills invoked.
   - A fire on a read the reader gave no answer to writes no marker, so a fire nobody confirmed (`port 8080` while the model cannot be reached) never spends the session's one load, and a later `do 215` can still be read.
   - A payload with no session id gets the full line every time and writes no marker.
 - It never blocks a prompt.
@@ -2949,10 +2981,10 @@
   - A read of a plan needs no lock, since every write is a whole file put in place by a rename. So the prompt's line and the stop check read the plan in the engine.
 - **The program** is `workflow/batch/feed.js`, the kit's program the hook runs, never a verb. The hook writes no plan.
   - The hook runs it once from the work folder's repo root, as `workflow:snapshot` runs its engine file: `node <engine>/batch/feed.js '<request>'`, the engine `WORKKIT_ENGINE_DIR` or the plugin's own `workflow/`.
-    - Its `timeoutMs` is the caller's: 600 seconds after a Bash call, `LINE_RUN_MS` (8 seconds) at a prompt's refresh and for a `line`.
+    - Its `timeoutMs` is the caller's: 600 seconds after a Bash call, `BESIDE_RUN_MS` (30 seconds) for a prompt's refresh, which nothing waits for, and `LINE_RUN_MS` (8 seconds) for a `line`.
   - The request is one JSON argument, `{ op, folder, session, events?, n?, id? }`: `folder` the work folder the chat holds (`workFolderAt`), `session` the session id or null, read by `events` and `line`.
     - Each of `events` is `{ repo, number, kind, session, ms }`, `ms` a whole number above 0. One that lies ahead of the machine's clock is taken as now, so it never clears the other issues' stamps.
-    - A request that reads but for an event with no `ms` comes from a chat holding hooks from before events had one: exit 2, nothing written, and in place of the usage line `this chat runs older hooks, which send no time with a move; type /reload-plugins in it`.
+    - A request that reads but for an event with no `ms` comes from a chat holding hooks from before events had one: exit 2, nothing written, and in place of the usage line `this chat runs older hooks, which send no time with a move; type /reload-plugins in it` (`oldHooks` in `workflow/lib/say.js`).
   - `op: events` (after a Bash call): the events move the session's plan, `folder`'s, under the lock, less each claim another work folder's plan holds, those plans read under the same lock; then it is caught up when it lists the issue of a `park` event, or of a `claim` event it listed before the events (feed one, below).
     - One of those plans that does not read fails the run, nothing written: its last stderr line, `batch: the batch plan at <path> does not read: <why>` (`plansOf`), is the owner line.
     - A claim is placed under the repo's `batch.maxSize` alone (`claimCap` in `workflow/batch/lib.js`), so with a `claim` among the events a `maxSize` that is not a whole number above 0 fails the run the same way, naming the key, and a bad `maxBatches` never does.
@@ -2965,15 +2997,16 @@
   - It refuses a work folder whose repo has not opted in: one line, exit 1, nothing made or written there. A request that does not read is its usage line and exit 2.
   - A run that exits non-zero, cannot start, answers no JSON or passes its limit is one `$.ui.log` line for the owner: `workflow:batch: the plan was not updated (<the program's last stderr line>)`, or `the session's batch list was not updated` for a `line`.
     - Nothing of it throws into the hook's step.
-- **The refresh**: a prompt brings the plan up to GitHub when the last refresh is more than ten minutes old, so a label changed on GitHub's site shows with no new session.
+- **The refresh**: a prompt starts it when the last one is more than ten minutes old, and nothing waits for it. It brings the plan up to GitHub, so a label changed on GitHub's site shows with no new session, one message later.
   - The refresh marker (`batchFreshPath(folder, home)` in `hooks/mods/markers.js`, one per work folder) holds the time in milliseconds the hook last started `start` for that plan, at a prompt.
   - A prompt of a chat holding a work folder runs `start` when the refresh marker is absent, unreadable or more than `REFRESH_MS` (600000, in `hooks/mods/batch-hook.js`) older than the prompt's time and the plan is not empty.
     - An empty plan (no file, a blank one, or no batches) has nothing to catch up: it runs no `start`, writes no marker and gets no batch context line.
     - It writes the marker with the prompt's time first, so a chat's prompts close together run it once.
     - A chat that took over a folder may run it beside the marker another chat left; the second finds nothing to change.
-    - It waits for the run up to `LINE_RUN_MS`, in `hooks/mods/work-hook.js`, the limit of every run behind a line of the prompt, then reads the plan again: the prompt's line is the plan as the run left it.
-    - A run that fails or passes the limit is the program's one owner line (above), and the prompt's line is the file as it stands. Nothing is started and left running.
-    - The run's notes are owner lines, one each.
+    - The prompt's line is the plan as it stands, and the next message's the plan as the run left it. The run goes on beside the turn, up to `BESIDE_RUN_MS` in `hooks/mods/runs.js`.
+    - A run that moves the plan during a reply may cost one note on a missing batch line. That is rare, since each chat's own moves reach the plan at once.
+    - A run that fails or passes the limit is the program's one owner line (above).
+    - The run's notes are owner lines, one each, said as they come.
     - A plan that does not read is not empty (`planOrNull`), so a stale marker runs `start` and its note says why; the prompt then has no batch context line. A fresh marker reads the plan once per prompt.
     - So a plan whose last issues shipped empties with no new session.
     - A session's first prompt runs it once the marker is past `REFRESH_MS`, as after a long idle; one opened within ten minutes of another chat's refresh of the same plan runs nothing then.
@@ -3221,23 +3254,33 @@
 - **The line**: `Next: <first pending stage>`, then `, then <the later ship stages the repo has>`, then `, then <the first pending work stage>`. A work stage that leads stands alone. Nothing pending is no line.
   - So `Next: commit (4 files changed), then push, release, then build batch 2 (naming pass)`, `Next: push (2 commits), then release`, `Next: build batch 2 (naming pass)`, `Next: plan a batch from 5 open issues`, `Next: plan a batch from 5 open issues (2 high priority)`.
   - A repo with no `origin` has no push anywhere in the line: `Next: commit (1 file changed), then release`.
-- **The open issues** come from one GitHub list asked each time the line is made, and no file keeps a copy: `stageList` with no stage (`hooks/mods/gh.js`), `gh issue list --repo <repo> --state open --limit 1000 --json number,labels`. A batch in hand comes before the plan step, so the list is asked only with none.
-  - The repo is the one gh acts on from the root (`ghRepoSlug`), and the call is bounded by `GH_TIMEOUT_MS` (`hooks/mods/gh.js`), or by `WORKKIT_GH_TIMEOUT` where a program makes it.
+- **The open issues** come from one GitHub list each stop asks: `stageList` with no stage (`hooks/mods/gh.js`), `gh issue list --repo <repo> --state open --limit 1000 --json number,labels`. A batch in hand comes before the plan step, so the list is asked only with none.
+  - A message never asks. It counts what its chat's last stop heard, which the session's store holds under `open-issues`: `{ root, open }`, `root` the repo it was heard in, `open` as the program answers it (below).
+    - `open` is null where GitHub gave no answer, a batch in hand made the stop ask nothing, or the run failed. With that, with a list heard in another repo, or before the first stop, the message's line names no batch to plan.
+    - A chat opened again has heard none: the opening drops what an earlier stop left there.
+  - The repo is the one gh acts on from the root (`ghRepoSlug`). The call has 20 seconds (`HEARD_MS` in `workflow/ship/next.js`, `BESIDE_RUN_MS` less ten for the program's own reads), or `WORKKIT_GH_TIMEOUT`.
   - The issues at `status:inbox` or `status:specced` (`issuesAt`) are the ones counted, less the ones a batch of any work folder's plan holds now (`plansOf` in `workflow/work/lib.js`), so a `workkit batch add` shows at once.
     - The same list's labels give the high count: the counted ones that carry `priority:high`.
     - Every plan is read only once a list came back; one that does not read fails the program, `next: the batch plan at <path> does not read: <why>`, never a count that takes its issues for unplanned.
   - A repo gh names none for, a gh that fails, is not signed in or gives no answer within the bound, and an answer that does not parse leave the plan step out of the line; the program still exits 0, since each is an outside condition.
-- **The program**: `workflow/ship/next.js`, run as `node <engine>/ship/next.js [<work folder>]` from the repo the chat's lines come from (§ `workflow:work`, the gate) within `LINE_RUN_MS`, handed the work folder the chat holds (`workFolderAt`), none for a chat holding none, since the in-process hooks load no `workflow/` file.
-  - It reads the state through the ship's own reads, the origin, the folder's plan (`readPlan` in `workflow/batch/lib.js`), the open issues gh lists and, with a list, every work folder's plan, and prints `nextLine` of it.
-  - It prints the line, or nothing, and exits 0; a root package.json that does not parse is `next: the root package.json of <root> does not parse as JSON` on stderr (`unparsedRoot`), exit 1, and any other failure `next: <its message>`, exit 1.
+- **The program**: `workflow/ship/next.js`, since the in-process hooks load no `workflow/` file. The hook runs it as `node <engine>/ship/next.js '<request>'` from the repo the chat's lines come from (§ `workflow:work`, the gate), through the feed programs' one runner (`runFeed` in `hooks/mods/work-hook.js`).
+  - A message's run has `LINE_RUN_MS` (8 seconds). A stop's has `BESIDE_RUN_MS` (30 seconds, `hooks/mods/runs.js`), since nothing waits for it and a busy computer passes the eight.
+  - The request is one JSON argument, `{ folder, open }`: `folder` the work folder the chat holds (`workFolderAt`), null for none; `open` the open issues to count, null for none heard. With `open` left out it asks GitHub, as the stop does.
+  - The answer is one JSON line, `{ line, open }`: the line, null with nothing pending, and the open issues it counted by, `{ repo, numbers, high }`, null for none. `numbers` are the ones at `status:inbox` or `status:specced`, `high` those of them at `priority:high`.
+  - It reads the state fresh each time: the ship's own reads, the origin, the folder's plan (`readPlan` in `workflow/batch/lib.js`) and, with open issues to count, every work folder's plan.
+  - A request that does not read is its usage line, exit 2.
+    - One that is a bare work folder, or nothing, comes from a chat holding older hooks: exit 2, and in place of the usage line `this chat runs older hooks, which hand over no request; type /reload-plugins in it`.
+  - A root package.json that does not parse is `next: the root package.json of <root> does not parse as JSON` on stderr (`unparsedRoot`), exit 1, and any other failure `next: <its message>`, exit 1.
   - The prompt and the stop run the same engine, `WORKKIT_ENGINE_DIR`'s when it is set (`engineDirOf`).
-- **The prompt**: the context entry, `workkit next: <line>.` followed by the nudge, decision and planning rules, worded in `nextContext` in `hooks/mods/stages.js`. The program runs once the batch refresh is over, and at a first message the day's heal too, since both write files it reads.
+- **The prompt**: the context entry, `workkit next: <line>.` followed by the nudge, decision and planning rules, worded in `nextContext` in `hooks/mods/stages.js`. At a first message the program runs once the day's heal is over, since the heal writes files it reads.
   - Which issues a planned batch starts from and takes in: [`project-state.md`](project-state.md) § Queue semantics, the Batches bullet.
   - The decision rule has the agent word the question so that a plain yes means choice `a.`. The stop records its choices as asks, so his yes or his letter opens the step (§ `safety:owner-pass`).
   - No line, or a run that failed, is no entry.
-- **The stop**: at the manager's `classic.Stop`, after the notes, one `$.ui.log` line, the line itself. It is no note: nothing is held for the next prompt, which reads the repo again.
-  - A stop already continued (`stopContinued`) prints nothing, as it adds no note.
-  - A program that fails prints `workflow:next: the next step was not read (<its last stderr line, or "the program exited <code>">)` instead.
+- **The stop**: at the manager's `classic.Stop`, after the notes, one `$.ui.log` line, the line itself. It is no note, since the next prompt reads the repo again: that prompt gets the open issues alone.
+  - The program starts once the stop's own part is over, the part a message he sends waits for (`duringStop`), and nothing waits for it. The stop passes on, and the line is printed when it comes, under a message he sent meanwhile too.
+  - What it heard is kept as the line comes, for the message after. A stop that a later one overtook keeps nothing and prints nothing, since the later one's answer is the newer.
+  - A stop already continued (`stopContinued`) prints nothing, as it adds no note. It asks nothing, so it overtakes no stop: the line of the reply that was sent back still comes.
+  - A program that fails prints `workflow:next: the next step was not read (<its last stderr line, or "the feed program exited <code>">)` instead.
 - **Unchanged**: `workkit ship` and its stages, what opens each, and the owner words. "ship" (or "release", § Owner words) still runs every step the repo has, the deploy included; `agent:ok` never opens a deploy (§ `safety:owner-pass`).
 - **The gate**: § `workflow:work`, the gate; where it gives no repo it adds nothing, and its fire in the hooks log is `stood-down`.
 - The logic is plain functions: `nextPromptGather` and `nextStopGather` in `hooks/mods/next.js`, `PIPELINE`, `nextLine` and `nextContext` in `hooks/mods/stages.js`.

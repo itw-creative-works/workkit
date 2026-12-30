@@ -1,7 +1,7 @@
 // workflow/lib/say.js: the one-line stderr writer the kit's Node commands share,
 // its stdout twin, how a child process ended or why it failed, phrased for such a line,
-// and the wait until a stream has handed on what was written to it.
-// Usage: const { sayAs, writeErr, writeOut, endOf, errLine, lastErrLine, drained } = require('../lib/say');
+// the line for a call of a chat's older hooks, and the wait until a stream has handed on what was written to it.
+// Usage: const { sayAs, oldHooks, writeErr, writeOut, endOf, errLine, lastErrLine, drained } = require('../lib/say');
 
 const fs = require('fs');
 const { pause } = require('./pause');
@@ -48,6 +48,14 @@ const writeOut = (text) => writeFd(1, text);
  * @returns {(text: string) => void}
  */
 const sayAs = (prefix) => (text) => writeErr(`${prefix}: ${text}\n`);
+
+/**
+ * What a program of the hooks says to a call only a chat that loaded older hooks makes, since they run until it reloads
+ * them. The owner reads it in the hook's own line on the failed run.
+ * @param {string} what - what those hooks do, after `which`
+ * @returns {string}
+ */
+const oldHooks = (what) => `this chat runs older hooks, which ${what}; type /reload-plugins in it`;
 
 /**
  * How a `spawnSync` child ended: `exited <code>`, `did not finish (<signal>)`,
@@ -97,5 +105,5 @@ const drained = (stream) => new Promise((resolve) => {
 });
 
 module.exports = {
-  sayAs, writeErr, writeOut, endOf, errLine, lastErrLine, drained,
+  sayAs, oldHooks, writeErr, writeOut, endOf, errLine, lastErrLine, drained,
 };

@@ -74,7 +74,7 @@
     - A cloud session is always on its own `claude/<name>` branch, so `workkit ship` takes the branch path: its `push` pushes that branch, and its `merge` stage opens the PR through `pr list` and `pr create`, waits for the PR's run, and merges it with `pr merge --merge --delete-branch`.
     - After the merge the session fast-forwards its own branch to the default branch (`git pull --ff-only origin <default>`), so a second ship pushes there again.
   - `gh api` on a REST route works as it does anywhere.
-    - So the look for issues out of the format at a chat's first message, one page of the repo's issues over REST, runs there too ([`hooks.md`](hooks.md) § `docs:state-check`).
+    - So the look for issues out of the format that a chat's first message starts, one page of the repo's issues over REST, runs there too ([`hooks.md`](hooks.md) § `docs:state-check`).
   - A session's built-in GitHub tools file and edit issues around `gh`, so one that names a repo with workkit is refused and sent back to `gh issue create` or `gh issue edit` ([`hooks.md`](hooks.md) § `safety:spec-guard`).
   - Every verb the shim passes to the real gh gets the clone's repo as `GH_REPO`.
     - So `repos/{owner}/{repo}` placeholders and `gh run list` name the clone's repo, whatever host its proxy origin names.

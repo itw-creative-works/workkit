@@ -31,6 +31,45 @@ export function stopNotesContext(notes) {
   return `[workkit, at your last stop: ${notes.join(' ')} Act on each in this turn; never send that reply again, whole or corrected.]`;
 }
 
+// Each change of the held notes, made one after the other, since a stop may add one while a prompt drops those it carried.
+let changes = Promise.resolve();
+const changeNotes = (io, change) => {
+  changes = changes.then(async () => {
+    const left = change((await io.storeGet(STOP_NOTES)) ?? []);
+    await (left.length > 0 ? io.storeSet(STOP_NOTES, left) : io.storeDrop(STOP_NOTES));
+  });
+  return changes;
+};
+
+// The held notes less the carried ones, each taken out once, so the same finding of a later stop stays.
+const notesLeft = (held, carried) => carried.reduce((left, note) => {
+  const at = left.indexOf(note);
+  return at === -1 ? left : left.toSpliced(at, 1);
+}, held);
+
+/**
+ * A stop's notes: each one owner line, then held after any still there, for the next prompt to carry.
+ * @param {{storeGet: function, storeSet: function, storeDrop: function, log: function}} io the engine calls (`ioOf`),
+ *   their store the session's
+ * @param {string[]} notes the stop's findings, [] for none
+ */
+export async function holdStopNotes(io, notes) {
+  if (notes.length === 0) return;
+  for (const note of notes) io.log(note);
+  await changeNotes(io, (held) => [...held, ...notes]);
+}
+
+/**
+ * The held notes as a prompt's entry (stopNotesContext), an owner prompt's and a harness frame's alike.
+ * @param {object} io holdStopNotes's
+ * @returns {Promise<{context: string, over: () => Promise<void>}|null>} `over` drops the notes this prompt carried; null for none
+ */
+export async function stopNotesGather(io) {
+  const notes = await io.storeGet(STOP_NOTES);
+  const context = stopNotesContext(notes);
+  return context && { context, over: () => changeNotes(io, (held) => notesLeft(held, notes)) };
+}
+
 // Whether a transcript row is an owner prompt: a user entry with text, carrying no tool results, that
 // Claude Code did not deliver itself.
 const isOwnerRow = (message, isSystem) => message.role === 'user'

@@ -69,6 +69,8 @@ export const workkit = {
   runThrown: async ({ message }) => thrownRun(message),
   runFailed: async ({ run }) => failed(run),
   runSaid: async ({ argv, run }) => runSaid({ argv, run }),
+  // Only its place on the noun: a program takes a `$`, which none of these has, so register.js answers this one's event.
+  async* runBeside() {},
   testName: async ({ path }) => isTestName(path),
   testPath: async ({ path }) => isTestPath(path),
   codeFamily: async ({ path }) => codeFamily(path),

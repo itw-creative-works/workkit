@@ -19,6 +19,7 @@ const PATTERNS = [
   { name: 'C:\\', re: /C:\\/i },
   { name: '~/Developer/', re: /~\/Developer\//i },
   { name: '.dotfiles', re: /\.dotfiles/i },
+  { name: '<owner>/dotfiles', re: /[\w-]\/dotfiles\b/i },
 ];
 
 // Every violation in one file's text, as `path:line: pattern`.

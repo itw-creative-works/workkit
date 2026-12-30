@@ -47,6 +47,7 @@ npm i -D workkit-core
 - The suites that run side by side, the parallel wave, start by how long each last took, the longest first, a suite with no time before them all. At `--pool=1` the order is by name.
   - A suite's block prints whole as soon as it ends, under its name and its time, `▶ test/x.test.js (1.2s)`. The failures and the skipped cases below the totals are listed by suite name.
   - Each run keeps the times of its suites, and of its workspace packages by their folders, in `~/.cache/workkit/test-times/<package name>.json` (the folder's name where there is none), one write at its end. A run under `--filter` writes none, and one with `WORKKIT_TEST_SHARE=off` neither reads nor writes them.
+    - Nor does one in a folder `mkTmp` made, unless a named package is in it.
     - It keeps those of the runs it goes on from too, one in cloud sessions included (`WORKKIT_TEST_DONE`, below). A red suite or package keeps none, so its older time stands.
     - Beside them it keeps how many cases each suite had when it last ran whole and green, by which a run in cloud sessions finds one that only this computer has.
 - A suite named `*.serial.test.js` (`.mjs` and `.cjs` too) runs alone, after the parallel wave: the serial suites run one at a time, in sorted order, whatever the width `--pool` sets.

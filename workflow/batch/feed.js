@@ -8,7 +8,7 @@
 // one the plan's line printed (blankLine), and writes no plan. Its answer is one JSON line.
 // Usage: node feed.js '{"op":"events"|"start"|"line","folder":"<work folder>","session":"<id>"|null,"events":[{"repo","number","kind","session","ms"},...],"n":<n>,"id":"<id>"|null}'
 
-const { sayAs, writeOut } = require('../lib/say');
+const { sayAs, oldHooks, writeOut } = require('../lib/say');
 const { optedIn } = require('../lib/settings');
 const {
   claimCap, changePlan, unchanged, notOptedIn, blankLine, catchUpPlan,
@@ -27,9 +27,8 @@ const say = sayAs('batch');
 // Whether a value is an id, a session's or a batch's, or null for none.
 const isId = (value) => value === null || (typeof value === 'string' && value !== '');
 
-// The line for an event with no time, which the hooks a chat loaded before events had one still send: an old move
-// would read as a new one. The owner reads it in the hook's `workflow:batch: the plan was not updated (...)`.
-const OLD_HOOKS = 'this chat runs older hooks, which send no time with a move; type /reload-plugins in it';
+// The line for an event with no time, by which an old move would read as a new one.
+const OLD_HOOKS = oldHooks('send no time with a move');
 
 // Whether a value is an event as journalEvents gives one, its time judged where it has one (isUntimed).
 const isEvent = (event) => isStamp({ ms: 1, ...event }) && KINDS.includes(event.kind) && isId(event.session);

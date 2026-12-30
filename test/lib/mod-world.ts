@@ -10,7 +10,9 @@ import { workFeedRun } from './mod-work.ts'
 import { ok, touchedGit, commitGit, checkAttr } from './mod-git.ts'
 import { pauseOf, worldClock } from './mod-clock.ts'
 import { isLook, lookAnswer } from './mod-format.ts'
+import { PASS_PROGRAM, requestOf, feedAnswer, nextRun, answersPrograms } from './mod-programs.ts'
 
+export { feedAnswer, feedRequests, nextAnswer, nextRequests, passRequests } from './mod-programs.ts'
 export { MODELS, OPT_IN_SHAPES, DEFAULTS, row, SESSION_NOW, daysBefore, briefMarker, ghEntry, journalText, planIssue, planBatch, ghView, SID, issueLink, readerReply, BROKEN, faultLine } from './mod-fixtures.mjs'
 
 // hooks/manager/resources/ladder.json, the fields the module reads; the test
@@ -41,9 +43,6 @@ const KIT_DEFAULT: Record<string, string> = {
   'workflow/changelog/lint.js': '// linter\n',
   'docs/project-state.md': '# project state\n',
 }
-
-// The program safety:owner-pass runs for an owner prompt's passes and for a stop's asks.
-const PASS_PROGRAM = '/workflow/identity/pass-write.js'
 
 // The most bytes one engine read answers.
 const READ_MAX = 4 * 1024 * 1024
@@ -76,7 +75,7 @@ const gitTime = (text: string) => 1000 * Number(/^@?(\d{9,10})(?:\.\d+)?(?: \+00
   ?? (/(?:Z|[+-]\d\d:?\d\d)$/.test(text) ? Math.floor(Date.parse(text) / 1000) : NaN))
 
 /**
- * Registers the world on `on` and hands back its state: `files` (path to text), `mtimes`, `store`, `calls` (each process.run
+ * Registers the world on `on` and hands back its state: `files` (path to text), `mtimes`, `store`, `calls` (each process.run's and process.spawn's
  * argv and init), `fsOps` (each fs read and write, in order, with `runs`, the count of `calls` before it), `logs`
  * ($.ui.log lines), `spawned` (what reached the spawn), `reached` (each classic event past the module), `messages`
  * ($.session.messages(), `opts.messages`: `row` rows). `opts.links`: link to target, every read goes through it, a resolving
@@ -89,7 +88,8 @@ const gitTime = (text: string) => 1000 * Number(/^@?(\d{9,10})(?:\.\d+)?(?: \+00
  */
 export const mkWorld = (on: any, opts: any = {}) => {
   const now = opts.now ?? Date.now()
-  const { elapsed, isWithin } = worldClock(on, now)
+  const clock = worldClock(on, now)
+  const { elapsed, isWithin } = clock
   const env = { HOME, ...(opts.env || {}) }
   const files = new Map<string, string>(Object.entries(opts.files || {}).map(([p, t]) => [norm(p, '/'), t as string]))
   const mtimes = new Map<string, number>()
@@ -210,7 +210,8 @@ export const mkWorld = (on: any, opts: any = {}) => {
     return { value: ranged ? new TextDecoder().decode(cut) : text }
   })
   // A write makes its missing folders, as the engine's does: a folder is any path a file sits under.
-  // `opts.holds(what)`: a promise the write of a path, or the run of an argv, is answered after; none answers it at once.
+  // `opts.holds(what)`: a promise the write of a path, the run of an argv, or the hooks beneath an event (`classic.<name>`) are
+  // answered after; none answers it at once.
   on('fs.write', async ($: any, e: any) => {
     const p = norm(e.path, world.cwd)
     world.fsOps.push({ op: 'write', path: p, runs: world.calls.length })
@@ -244,15 +245,9 @@ export const mkWorld = (on: any, opts: any = {}) => {
     .filter((r) => dir === r || dir.startsWith(`${r}/`))
     .sort((a, b) => b.length - a.length)[0]
 
-  on('process.run', async ($: any, e: any) => {
-    const argv: string[] = [...e.argv]
-    const init = e.init || {}
-    world.calls.push({ argv, init })
-    await opts.holds?.(argv)
-    // `opts.runTakes(argv)`: how long a program runs, in ms, none unless given; one past its own limit gives no answer.
-    const pause = pauseOf(argv)
-    if (!isWithin(pause ?? opts.runTakes?.(argv) ?? 0, init.timeoutMs)) return { deny: 'process.run: timed out' }
-    if (pause !== null) return ok()
+  // What a program answers once it is over.
+  const ranIn = async (argv: string[], init: any) => {
+    if (pauseOf(argv) !== null) return ok()
     const runDir = init.cwd ? norm(init.cwd, world.cwd) : null
     const base = (s: string) => s.split('/').pop() as string
     const cmd = base(argv[0])
@@ -367,14 +362,13 @@ export const mkWorld = (on: any, opts: any = {}) => {
       return ok()
     }
     // `node <kit>/workflow/batch/feed.js <request>`: `opts.feed[op]`'s answer (a `feedAnswer`, its `writes` the
-    // files the run leaves written; `unstarted` for a run that does not start; `timedOut` for one past its limit),
+    // files the run leaves written; `unstarted` for a run that does not start),
     // else a done request: `{}`.
     const fed = argv.findIndex((a) => a.endsWith('/workflow/batch/feed.js'))
     if (fed >= 0) {
-      const op = feedRequest(argv[fed + 1])?.op
+      const op = requestOf(argv[fed + 1])?.op
       const r = (opts.feed || {})[op]
       if (r === 'unstarted') return { value: { exitCode: null, stdout: '', stderr: `spawn ${argv[0]} ENOENT`, isStdoutTruncated: false, isStderrTruncated: false, isStarted: false } }
-      if (r === 'timedOut') return { value: { exitCode: 1, stdout: '', stderr: 'timed out', isStdoutTruncated: false, isStderrTruncated: false, isStarted: false } }
       for (const [path, text] of Object.entries(r?.writes ?? {})) files.set(path, text as string)
       if (r) return ok(r.stdout, r.stderr, r.exitCode)
       const done = feedAnswer({})
@@ -383,12 +377,13 @@ export const mkWorld = (on: any, opts: any = {}) => {
     // `node <kit>/workflow/work/feed.js <request>`: `opts.work[op]`'s `{ stdout, stderr, exitCode }`, else the take,
     // keep or release played on `files` (workFeedRun in ./mod-work.ts).
     const worked = argv.findIndex((a) => a.endsWith('/workflow/work/feed.js'))
-    const workRun = worked >= 0 ? (opts.work || {})[feedRequest(argv[worked + 1])?.op] ?? workFeedRun({ files, mtimes, mtimeOf, now }, env, feedRequest(argv[worked + 1])) : null
+    const workRun = worked >= 0 ? (opts.work || {})[requestOf(argv[worked + 1])?.op] ?? workFeedRun({ files, mtimes, mtimeOf, now }, env, requestOf(argv[worked + 1])) : null
     if (workRun) return ok(workRun.stdout, workRun.stderr, workRun.exitCode)
-    // `node <kit>/workflow/ship/next.js` and `node <kit>/workflow/lib/leftovers.js start`: `opts.next`'s or `opts.leftovers`'
-    // `{ stdout, stderr, exitCode }`, else nothing pending or a cleanup set going: no line, exit 0.
-    const quiet = [['/workflow/ship/next.js', opts.next], ['/workflow/lib/leftovers.js', opts.leftovers]].find(([file]) => argv.some((a) => a.endsWith(file)))
-    if (quiet) return ok(quiet[1]?.stdout ?? '', quiet[1]?.stderr ?? '', quiet[1]?.exitCode ?? 0)
+    // `node <kit>/workflow/ship/next.js <request>`: `opts.next`'s answer (nextRun in ./mod-programs.ts).
+    const stepped = nextRun(argv, opts.next)
+    if (stepped) return stepped
+    // `node <kit>/workflow/lib/leftovers.js start`: `opts.leftovers`' `{ stdout, stderr, exitCode }`, else a cleanup set going: no line.
+    if (argv.some((a) => a.endsWith('/workflow/lib/leftovers.js'))) return ok(opts.leftovers?.stdout ?? '', opts.leftovers?.stderr ?? '', opts.leftovers?.exitCode ?? 0)
     if (cmd === 'gh') {
       if (world.gh === 'absent') return { deny: 'spawn gh ENOENT' }
       if (world.gh === 'offline') return ok('', 'error connecting to api.github.com\n', 1)
@@ -434,7 +429,9 @@ export const mkWorld = (on: any, opts: any = {}) => {
       return ok(r.stdout || '', r.stderr || '', r.exitCode ?? 0)
     }
     return ok('', `${cmd}: command not found\n`, 127)
-  })
+  }
+  // `opts.runTakes(argv)`: how long a program runs, in ms, none unless given.
+  answersPrograms(on, { world, clock, holds: opts.holds, takes: (argv) => pauseOf(argv) ?? opts.runTakes?.(argv) ?? 0, ran: ranIn })
 
   mock.env(on, env)
   // `envSets`: each $.env.set as `{ name, value }`, in order; the value lands in `env` too.
@@ -482,7 +479,11 @@ export const mkWorld = (on: any, opts: any = {}) => {
   // The engine beneath every event the module hooks: it answers `opts.answers`' entry
   // by that name, `{}` for none, and `reached` names each event that got this far.
   for (const ev of ['UserPromptSubmit', 'SessionStart', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'PreToolUse', 'Stop']) {
-    on(`classic.${ev}`, () => { world.reached.push(`classic.${ev}`); return opts.answers?.[ev] ?? {} })
+    on(`classic.${ev}`, async () => {
+      world.reached.push(`classic.${ev}`)
+      await opts.holds?.(`classic.${ev}`)
+      return opts.answers?.[ev] ?? {}
+    })
   }
   // `bashResults`: by tool use id, the Bash result's own fields that call answers with (a `backgroundTaskId`).
   world.bashResults = {} as Record<string, any>
@@ -611,28 +612,6 @@ export const agentStop = ($: any, agent: string, live: any[], active = false) =>
 /** A classic stop result's `block` text; null when it did not block. */
 export const blockOf = (r: any) => (typeof r?.block === 'string' ? r.block : null)
 
-// A feed.js request argument read back; null for one that is no JSON.
-const feedRequest = (arg: string) => {
-  try { return JSON.parse(arg) } catch { return null }
-}
-
-/**
- * What `node <kit>/workflow/batch/feed.js <request>` answers: `answer` as its one JSON line on stdout
- * (null: nothing printed), `exitCode` and a `stderr` text beside it.
- */
-export const feedAnswer = (answer: any, exitCode = 0, stderr = '') => ({
-  exitCode, stdout: answer === null ? '' : `${JSON.stringify(answer)}\n`, stderr,
-})
-
-/** The request of each `workflow/batch/feed.js` run the world saw, in order. */
-export const feedRequests = (w: any) => w.runs('/workflow/batch/feed.js').map((c: any) => {
-  const at = c.argv.findIndex((a: string) => a.endsWith('/workflow/batch/feed.js'))
-  return feedRequest(c.argv[at + 1])
-})
-
-/** The request of each `workflow/identity/pass-write.js` run the world saw, in order. */
-export const passRequests = (w: any) => w.runs(PASS_PROGRAM).map((c: any) => JSON.parse(c.argv[c.argv.findIndex((a: string) => a.endsWith(PASS_PROGRAM)) + 1]))
-
 /** The SHA-1 of REPO (/w/repo), the key of every marker and cache name REPO has. */
 export const REPO_SHA1 = '2d98e56dc36b7431b8f668bf4d7715c564698d73'
 
@@ -641,6 +620,10 @@ export const GH_JOURNAL = `${HOME}/.workkit/markers/claude-gh-journal/${REPO_SHA
 
 /** The session store key a Stop's notes are kept under for the next prompt, SID's unless `sid` names another. */
 export const stopNotesKey = (sid = SID) => `workkit:${sid}:stop-notes`
+/** The one that says the lines GitHub answered a first prompt's two questions with are due at the next one. */
+export const stateDueKey = (sid = SID) => `workkit:${sid}:state-due`
+/** The one SID's last stop keeps the open issues it heard under, `{ root, open }`. */
+export const OPEN_ISSUES = `workkit:${SID}:open-issues`
 let journaledCalls = 0
 
 /**

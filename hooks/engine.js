@@ -12,7 +12,7 @@ import { ENGINE_UNNAMED_LINE, engineFloorLine } from './mods/engine-floor.js';
 import { appendLog, hooksLogOf, logLine, userDirOf } from './mods/log.js';
 import { managerConfig } from './mods/manager.js';
 import { sha1Hex, shellEnvOf, windowsKit } from './mods/markers.js';
-import { runRead, thrownRun } from './mods/runs.js';
+import { BESIDE_RUN_MS, runRead, thrownRun } from './mods/runs.js';
 import { loadSettings } from './mods/settings.js';
 import { goneError } from './mods/text.js';
 
@@ -143,6 +143,26 @@ export async function run($, argv, init) {
     return thrownRun(err);
   }
   return runRead(argv, res);
+}
+
+// A program nothing waits for, answered as run answers one. It is a streamed child, since Claude Code holds his next
+// message back while a $.process.run still goes, one left running after its hook included, and never for a stream, which
+// has no limit of its own.
+export async function runBeside($, argv, { timeoutMs = BESIDE_RUN_MS, ...place }) {
+  const said = { stdout: '', stderr: '' };
+  let isLate = false;
+  let limit;
+  try {
+    const child = $.process.spawn({ argv, ...place });
+    limit = $.clock.after(timeoutMs, () => { isLate = true; child.return(); });
+    for await (const { stream, text } of child) said[stream] += text;
+    if (isLate) throw new Error(`${argv[0]} was still running after ${timeoutMs}ms`);
+    return { exitCode: (await child.result).code, ...said };
+  } catch (err) {
+    return thrownRun(err);
+  } finally {
+    limit?.cancel();
+  }
 }
 
 export async function gitTop($, cwd) {
@@ -317,6 +337,7 @@ export function ioOf($, env, sid) {
     top: (cwd) => gitTop($, cwd), sessionRoot: () => sessionRoot($), read: (path) => readText($, path), now: () => now($),
     readRange: (path, offset, length) => readRange($, path, offset, length),
     exists: (path) => exists($, path), real: (path) => realPath($, path), run: (argv, init) => run($, argv, init),
+    runBeside: (argv, init = {}) => runBeside($, argv, init), caught: (hook, work) => caught($, hook, work),
     list: (path) => namesIn($, path), entries: (path) => entriesIn($, path),
     write: (path, text) => quiet($.fs.write(path, text)), sha1: sha1Hex, stat: (path) => $.fs.stat(path).catch(() => null),
     config: (cwd) => configOf($, env, cwd), model: () => sessionModel($),
