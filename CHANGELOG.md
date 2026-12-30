@@ -21,7 +21,6 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#704](../../issues/704) - When your tests took over 20 minutes in the last check on GitHub, the next one runs them on several machines at once, so it ends well before its time limit. You set nothing. Every machine runs to its end, so one check shows every red test.
 
 ### Changed
-- (no issue) - A message again waits about a second for what it asks GitHub, and brings the answer along. In 0.130.0 that came with the next one. When GitHub does not answer, the message goes on after some seconds. Open chats need one `/reload-plugins` ([#705](../../issues/705)).
 - [#694](../../issues/694) - Every issue now has one format: the same headings in the same order, and a title of area then problem in 10 words or fewer. Claude cannot file or edit one out of it, and a new chat rewrites up to five it finds in an older shape.
 - [#694](../../issues/694) - The daily heal now writes the kit's four issue forms again whenever a repo's copy differs, so every repo gets the new headings. A form you changed is replaced: give your own another name, and it is never touched.
 - [#694](../../issues/694) - A status change or a close on the public repo yours is paired with needs no `Proof:` line any more. Its issues are copies, and the private issue, where the proof is, is still checked.
@@ -68,6 +67,11 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#701](../../issues/701) - On a Mac, `workkit prove` and `workkit proof red` no longer turn your Touch ID off. The run's own keychain was named `login`, and macOS tried its empty password on your account. It has a name of its own now.
 - [#700](../../issues/700) - Moving an issue to `status:building` copies your repo once, however many chats are open. Each chat busy at that moment used to copy it, which slowed a Mac for a day. Several moves at once share a copy. No chat gets another's clean-up note. Each open chat needs one `/reload-plugins`.
 - [#700](../../issues/700) - The copies of your repo that `workkit proof red` reads no longer pile up. The daily cleanup removes one nobody claimed an issue on for 7 days, unless an issue of it is being built. `"snapshot": { "keepDays": 30 }` changes the days, and `false` turns that off.
+
+## [0.130.1] - 2026-12-30
+
+### Changed
+- (no issue) - A message again waits about a second for what it asks GitHub, and brings the answer along. In 0.130.0 that came with the next one. When GitHub does not answer, the message goes on after some seconds. Open chats need one `/reload-plugins` ([#705](../../issues/705)).
 
 ## [0.130.0] - 2026-12-30
 
