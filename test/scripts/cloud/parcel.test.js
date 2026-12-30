@@ -1,6 +1,6 @@
 // Tests for the branch a test run goes up on (workflow/cloud/parcel.js): what it holds of a repo in the middle of work, and
-// that sending it leaves that repo as it was. The run is a real one whose start is refused, so what it sent is read from the
-// home repo at that start, and the run itself ends here.
+// that sending it leaves that repo as it was. Each run's start is refused, so what it sent is read from the home repo at that
+// start, and the run itself ends here.
 
 const fs = require('fs');
 const path = require('path');
@@ -11,7 +11,7 @@ const { skipWithoutWrapper } = require('../../lib/script-shell');
 const { treeHash } = require('../../lib/suite-record');
 const { relSlashed } = require('../../../workflow/lib/platform');
 const {
-  cloudWorld, said, gitEnv, refuses, smallKit,
+  cloudWorld, sentAlone, said, gitEnv, refuses, smallKit,
 } = require('../../lib/cloud-world');
 
 const A = 'test/a.test.js';
@@ -31,6 +31,12 @@ const filesIn = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: t
   .map((entry) => relSlashed(dir, path.join(entry.parentPath, entry.name)))
   .filter((rel) => !rel.startsWith('.git/') && rel !== '.git')
   .sort();
+
+/** The branch of <run>, as <w>'s home repo holds it, checked out at <to>. */
+const checkOut = (w, run, to) => gitIn(w.out, gitEnv(), 'clone', '-q', '-c', 'core.autocrlf=false', '-b', `workkit-test/${run}`, w.bare, to);
+
+/** What each of <rels> holds under <dir>, null for one that is not there. */
+const textsIn = (dir, rels) => rels.map((rel) => (fs.existsSync(path.join(dir, rel)) ? fs.readFileSync(path.join(dir, rel), 'utf8') : null));
 
 /** What a person would miss in <repo>: the index's bytes, HEAD, the branches with their commits, and the stash. */
 const heldBy = (repo) => ({
@@ -63,7 +69,7 @@ describe('the branch a test run goes up on', { skip: skipWithoutWrapper() }, () 
       files: { 'gone.js': 'one\n', 'staged.js': 'one\n', '.github/workflows/checks.yml': 'on: push\n' },
       kit: kitHere,
       answers: () => refuses(401),
-      onStart: ({ run }) => gitIn(w.out, gitEnv(), 'clone', '-q', '-c', 'core.autocrlf=false', '-b', `workkit-test/${run}`, w.bare, sent),
+      onStart: ({ run }) => checkOut(w, run, sent),
     });
     t.after(w.end);
     const git = (...args) => gitIn(w.repo, gitEnv(), ...args);
@@ -84,8 +90,7 @@ describe('the branch a test run goes up on', { skip: skipWithoutWrapper() }, () 
 
     assert.deepStrictEqual(fs.readdirSync(sent).filter((name) => name !== '.git').sort(), ['code', 'kit', 'run.json'], 'no `.github` of the code at its root');
     const code = path.join(sent, 'code');
-    const read = (rel) => (fs.existsSync(path.join(code, rel)) ? fs.readFileSync(path.join(code, rel), 'utf8') : null);
-    assert.deepStrictEqual(['app.js', 'new.js', 'staged.js', 'gone.js', '.env', FORGOTTEN].map(read), ['changed\n', 'new\n', 'staged\n', null, null, null]);
+    assert.deepStrictEqual(textsIn(code, ['app.js', 'new.js', 'staged.js', 'gone.js', '.env', FORGOTTEN]), ['changed\n', 'new\n', 'staged\n', null, null, null]);
     assert.ok(filesIn(code).includes('.workkit/settings.json'), 'the install there reads the repo\'s own settings');
 
     assert.deepStrictEqual(filesIn(path.join(sent, 'kit')), kitFiles, 'the kit whole, and nothing of it that git ignores by either list');
@@ -96,5 +101,17 @@ describe('the branch a test run goes up on', { skip: skipWithoutWrapper() }, () 
     gitIn(there, gitEnv(), 'add', '-A');
     gitIn(there, gitEnv(), 'commit', '-q', '-m', 'code');
     assert.strictEqual(treeHash(there), treeHash(w.repo), 'the code there has the id of the code here');
+  });
+
+  test('it holds the code as it was taken: neither an edit to a tracked file nor a new file made between that and the sending', async (t) => {
+    const sent = path.join(mkTmp('cloud-sent-'), 'sent');
+    const w = await cloudWorld({ suites: { [A]: ['a'] }, answers: () => refuses(401), onStart: ({ run }) => checkOut(w, run, sent) });
+    t.after(w.end);
+    w.write('app.js', 'as taken\n');
+    const edits = { 'app.js': 'edited since\n', 'later.js': 'new since\n' };
+    const { lines } = await sentAlone(w, {}, edits);
+    assert.ok(fs.existsSync(sent), `a branch went up, got: ${lines.join('\n')}`);
+    assert.deepStrictEqual(textsIn(w.repo, Object.keys(edits)), Object.values(edits), 'the disk holds both edits');
+    assert.deepStrictEqual(textsIn(path.join(sent, 'code'), Object.keys(edits)), ['as taken\n', null]);
   });
 });

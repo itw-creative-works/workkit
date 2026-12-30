@@ -1,7 +1,7 @@
 /**
  * jobs/morning/marker.js: the brief marker, `<user dir>/brief-status.json`,
- * the date of the newest brief on the home repo's board, read here because a
- * session start may reach no network. Never a lie: every way it can fail
+ * the date of the newest brief on the home repo's board, read here because the
+ * hook of a chat's first message may reach no network. Never a lie: every way it can fail
  * leaves the marker as it was and names the skip (jobs/README.md § The
  * morning on this machine).
  * Usage: const { recordBriefStatus } = require('./marker');
@@ -96,7 +96,7 @@ const writeMarker = (run, slug, last) => {
 const recordBriefStatus = async (run) => {
   const { noteSkip, noteWarn } = run.notes;
   if (run.cloud) {
-    noteSkip('marker: the brief marker is read at session start on a machine; a runner has no home that outlives the job, skipped');
+    noteSkip("marker: the brief marker is read at a chat's first message on a machine; a runner has no home that outlives the job, skipped");
     return;
   }
   if (!ready()) {

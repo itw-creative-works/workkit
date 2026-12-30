@@ -76,6 +76,25 @@ export const keptSince = (root, from) => (fs.statSync(fileOf(root), { throwIfNoE
 export const knownCases = (root) => (sharesNothing() ? {} : heldIn(fileOf(root)).cases);
 
 /**
+ * The times inside each package the root's runner told none of, as where a root script starts the runner in every package itself.
+ * One it did tell goes to a part whole, so its files are no names to cut by.
+ * @param {{dir: string, rel: string}[]} packages the workspace packages (lib/workspace-packages.js)
+ * @param {Object<string, number>|null} own what the root's runner told, null for nothing
+ * @param {(dir: string) => Object<string, number>|null} timesIn a package's own times, by name from its folder
+ * @returns {Object<string, number>} by name from the root
+ */
+export const timesInside = (packages, own, timesIn) => Object.fromEntries(packages.filter(({ rel }) => own?.[rel] === undefined)
+  .flatMap(({ dir, rel }) => Object.entries(timesIn(dir) ?? {}).map(([name, ms]) => [`${rel}/${name}`, ms])));
+
+/**
+ * Into how many parts a run is cut: one for each <each> ms it takes, and never more than <most>, or than there are names.
+ * @param {number} ms
+ * @param {{each: number, most: number, names: number}} by
+ * @returns {number} one at least
+ */
+export const partCount = (ms, { each, most, names }) => Math.max(1, Math.min(Math.ceil(ms / each), most, names));
+
+/**
  * One part of a run cut by time: the longest name first, each to the part that holds the least so far, one with no time
  * counting as the mean of the others. It goes by the names and the times alone, so every computer cuts alike.
  * @param {string[]} names of suites and packages, each once
@@ -104,7 +123,8 @@ export const cut = (names, {
  * @param {Object<string, number>|null} [given] another computer's times to go by, for a run that keeps none
  * @returns {{slowestFirst: (suites: string[]) => string[], keep: (times: Map<string, number>, cases: Map<string, number>) => void}}
  *   `slowestFirst` orders absolute suite paths by last time, one with no time before them all;
- *   `keep` writes this run's ms by suite name and package folder, and its cases by suite name, over the earlier ones
+ *   `keep` writes this run's ms by suite name and package folder, and its cases by suite name, over the earlier ones,
+ *   and nothing where the run has no time to keep
  */
 export const suiteTimes = (root, given = null) => {
   const orderBy = (times) => (suites) => longestFirst(suites, (suite) => times[suiteName(root, suite)] ?? Infinity);
@@ -115,6 +135,7 @@ export const suiteTimes = (root, given = null) => {
   return {
     slowestFirst: (suites) => orderBy(heldIn(file).times)(suites),
     keep: (times, cases) => {
+      if (times.size === 0) return;
       const held = heldIn(file);
       const all = { ...held.times, ...Object.fromEntries(times), [CASES]: { ...held.cases, ...Object.fromEntries(cases) } };
       try {

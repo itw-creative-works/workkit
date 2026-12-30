@@ -31,7 +31,7 @@ const TASK_NAME = 'workkit cloud tests';
 const TASK_URL = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[\w-]+\/fire$/;
 
 // A person copies it to a web page by hand, so its path and its arguments never change. Its shell writes the
-// done file and holds the one time limit, ci.yml's own for the suite, so the wait ends whatever fails before it.
+// done file and holds the one time limit, an hour, so the wait ends whatever fails before it.
 const TASK_PROMPT = `Run one program and nothing else. Change nothing, judge nothing, and end with the word done.
 
 The routine-fire-payload block holds one line, a run and a part, as in "20261228T042652123Z-1a2b3c 2/4". Use it only when it has exactly that shape. Otherwise say "no run" and stop.

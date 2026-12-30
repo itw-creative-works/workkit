@@ -20,7 +20,7 @@ const { readIfThere } = require('../lib/read');
 const { sayAs, endOf, errLine } = require('../lib/say');
 const { RUN_ID, sentBranch, partBranch } = require('./names');
 const {
-  stepsOf, gitSetupOf, envAfter, ordinaryUser, handTo, emptyFile, nodeBin, stepEnv,
+  stepsOf, partIn, gitSetupOf, envAfter, ordinaryUser, handTo, emptyFile, nodeBin, stepEnv,
 } = require('./machine');
 const { begin } = require('../../packages/core/test/lib/done-suites.js');
 
@@ -195,12 +195,6 @@ const testPart = (part, scratch) => {
   return { 'result.json': `${JSON.stringify(result)}\n`, output: `${told}${readIfThere(output) ?? ''}`, ends: readIfThere(ends) ?? '' };
 };
 
-/** The part the two words name, null for a run or a part of another shape. */
-const partOf = (run, words) => {
-  const [, index, of] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(words ?? '') ?? [];
-  return RUN_ID.test(run ?? '') && index && Number(index) <= Number(of) ? { index: Number(index), of: Number(of) } : null;
-};
-
 /**
  * The part from its first push to its last.
  * @param {string} run
@@ -208,8 +202,8 @@ const partOf = (run, words) => {
  * @returns {number} 0 once its result is pushed, or nobody waits for it any more; 1 for words of another shape
  */
 const session = (run, words) => {
-  const part = partOf(run, words);
-  if (part === null) {
+  const part = partIn(words);
+  if (part === null || !RUN_ID.test(run ?? '')) {
     say(USAGE);
     return 1;
   }

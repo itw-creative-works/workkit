@@ -2,7 +2,7 @@
  * workflow/lib/code-watch.js: the files of the code watched while a test run goes, CJS, for npm's script shell: an edit
  * made and undone during the run leaves the code's id (lib/tree-hash.js) as it was. A file's times only say when to read
  * it, and its text alone decides, since an honest run writes a file again with the text it had.
- * Usage: const { watchCode } = require('./lib/code-watch');
+ * Usage: const { watchCode, lookInterval } = require('./lib/code-watch');
  */
 
 const crypto = require('crypto');
@@ -34,6 +34,14 @@ const PASSED_OVER = /^[Sa-z] (.*)$/s;
 
 // The hash an id of git's was made with, by the id's length.
 const ID_HASHES = { 40: 'sha1', 64: 'sha256' };
+
+/**
+ * The ms between two looks. A test run asks it before anything else, for its refusal alone.
+ * @param {object} env the variables
+ * @returns {number}
+ * @throws {Error} msOf's line for a value outside the rule
+ */
+const lookInterval = (env) => msOf(env, 'WORKKIT_CODE_LOOK_INTERVAL', CODE_LOOK_INTERVAL);
 
 /** A file's marks now; null for one that is gone or cannot be asked. */
 const marksOf = (file) => {
@@ -108,12 +116,12 @@ const unlike = (root, held, files) => {
  * @param {string} root the repo root
  * @param {string} pkg the package folder relative to the root, '' or `.` the root
  * @param {string} tree the package's id, taken just before
- * @param {{every?: number}} [options] `every`, the ms between two looks, WORKKIT_CODE_LOOK_INTERVAL's by default
+ * @param {{every?: number}} [options] `every`, the ms between two looks, lookInterval's by default
  * @returns {{end: function(): Promise<string|null>}|null} `end()` stops the looks and answers the first such file, from the
  *   root, or null; null itself when git cannot list the files, so nothing is watched
- * @throws {Error} msOf's line for a value outside the rule
+ * @throws {Error} lookInterval's
  */
-const watchCode = (root, pkg, tree, { every = msOf(process.env, 'WORKKIT_CODE_LOOK_INTERVAL', CODE_LOOK_INTERVAL) } = {}) => {
+const watchCode = (root, pkg, tree, { every = lookInterval(process.env) } = {}) => {
   const code = codeOf(root, pkg || '.');
   if (code === null) return null;
   const recent = Date.now() - RECENT_MS;
@@ -182,4 +190,4 @@ const watchCode = (root, pkg, tree, { every = msOf(process.env, 'WORKKIT_CODE_LO
   };
 };
 
-module.exports = { watchCode };
+module.exports = { watchCode, lookInterval };

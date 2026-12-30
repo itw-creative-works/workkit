@@ -5,7 +5,7 @@
 // `coreBin` is the other `workkit`, the workkit-core package's bin as npm links it
 // for a repo on the package: what a workspace package's `workkit test` script finds. Consumers:
 // test/workspace-packages.test.js, test/quiet-git.test.js, test/runner-{done,part,pool,share,shared}.test.js, test/scripts/{script-shell,saved-runs,red-proof}.test.js,
-// and test/lib/rerun-world.js.
+// test/lib/rerun-world.js and test/lib/ci-leg.js.
 
 const path = require('path');
 const { mkTmp } = require('./harness');

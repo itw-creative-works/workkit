@@ -1,5 +1,5 @@
-// Tests for forkedFrom(transcript, now) in workflow/work/fork.js: the session id a chat's transcript was forked from,
-// told by its first row with a uuid while the file is at most an hour old, else null. What a start does with the
+// Tests for forkedFrom(transcript, at) in workflow/work/fork.js: the session id a chat's transcript was forked from,
+// told by its first row with a uuid while the file was at most an hour old at `at`, else null. What a start does with the
 // answer: test/scripts/work/feed.test.js.
 
 const fs = require('fs');

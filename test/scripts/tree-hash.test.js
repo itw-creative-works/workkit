@@ -1,6 +1,7 @@
 // Tests for workflow/lib/tree-hash.js run as a command, the one home of a tree
 // id: the working tree's, a package's own in a workspaces repo, and the
-// index's under -i; and for its `diskChange`, what the disk holds unlike HEAD.
+// index's under -i; for its `diskChange`, what the disk holds unlike HEAD; and
+// for its `codeId`, an id read from a tree taken before.
 // The expected ids come from the tests' own treeHash (test/lib/suite-record.js)
 // or from git itself, never from the kit.
 
@@ -14,7 +15,9 @@ const { mkRepo } = require('../lib/git-repo');
 const { treeHash } = require('../lib/suite-record');
 
 const TREE_HASH = path.join(__dirname, '..', '..', 'workflow', 'lib', 'tree-hash.js');
-const { diskChange } = require(TREE_HASH);
+const {
+  codeId, diskChange, diskTree, treeId,
+} = require(TREE_HASH);
 const ID = /^[0-9a-f]{40,64}$/;
 
 // `node tree-hash.js <args>` in the world's env, from <cwd> (the repo by default).
@@ -125,6 +128,34 @@ describe('tree-hash.js: a package\'s own id', () => {
     assert.strictEqual(res.stdout.trim(), treeHash(w.repo), 'the whole tree\'s id');
     const said = res.stderr.split('\n').filter(Boolean);
     assert.ok(said.length === 1 && said[0].startsWith('workspaces: '), `one workspaces: line, got: ${res.stderr}`);
+  });
+});
+
+describe('tree-hash.js: codeId, the id of a tree taken before', () => {
+  test('case 54: of the root and of each package it is the id treeId gives, with files under .workkit both tracked and not; an edit after the tree was taken moves none of them', () => {
+    const w = mkRepo('tree-hash-code-', {
+      'package.json': JSON.stringify({ name: 'fixture', private: true, workspaces: ['packages/*'] }),
+      'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
+      'packages/a/index.js': 'module.exports = 1;\n',
+      'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0' }),
+      'packages/b/index.js': 'module.exports = 2;\n',
+      '.workkit/agents/worker.md': 'as committed\n',
+    });
+    w.write('.workkit/agents/worker.md', 'edited\n');
+    w.write('.workkit/state/notes.md', 'in no commit\n');
+    w.write('packages/a/index.js', 'module.exports = 3;\n');
+    w.write('packages/b/new.js', '');
+    const PKGS = ['', 'packages/a', 'packages/b'];
+    const want = [treeHash(w.repo), treeHash(w.repo, ['packages/b']), treeHash(w.repo, ['packages/a'])];
+    assert.deepStrictEqual(PKGS.map((pkg) => treeId(w.repo, pkg)), want, 'the ids of the disk');
+    const code = diskTree(w.repo);
+    const ids = () => PKGS.map((pkg) => codeId(w.repo, pkg, code));
+    assert.deepStrictEqual(ids(), want, 'the same ones, read from the tree');
+    // On the disk each package now depends on the other, so an id read there would leave neither out.
+    for (const [name, other] of [['a', 'b'], ['b', 'a']]) {
+      w.write(`packages/${name}/package.json`, JSON.stringify({ name, version: '1.0.0', dependencies: { [other]: '1.0.0' } }));
+    }
+    assert.deepStrictEqual(ids(), want, 'and still so once the disk holds other code');
   });
 });
 

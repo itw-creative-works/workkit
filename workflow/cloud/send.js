@@ -9,7 +9,6 @@
 
 const path = require('path');
 const { setTimeout: sleep } = require('timers/promises');
-const { msOf } = require('../lib/bounded');
 const { runHooks } = require('../lib/hooks');
 const { addedWords, startOf } = require('../lib/narrowed');
 const { repoSlug } = require('../lib/repo');
@@ -18,7 +17,7 @@ const {
   pack, push, partsThere, readResult, drop,
 } = require('./parcel');
 const { providerOf } = require('./provider');
-const { giveStarts } = require('./starts');
+const { giveBack, pollInterval } = require('./starts');
 const { isFromOutside, stayFor } = require('./stay');
 const { besideOf } = require('./beside');
 const { andList, plural } = require('../../hooks/mods/text.js');
@@ -26,9 +25,6 @@ const { inStart } = require('../../packages/core/test/lib/suite-path.js');
 const { suiteName } = require('../../packages/core/test/lib/suites.js');
 
 const KIT = path.join(__dirname, '..', '..');
-
-// The ms between two looks at the parts' branches, unless WORKKIT_CLOUD_POLL_INTERVAL sets it.
-const POLL_INTERVAL = 5000;
 
 // How many ms the push may take, and one command of the hook. A session's start, as long as the home repo may be silent too, has
 // its provider's own limit (startMs), and a part's result the plan's.
@@ -55,9 +51,6 @@ const pushed = (parcel, bound, stop) => push(parcel, { bound }).catch((err) => {
   if (stop.aborted) return push(parcel, { bound });
   throw err;
 });
-
-/** The starts noted for a run that made no session, free again for the hour. */
-const giveBack = (many) => giveStarts(many).catch((err) => say(`${many} start${plural(many)} that made no session still count for the hour (${err.message})`));
 
 /** A session started per part, a line for each and one for each cause that refused some, whose starts are given back; the parts whose session runs. */
 const started = async (name, of, provider, stop) => {
@@ -145,26 +138,35 @@ const sayBack = (ends, seconds) => {
   return say(`${ends.length} part${plural(ends.length)} back in ${taken}: ${[`${green} test files green`, `${red} red`, ...more].join(', ')}, ${skips} with skipped cases${left}`);
 };
 
+/** sendRun's answer for the parts taken in; one part that told no time leaves that of them all unknown. */
+const backOf = (ends) => ({ parts: ends.length, ms: ends.some(({ ms }) => ms === null) ? null : ends.reduce((sum, { ms }) => sum + ms, 0) });
+
 /**
  * A run sent to cloud sessions and waited for. It prints each part's output as it comes back and hands what ended there to
  * the run's file; whatever keeps a part away is one line. At its end, at a signal and after any fault its branches go, then
  * the repo's `afterCloudTest` commands run once where a session was started.
- * @param {{root: string, pkg: string, script: string, tree: string, plan: object, rest: {head: {id: string}, take: function}, stop: AbortSignal, limits?: object}} run
- *   the repo root, the package and the text npm handed the shell, as planOf takes them; the package's id when the run began,
- *   since a result for another one is not taken; planOf's answer; goOn's (lib/again.js); what a signal aborts; and the
- *   milliseconds `{ push, start, hook }` may take, LIMITS' and the provider's for one left out
- * @returns {Promise<number>} how many parts were taken in
+ * @param {{root: string, pkg: string, script: string, code: string, tree: string, plan: object, rest: {head: {id: string}|null, take: function}, stop: AbortSignal, limits?: object}} run
+ *   the repo root, the package and the text npm handed the shell, as planOf takes them; the tree that goes (diskTree) and its
+ *   package's id, since a result for another one is not taken; planOf's answer; goOn's (lib/again.js); what a signal aborts;
+ *   and the milliseconds `{ push, start, hook }` may take, LIMITS' and the provider's for one left out
+ * @returns {Promise<{parts: number, ms: number|null}>} how many parts were taken in, and how long their tests took, null
+ *   where an older runner of the repo's told no time
  */
 const sendRun = async ({
-  root, pkg, script, tree, plan, rest, stop, limits,
+  root, pkg, script, code, tree, plan, rest, stop, limits,
 }) => {
-  const every = msOf(process.env, 'WORKKIT_CLOUD_POLL_INTERVAL', POLL_INTERVAL);
+  const every = pollInterval(process.env);
   const {
     of, times, node, provider,
   } = plan;
   const within = {
     ...LIMITS, start: providerOf(provider).startMs, ...limits, result: plan.limit,
   };
+  // Nothing goes where goOn could make no file to take a result in, which it said.
+  if (rest.head === null) {
+    await giveBack(of);
+    return backOf([]);
+  }
   const began = Date.now();
   let parcel = null;
   let parts = [];
@@ -185,7 +187,7 @@ const sendRun = async ({
       links,
     };
     parcel = pack({
-      root, beside: repos.map((repo) => repo.root), kit: KIT, run,
+      root, code, beside: repos.map((repo) => repo.root), kit: KIT, run,
     });
     await pushed(parcel, within.push, stop);
     parts = await started(parcel.name, of, provider, stop);
@@ -193,11 +195,11 @@ const sendRun = async ({
       parcel, run: { of, tree }, within, every, take: rest.take, stop,
     });
     if (ends.length > 0 && !stop.aborted) sayBack(ends, secondsFrom(began));
-    return ends.length;
+    return backOf(ends);
   } catch (err) {
     if (parts.length === 0) await giveBack(of);
     stayFor(err);
-    return 0;
+    return backOf([]);
   } finally {
     if (parcel !== null) await drop(parcel).catch((err) => say(`a branch of this run may be left (${err.message}), which the daily cleanup deletes`));
     if (parts.length > 0) runHooks(root, 'afterCloudTest', null, { sessions: parts.map(({ session }) => session.id), timeout: within.hook });

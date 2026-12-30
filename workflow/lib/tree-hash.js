@@ -3,7 +3,7 @@
 // workflow/lib/tree-hash.js: the one home of the tree ids the suite and package
 // records hold: the working tree's, a package's own (less the workspace packages
 // it cannot see, lib/workspaces.js), and the real index's, each less `.workkit`;
-// of the disk's whole tree, which a test run in the cloud sends (cloud/parcel.js);
+// of the disk's whole tree, which a test run in the cloud sends, and a package's in it;
 // and of what the disk holds unlike HEAD, which the review marker records (review/).
 // Run by the hooks (treeHash in hooks/mods/suite.js); npm's script shell
 // (script-shell.js) and workflow/prove.js require it.
@@ -146,6 +146,29 @@ const diskTree = (root) => inScratch((dir) => {
   return git(root, ['write-tree'], index) || null;
 });
 
+/** What a package cannot see (excludedFor), by the package.json files in a scratch index, laid out in `<dir>/code`; null when git cannot. */
+const excludedIn = (root, index, dir, pkg) => {
+  const files = gitText(root, ['ls-files', '-z', '--', ':(glob)**/package.json'], index);
+  const code = path.join(dir, 'code');
+  if (files === null || gitText(root, ['checkout-index', '-z', '--stdin', `--prefix=${code}/`], index, files) === null) return null;
+  return require('./workspaces').excludedFor(code, pkg);
+};
+
+/**
+ * The id treeId gives of the code in a tree of diskTree's, read from that tree alone: a package.json edited on the disk
+ * since would otherwise change which packages the id leaves out.
+ * @param {string} root the repo root
+ * @param {string} pkg a package folder relative to the root; '' or `.` the whole tree
+ * @param {string} tree diskTree's answer
+ * @returns {string|null} the id, null when it cannot be taken
+ */
+const codeId = (root, pkg, tree) => inScratch((dir) => {
+  const index = path.join(dir, 'index');
+  if (git(root, ['read-tree', tree], index) === null) return null;
+  const drop = pkg && pkg !== '.' ? excludedIn(root, index, dir, pkg) : [];
+  return drop && writeTree(root, index, drop);
+});
+
 /**
  * What the disk (diskIndex) holds unlike HEAD: each path changed, a rename as both
  * halves, every file with no commit yet; and what git would commit at each of those
@@ -209,5 +232,5 @@ if (require.main === module) {
 }
 
 module.exports = {
-  treeId, diskTree, indexTreeId, diskChange, copyIndex, writeTree,
+  treeId, diskTree, codeId, indexTreeId, diskChange, copyIndex, writeTree,
 };

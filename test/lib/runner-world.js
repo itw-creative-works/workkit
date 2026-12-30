@@ -4,8 +4,8 @@
 // workspace-packages.test.js, app-cases.test.js, test/scripts/script-shell.test.js and script-shell-detached.test.js
 // (SUITE, RUNNER), runner-folders.test.js (stamped), test/runner.test.js (MEET, stamped, MOD_FILES, claudeStub),
 // runner-pool.test.js and runner-share.test.js (meets, stamped, runWith), runner-filter.test.js (runWith), workspace-packages.test.js (MEET, meetCase, stamped, runWith), test/mod-case.test.js (MOD_FILES, claudeStub),
-// runner-memory.test.js (SUITE, MEET, WORKERS, computer, mkWorld, runWith), runner-order.test.js (SUITE, MEET, WORKERS, computer, onAccount, timesIn, mkWorld, runWith), runner-share.test.js (computer),
-// runner-done.test.js and runner-part.test.js (mkWorld, packageOf, what is about a done file), runner-share.test.js, runner-shared.test.js and test/scripts/{script-shell,saved-runs}.test.js (packageOf), runner-part.test.js (HARNESS, SUITE, MEET, WATCH_MS, stamped, onAccount, timesIn, runEnv), runner-narrow.test.js and runner-pattern.test.js (SUITE), wait-for.test.js (HARNESS, SUITE, MEET), stdout-guard.test.js (RUNNER, HARNESS), tool-case.test.js (HARNESS, SUITE), runner-shared.test.js (RUNNER, HARNESS, SUITE, runEnv) and quiet-git.test.js (RUNNER, HARNESS, SUITE, mkWorld, runEnv).
+// runner-memory.test.js (SUITE, MEET, WORKERS, computer, mkWorld, runWith), runner-order.test.js (SUITE, MEET, WORKERS, HARNESS, computer, onAccount, timesIn, keptIn, accountKeeping, mkWorld, runWith), runner-share.test.js (computer),
+// runner-done.test.js and runner-part.test.js (mkWorld, packageOf, what is about a done file), runner-share.test.js, runner-shared.test.js and test/scripts/{script-shell,saved-runs}.test.js (packageOf), runner-part.test.js (HARNESS, SUITE, MEET, WATCH_MS, stamped, onAccount, keptIn, accountKeeping, runEnv), runner-done.test.js (onAccount, keptIn), test/lib/cloud-world.js (computer, onAccount, timesIn, keptIn), test/scripts/ci-parts.test.js (WATCH_MS, onAccount, says, packageOf), test/scripts/ci-times.test.js (says, packageOf), runner-narrow.test.js and runner-pattern.test.js (SUITE), wait-for.test.js (HARNESS, SUITE, MEET), stdout-guard.test.js (RUNNER, HARNESS), tool-case.test.js (HARNESS, SUITE), runner-shared.test.js (RUNNER, HARNESS, SUITE, runEnv) and quiet-git.test.js (RUNNER, HARNESS, SUITE, mkWorld, runEnv).
 
 const fs = require('fs');
 const path = require('path');
@@ -187,6 +187,21 @@ const onAccount = (account, processors = 4) => ({ WORKKIT_TEST_SHARE: mkTmp('run
 /** The folder of the times files under the home `account`. */
 const timesIn = (account) => path.normalize(`${cacheDirOf({ HOME: account })}/test-times`);
 
+/** The milliseconds the account at `account` keeps for each suite and package of the package `name`, without the counts of cases beside them; none where it has no file of it. */
+const keptIn = (account, name) => {
+  const file = path.join(timesIn(account), `${name}.json`);
+  const kept = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  return Object.fromEntries(Object.entries(kept).filter(([, ms]) => typeof ms === 'number'));
+};
+
+/** A fresh account's home that keeps `took`, milliseconds by name, of the package `timed`. */
+const accountKeeping = (took) => {
+  const account = mkTmp('runner-account-');
+  fs.mkdirSync(timesIn(account), { recursive: true });
+  fs.writeFileSync(path.join(timesIn(account), 'timed.json'), JSON.stringify(took));
+  return account;
+};
+
 /** A done file begun for one code id and seal, `more` of its head beside them, as the script shell begins it: no run has written to it. */
 const begun = (more = {}) => {
   const file = path.join(mkTmp('runner-done-'), 'done');
@@ -269,5 +284,5 @@ const claudeStub = ({ lines = [], code = 0, hang = false } = {}) => {
 
 module.exports = {
   RUNNER, HARNESS, SUITE, MEET, WORKERS, meetCase, meets, WATCH_MS, stamped, MOD_FILES, runEnv, computer, mkWorld, runWith, claudeStub,
-  onAccount, timesIn, begun, ranMark, says, packageOf, runUnder, leftOut, greenNow,
+  onAccount, timesIn, keptIn, accountKeeping, begun, ranMark, says, packageOf, runUnder, leftOut, greenNow,
 };

@@ -175,7 +175,7 @@ describe('workkit setup --cloud-tests', () => {
     }
   });
 
-  test('on `never` it asks last whether long runs go there while the computer is busy: a yes is written beside the other settings, a no is not, and a `when` that is set is no question', () => {
+  test('case 58: on `never` it asks last whether long runs go there while the computer is busy, and those of over 20 minutes at any time: a yes is written beside the other settings, a no is not, and a `when` that is set is no question', () => {
     const [yes, no, set] = [mkMachine(), mkMachine(), mkMachine()];
     const before = settingsOf(yes);
     const cloud = { cloud: { when: 'always', parts: 4 } };
@@ -186,7 +186,9 @@ describe('workkit setup --cloud-tests', () => {
     assert.deepStrictEqual([unsaid.code, settingsOf(no)], [0, before], unsaid.said);
     assert.ok(unsaid.said.includes('tests.cloud.when is never'), unsaid.said);
     assert.deepStrictEqual([held.code, settingsOf(set).tests], [0, cloud], held.said);
-    assert.ok(said.said.includes('[Y/n]') && !held.said.includes('[Y/n]'), held.said);
+    const question = lines(said.said).find((line) => line.includes('[Y/n]')) ?? '';
+    assert.deepStrictEqual(['computer is busy', 'over 20 minutes at any time'].filter((fact) => !question.includes(fact)), [], `both halves of what a yes sends, got: ${said.said}`);
+    assert.ok(!held.said.includes('[Y/n]'), held.said);
   });
 
   test('the same at a real terminal, through the command: no part of the token shows there, and its log is written and holds none', { skip: NO_TERMINAL }, () => {

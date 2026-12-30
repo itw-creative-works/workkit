@@ -26,8 +26,8 @@ export const touchedGit = (args: string[], branch: any, status: string | undefin
 
 // The git reads behind a commit the gate judges, from `opts.git`: `staged`, `changed` (`diff [--cached] --name-only`,
 // `added`/`deleted` their A and D), `headTime`, `blobs` by `HEAD:<path>` and `:<path>`, `conflicts` (the paths
-// `ls-files --stage` answers with stages 1 to 3), `indexTree` (tree-hash.js -i's answer); `broken` makes the staged read
-// resolve to nothing; `unstarted` makes the HEAD reads answer as a timed-out run. Null for any other read.
+// `ls-files --stage` answers with stages 1 to 3); `broken` makes the staged read resolve to nothing;
+// `unstarted` makes the HEAD reads answer as a timed-out run. Null for any other read.
 export const commitGit = (args: string[], git: any) => {
   let sub = args
   while (sub[0] === '-c') sub = sub.slice(2)

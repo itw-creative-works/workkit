@@ -20,8 +20,6 @@ const NOT_ON_RUNNER = 'its test script did not run workkit\'s runner';
 // The row text of a package whose run under a filter matched no case.
 const NO_CASE = 'no case matches';
 
-export { PlanError };
-
 // A package.json's content; one that does not parse ends the run by its path.
 const readJson = (file) => {
   const text = fs.readFileSync(file, 'utf8');
@@ -35,24 +33,29 @@ const readJson = (file) => {
 /**
  * The workspace packages of <root>, in sorted folder order; none with no `workspaces`.
  * @param {string} root the folder the runner starts in
+ * @param {(message: string) => Array} refused the answer for a list that does not read, handed the line that says why: a
+ *   `workspaces` pattern the expansion refuses, its line the plan's, or a package.json that does not parse, by its path
  * @returns {Array<{dir: string, rel: string, name: string, tested: boolean}>}
  *   every package, its absolute folder, its folder from <root>, its package
  *   name (else that folder) and whether it has a `test` script
- * @throws {PlanError} a `workspaces` pattern the expansion refuses, its line the
- *   plan's, or a package.json that does not parse
  */
-export const packagesOf = (root) => {
+export const packagesOf = (root, refused) => {
   const file = path.join(root, 'package.json');
   if (!fs.existsSync(file)) return [];
-  return expandWorkspaces(root, readJson(file).workspaces, [])
-    .map((listed) => {
-      // Resolved: the absolute folder the package's own run starts in.
-      const dir = path.resolve(listed);
-      const pkg = readJson(path.join(dir, 'package.json'));
-      const rel = suiteName(root, dir);
-      return { dir, rel, name: pkg.name || rel, tested: typeof pkg.scripts?.test === 'string' };
-    })
-    .sort((a, b) => (a.rel < b.rel ? -1 : Number(a.rel > b.rel)));
+  try {
+    return expandWorkspaces(root, readJson(file).workspaces, [])
+      .map((listed) => {
+        // Resolved: the absolute folder the package's own run starts in.
+        const dir = path.resolve(listed);
+        const pkg = readJson(path.join(dir, 'package.json'));
+        const rel = suiteName(root, dir);
+        return { dir, rel, name: pkg.name || rel, tested: typeof pkg.scripts?.test === 'string' };
+      })
+      .sort((a, b) => (a.rel < b.rel ? -1 : Number(a.rel > b.rel)));
+  } catch (err) {
+    if (!(err instanceof PlanError)) throw err;
+    return refused(err.message);
+  }
 };
 
 // The counts the summary file holds, every line summed; null with no line.

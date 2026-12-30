@@ -23,7 +23,7 @@ export const BROKEN = '{ "enabled": true, }\n'
 export const faultLine = (root) => `${root}/.workkit/settings.json is not valid JSON: Expected double-quoted property name in JSON at position 19, so workkit is off in this repo; fix it or remove it`
 
 /** safety:capture-guard's refusal of a read of the capture file outside a triage run. */
-export const CAPTURE_READ = "capture-guard: BLOCKED reading .workkit/capture.md: it is the owner's capture surface, and its contents are read only during a triage run.\nRun the workkit:triage skill, which records the marker this guard checks, and read it there; the session-start line already says whether it has entries."
+export const CAPTURE_READ = "capture-guard: BLOCKED reading .workkit/capture.md: it is the owner's capture surface, and its contents are read only during a triage run.\nRun the workkit:triage skill, which records the marker this guard checks, and read it there; the line at the chat's first message already says whether it has entries."
 
 /**
  * Two shell tasks as a stop event's `background_tasks` lists them (BackgroundTaskSummary): `BG_TASK` a subagent's
@@ -43,7 +43,7 @@ export const DEFAULTS = {
   proof: { rootOnly: null, homeFiles: [] },
   tests: {
     budget: null, check: 5, cloud: {
-      provider: 'claude', when: 'never', minutes: 2, load: 2, parts: 8, maxPerHour: 30,
+      provider: 'claude', when: 'never', minutes: 5, load: 2, parts: 8, maxPerHour: 30,
     },
   },
   decisions: { ask: 'some' },

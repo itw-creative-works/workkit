@@ -1,5 +1,5 @@
-// Tests for how long a package's last whole green test run took here (workflow/lib/run-times.js). Which
-// run npm's script shell keeps the time of: cloud/where.test.js.
+// Tests for how long a package's last whole green test run took, here or in the cloud (workflow/lib/run-times.js). Which
+// run npm's script shell keeps the time of: cloud/where.test.js, and cloud/send.test.js for one that went.
 
 const fs = require('fs');
 const path = require('path');

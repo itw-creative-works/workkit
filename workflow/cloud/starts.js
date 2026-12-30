@@ -2,19 +2,25 @@
  * workflow/cloud/starts.js: the sessions this computer started in the last hour
  * (docs/tests.md § A run in the cloud), so they stay within tests.cloud.maxPerHour:
  * a run takes its starts before its code goes up, and gives back those that
- * started no session.
- * Usage: const { takeStarts, giveStarts } = require('./starts');
+ * started no session; and how often it looks for what the started ones bring.
+ * Usage: const { takeStarts, giveBack, pollInterval } = require('./starts');
  */
 
 const path = require('path');
+const { msOf } = require('../lib/bounded');
 const { takeLock, dropLock } = require('../lib/lock');
 const { readJsonOrNull } = require('../lib/read');
+const { sayAs } = require('../lib/say');
 const { writeWhole } = require('../lib/write');
 const { cacheDirOf } = require('../../hooks/mods/log.js');
 const { shellEnvOf } = require('../../hooks/mods/markers.js');
+const { plural } = require('../../hooks/mods/text.js');
 
 const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
+
+// The ms between two looks at the parts' branches, unless WORKKIT_CLOUD_POLL_INTERVAL sets it.
+const POLL_INTERVAL = 5000;
 
 /**
  * The time of each start of the last hour, the oldest first, changed under a lock, since runs beside each other take theirs.
@@ -53,9 +59,19 @@ const takeStarts = async (of, maxPerHour) => {
 };
 
 /**
- * Gives back the starts that made no session: the newest, since a run's own are.
- * @param {number} of how many
+ * Gives back a run's starts that made no session: the newest, since a run's own are. Where they stay counted a line says so.
+ * @param {number} many
+ * @returns {Promise<void>}
  */
-const giveStarts = (of) => changeStarts((starts) => starts.slice(0, Math.max(0, starts.length - of)));
+const giveBack = (many) => changeStarts((starts) => starts.slice(0, Math.max(0, starts.length - many)))
+  .catch((err) => sayAs('cloud')(`${many} start${plural(many)} that made no session still count for the hour (${err.message})`));
 
-module.exports = { takeStarts, giveStarts };
+/**
+ * The ms between two looks at the parts' branches. A run asks it before it takes its starts, for its refusal alone.
+ * @param {object} env the variables
+ * @returns {number}
+ * @throws {Error} msOf's line for a value outside the rule
+ */
+const pollInterval = (env) => msOf(env, 'WORKKIT_CLOUD_POLL_INTERVAL', POLL_INTERVAL);
+
+module.exports = { takeStarts, giveBack, pollInterval };

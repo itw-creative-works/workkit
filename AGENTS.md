@@ -21,7 +21,7 @@
 ├── .github/workflows/    # workkit-checks.yml (the rendered caller every repo gets, which the heal keeps) · ci.yml, release.yml (the reusable CI and release job every caller calls; ci.yml's changelog job is the entry check) · pages.yml (the central dashboard, on a release)
 ├── .github/actions/      # workkit-kit/action.yml (the one step that places the kit, `uses: $/.github/actions/workkit-kit` in each ci.yml and release.yml job that starts a kit script: the kit at the running commit, copied to $RUNNER_TEMP/workkit-kit by ci-kit.js)
 ├── .github/scripts/      # each CI step's one program: ci-env.js (WORKKIT_NODE and the long temp dir, into GITHUB_ENV) · release-push.js, no argument (the scope: whether the event needs the suite, into GITHUB_OUTPUT) · ci-install.js (npm ci or npm install, by the lockfile) · ci-changelog.js (ci.yml's changelog lint, its flags)
-│                         # ci-os.js (the runners, by ci.windows) · ci-node-version.js, ci-hooks.js, ci-test.js (ci.yml's steps: the Node version, a repo's beforeInstall and afterInstall hooks, the suite) · ci-release.js (release.yml's step: the releases, then the dispatch) · ci-kit.js (the workkit-kit action's one step: its kit copied to $RUNNER_TEMP/workkit-kit)
+│                         # ci-legs.js (the suite's legs, by ci.windows and the last times) · ci-node-version.js, ci-hooks.js, ci-test.js, ci-times.js (ci.yml's steps: the Node version, a repo's own hooks, the tests, how long they took) · ci-release.js (release.yml's step: the releases, then the dispatch) · ci-kit.js (the workkit-kit action's one step)
 ├── hooks/                # hooks.json (its `modules` list) + the hooks module, resolved via ${CLAUDE_PLUGIN_ROOT}
 │   ├── register.js       # the hooks module: the thirty-two in-process hooks (ten guards run in the `gh` and `git` shims, git's hooks and npm's script shell), the wiring, one of the two files that touch `$`
 │   ├── engine.js         # the other: every reader of `$` the module calls, `envOf` through `ioOf`
@@ -209,7 +209,7 @@
   - It returns a copier that `fs.cpSync`s that shape's seed into the case's own folder, so no case is handed the seed.
 - On a Windows machine `workkit setup` builds the kit's script shell (`workflow/script-shell.cs`) and points npm at it.
   - So a root `npm test` there records its tree.
-- The Windows lane runs in CI: the kit runs the same `workkit-checks.yml` caller as every repo, and its `.workkit/settings.json` turns on `ci.windows`, so `ci.yml` runs the suite on Linux and Windows for every pull request and every push to `main`.
+- The Windows lane runs in CI: the kit runs the same `workkit-checks.yml` caller as every repo, and its `.workkit/settings.json` turns on `ci.windows`, so `ci.yml` runs the suite on Linux and Windows for every pull request and every push to `main`. A long one runs on several machines at once (`docs/tests.md` § A long run on GitHub).
   - The exception is a release push: its every change is the CHANGELOG or a version stamp, by the commit gate's version-only rule.
   - `.github/scripts/release-push.js` decides it, so a dependency change in the lockfile still runs.
   - A tag push runs nothing.

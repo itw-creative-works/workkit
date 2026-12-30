@@ -7,10 +7,11 @@
 # the commit under test) on the kit's own Node ($WORKKIT_NODE); the repo's install, hooks
 # and tests run on its Node.
 #
-# Four jobs: scope (whether the event needs the suite, and the runners it runs on),
-# suite (the tests, one leg per runner), test (the fan-in every caller reports as
-# `checks / test`, the one check the kit's ruleset requires) and changelog (the
-# CHANGELOG entry format).
+# Five jobs: scope (whether the event needs the suite, and its legs), suite (the tests, one
+# leg per runner, or several where its last check took over 20 minutes), times (how long the
+# parts of such a runner took, for the next check), test (the fan-in every caller reports as
+# `checks / test`, the one check the kit's ruleset requires) and changelog (the CHANGELOG
+# entry format).
 # A repo customizes its CI in its own .workkit/settings.json: its hooks.beforeInstall
 # commands run before the dependency install, its hooks.afterInstall commands after
 # it and before the tests (one sets a variable for the later steps by appending it to
@@ -26,7 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.scope.outputs.run }}
-      os: ${{ steps.os.outputs.os }}
+      legs: ${{ steps.legs.outputs.legs }}
+      split: ${{ steps.legs.outputs.split }}
     steps:
       - uses: actions/checkout@v5
       # `$/` is the repo of this workflow at its running commit: main's kit for a caller,
@@ -47,30 +49,61 @@ jobs:
           WORKKIT_BEFORE_SHA: ${{ github.event.before }}
         run: |
           "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/release-push.js"
-      # The suite's runners, from the repo's ci.windows; a bad value fails here, so `checks / test` fails.
-      - name: Runners
-        id: os
+      # How long the tests of each system took in its last check: the newest cache whose key starts so, else nothing.
+      # They lie in `.git/`, where no test and no `git status` sees them. A cache is found by the text of its path too, so
+      # Linux finds what Windows saved only by one path from the checkout, never by a temp or a home folder.
+      - name: Linux times
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: .git/workkit-times/ubuntu-latest.json
+          key: workkit-times-ubuntu-latest-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: workkit-times-ubuntu-latest-
+      # A repo with no Windows leg has none.
+      - name: Windows times
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: .git/workkit-times/windows-latest.json
+          key: workkit-times-windows-latest-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: workkit-times-windows-latest-
+      # The suite's legs, from the repo's ci.windows and those times; a bad ci.windows fails here, so `checks / test` fails.
+      - name: Legs
+        id: legs
         run: |
-          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-os.js"
+          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-legs.js"
+      # One copy for all the parts: another check may save newer times while they start. A folder in `.git/` counts as hidden.
+      - name: Times to cut by
+        if: steps.legs.outputs.split != '[]'
+        uses: actions/upload-artifact@v7
+        with:
+          name: workkit-times
+          path: .git/workkit-times
+          include-hidden-files: true
+          retention-days: 7
       # Its work commit's run proved that code, so a release push ends here.
       - name: Release push
         if: steps.scope.outputs.run == 'false'
         run: 'echo "a release push: every change is the CHANGELOG or a version stamp, so no suite"'
+  # No name of its own: GitHub names each leg by its values, `suite (ubuntu-latest)` or `suite (ubuntu-latest, 2/3)`, and a
+  # release push, which skips the job, would show a name's raw expression.
   suite:
     needs: scope
     if: needs.scope.outputs.run == 'true'
     strategy:
+      # Every leg runs to its end, so one check shows every red test.
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(needs.scope.outputs.os) }}
+        include: ${{ fromJSON(needs.scope.outputs.legs) }}
     runs-on: ${{ matrix.os }}
-    # A hung run ends here, not at GitHub's six hour default.
-    timeout-minutes: 60
-    # A newer push to the same pull request ends the older run's legs; a push to a
-    # branch gets a group of its own commit, so every commit keeps its result. The
-    # runner is in the key, so the legs of one run never end each other.
+    # A hung run ends here, not at GitHub's six hour default. The tests end at 55 minutes, so a slow install
+    # before them takes nothing from the steps after them.
+    timeout-minutes: 75
+    # A newer push to the same pull request ends the older run's leg of the same system and part; a push to a
+    # branch gets a group of its own commit, so every commit keeps its result. The runner and the part are in
+    # the key, so the legs of one run never end each other.
     concurrency:
-      group: ${{ github.workflow }}-${{ matrix.os }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+      group: ${{ github.workflow }}-${{ matrix.os }}-${{ matrix.part }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     defaults:
       run:
@@ -125,10 +158,111 @@ jobs:
       - name: After install (hooks.afterInstall)
         run: |
           sfw "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-hooks.js" afterInstall
+      # A part that cannot get them is red here: cut by any others, a file could run nowhere.
+      - name: Times to cut by
+        if: matrix.part
+        uses: actions/download-artifact@v8
+        with:
+          name: workkit-times
+          path: .git/workkit-times
+      # It ends before the job does, so a run cut off still leaves its times below. A whole is `1/1`, since Windows takes an
+      # empty variable for none.
       # No FORCE_COLOR here: it would reach every program a suite starts, and Node then colors what they print.
       - name: Test
+        id: test
+        timeout-minutes: 55
+        env:
+          WORKKIT_CI_PART: ${{ matrix.part || '1/1' }}
+          WORKKIT_CI_TIMES: .git/workkit-times/${{ matrix.os }}.json
         run: |
           "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-test.js"
+      # The older times, which a red file keeps, and a red run's length does not go below: a green run needs neither.
+      - name: Older times
+        if: failure() && !matrix.part
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: .git/workkit-times/${{ matrix.os }}.json
+          key: workkit-times-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: workkit-times-${{ matrix.os }}-
+          enableCrossOsArchive: true
+      # After a red or a cut off run too, never after one a newer push ended, whose length tells nothing.
+      - name: New times
+        id: times
+        if: ${{ !cancelled() && !matrix.part }}
+        continue-on-error: true
+        env:
+          WORKKIT_CI_OUTCOME: ${{ steps.test.outcome }}
+        run: |
+          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-times.js" ${{ matrix.os }} "$RUNNER_TEMP/workkit-ends"
+      # The scope job reads them on Linux. Without enableCrossOsArchive Windows marks a cache as one for Windows alone.
+      - name: Save the times
+        if: ${{ !cancelled() && steps.times.outputs.keep == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: .git/workkit-times/${{ matrix.os }}.json
+          key: workkit-times-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
+      # Two legs cannot upload under one name, and a part's own `/` may stand in none.
+      - name: Hand over the part
+        if: ${{ !cancelled() && matrix.part }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: workkit-ends-${{ matrix.os }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/workkit-ends
+          retention-days: 7
+  # What the parts of a split system took, put together for the next check. `checks / test` never waits for it, and a
+  # fault in it leaves the run green. A suite a newer push ended is passed over, since its parts did not all end.
+  times:
+    needs: [scope, suite]
+    if: ${{ !cancelled() && (needs.suite.result == 'success' || needs.suite.result == 'failure') && needs.scope.outputs.split != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.scope.outputs.split) }}
+    runs-on: ubuntu-latest
+    # It keeps the run green alone: GitHub still shows a failed job as red, so the steps that keep the times say it too.
+    continue-on-error: true
+    steps:
+      # For the folders of the repo's packages, by which a file is named from the root.
+      - uses: actions/checkout@v5
+      - name: The workkit kit
+        uses: $/.github/actions/workkit-kit
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+      # The older times, which a red file keeps: the ones the parts were cut by. Without them nothing new is written.
+      - name: Older times
+        id: older
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: workkit-times
+          path: .git/workkit-times
+      # Every part's file, and the times once more: an artifact gets a folder of its own name only beside another, so without
+      # them a part that came alone would lie elsewhere.
+      - name: Parts
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: workkit-*
+          path: ${{ runner.temp }}
+      - name: New times
+        id: times
+        if: steps.older.outcome == 'success'
+        continue-on-error: true
+        env:
+          WORKKIT_CI_OUTCOME: ${{ needs.suite.result }}
+        run: node "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-times.js" ${{ matrix.os }} "$RUNNER_TEMP"/workkit-ends-${{ matrix.os }}-*/workkit-ends
+      - name: Save the times
+        if: steps.times.outputs.keep == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: .git/workkit-times/${{ matrix.os }}.json
+          key: workkit-times-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
   test:
     # The check every caller reports as `checks / test`: a matrix job reports one
     # check per leg, so this fans them in and fails unless every leg passed, or

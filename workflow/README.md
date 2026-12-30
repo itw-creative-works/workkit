@@ -10,7 +10,7 @@
 | File | What it is |
 |---|---|
 | `labels.json` | Machine SSOT for the label vocabulary: every label is `group:value`, with its description and color |
-| `standards.js` | Brings a repo to the standard, idempotently: the heal's modes and its flow, CJS; the session-start hook, the home heal, the command and a by-hand call start it by path with `node`, and it checks the floor first |
+| `standards.js` | Brings a repo to the standard, idempotently: the heal's modes and its flow, CJS; the `workflow:standards` hook, the home heal, the command and a by-hand call start it by path with `node`, and it checks the floor first |
 | `standards/` | The heal's steps `standards.js` requires, one CJS file per concern |
 | `templates/github-workflows/` | Two workflows, installed into two different places |
 | `templates/capture.md` · `templates/session.md` | The two gitignored working files: the capture file the heal seeds at the root of a participating repo's `.workkit/`, never over one with content, and the session file `workkit work new` seeds in each new work folder, `.workkit/state/<work>/` |
@@ -25,7 +25,7 @@
 | `lib/clone.js` | macOS's copy of a whole folder in one system call (`cloneAll`), CJS, requiring only `lib/run.js` and `lib/remove-copy.js` |
 | `lib/remove-copy.js` | The one recursive removal of a folder that may hold links, every link unlinked first, CJS, requiring only `lib/run.js` and `lib/read.js` |
 | `lib/remove-later.js` | A folder nobody needs any more gone from its place at once and removed in the background (`removeSoon`, `removeLater`), or here with its use mark last (`removeMarked`), and the process that removes it, `node remove-later.js <dir>`, CJS |
-| `lib/run-times.js` | How long each package's last whole green test run here took, CJS |
+| `lib/run-times.js` | How long each package's last whole green test run took, its parts in the cloud included, CJS |
 | `lib/proof-dir.js` | A proof run's folder under `~/.cache/workkit/proof`, its one-day sweep, and the home of its own a run hands its copy, seeded with git's user-level config, the files `proof.homeFiles` names, the caller's downloaded browsers (`lib/browsers.js`) and, on a Mac, an empty keychain, CJS |
 | `lib/browsers.js` | The browsers Puppeteer and Playwright downloaded, put in a proof run's own home (`linkBrowsers`): each folder and note the run's own, only a browser's program folder a link, CJS, requiring nothing beyond Node |
 | `lib/in-use.js` | Who uses a snapshot, its copy or a proof run folder: the `used.<pid>` file a user leaves in it (`markUse`), and whether one counts (`inUse`), CJS, requiring `lib/run.js` and `lib/proc-state.js` |
@@ -168,9 +168,9 @@
 | `batch/go.js` | `workkit batch go <n>...`: the owner's go, each named waiting batch (the session's list's) set to `building` (`planStarted`), ahead of the waiting ones, its go's mark used up; one building, complete or gone is passed over; a number the list lacks, or an issue it did not show (`unlisted`), refuses the call; a batch with an issue not specced (`unspecced`) is refused alone, exit 1 |
 | `batch/feed.js` | The `workflow:batch` hook's program, never a verb: `feed.js '{"op","folder","session","events","n","id"}'`, `folder` the chat's work folder, its repo opted in (else exit 1): `events`, each with its line's `ms`, moves its plan (`planAfterEvents`), then catches it up on a listed park or claim; `start` catches it up alone; `line` blanks a listed number; one JSON line |
 | `work/lib.js` | The work folders on disk (`docs/hooks.md` § `workflow:work`): the repo's folders and holders (`workFoldersOf`), their plans (`plansOf`, `otherPlans`), a chat's marker, every take, keep, steal, release and delete under the plan lock (`workRequest`, the reads and writes around `workStep` in `hooks/mods/work.js`), and the folder a batch verb acts on (`verbFolder`) |
-| `work/feed.js` | The `workflow:work` hook's program, never a verb: `feed.js '{"op","root","session","previous","transcript","clear"}'`, an opted-in root (else exit 1), a `start`'s null in any other repo: `start` the take, `previous` the chat a `/clear` cleared, `transcript` this chat's (`work/fork.js`), `keep` rewrites a held marker, `end` the release, none deleted at a `/clear`; one JSON line |
-| `work/fork.js` | The chat a transcript was forked from, for `work/feed.js`: `forkedFrom(transcript, now)`, the session its first row with a `uuid` was copied from, read no further; null for a transcript made over an hour ago (`FORK_MS`), none, or no fork's |
-| `work/show.js` · `work/new.js` · `work/take.js` | `workkit work show`: each work folder, `<work> [<holder>]: <its first ## Active line>`; `new <work>`: its `session.md` seeded from `templates/session.md`, other files kept, held here, refused when a `session.md` is there; `take <work>`: the folder held here, moved from any chat holding it; each refusing a name off the rule |
+| `work/feed.js` | The `workflow:work` hook's program, never a verb: `feed.js '{"op","root","session","previous","transcript","at","clear"}'`, `root` a `keep`'s or `end`'s opted-in repo (else exit 1): `start` the take, `previous` the chat a `/clear` cleared, `transcript` this chat's, `at` its opening, `keep` rewrites a held marker, `end` the release, none deleted at a `/clear`; one JSON line |
+| `work/fork.js` | The chat a transcript was forked from, for `work/feed.js`: `forkedFrom(transcript, at)`, the session its first row with a `uuid` was copied from, read no further; null for a transcript made over an hour before `at`, the chat's opening (`FORK_MS`), none, or no fork's |
+| `work/show.js` · `work/new.js` · `work/take.js` | `workkit work show`: each work folder, `<work> [<holder>]: <its first ## Active line>`; `new <work>`: its `session.md` seeded from `templates/session.md`, other files kept, held here, refused when a `session.md` is there; `take <work>`: the folder held here, moved from any holder, a filled `session.md` named; each refusing a name off the rule |
 | `proof/red.js` | The verifier's red run, `workkit proof red [--live] [--head] <path>... -- <command>...` |
 | `proof/place.js` | The place a red run's command runs in: the copy (`copyPlace`, or `headPlace` with `--head`), or the live swap with `--live` (`livePlace`, its versions from a worktree of HEAD at `<run>/head` with `--head`), which sets its restore; `pathsAtTake` and `pathsSinceTake` read the paths changed at the snapshot's take and by the commits since, and `givenIn` the named ones among them |
 | `proof/reading.js` | How a red run's output is read: the test summary and the modules that failed to load |
@@ -212,18 +212,18 @@
     - The label is the claim. An assignee is a person's mark and moves nothing, and the release leaves it in place.
   - It checks that the hook layer beside it is alive.
   - It reports an open issue whose status labels are missing or doubled, and flags the run so the next session hears it again.
-  - The session-start hook, the home heal and the command start `standards.js` by path with `node`, the first `node` on PATH.
+  - The `workflow:standards` hook, the home heal and the command start `standards.js` by path with `node`, the first `node` on PATH.
     - Its first code is the floor check (`lib/floor.js`), when it is the program started: below the floor it prints the floor line on stderr and exits 1, with nothing else done.
   - Its modes: `--state`, `--announce`, `--start`, `--enable`, `--decline`, `--engine-link`, `--command-link`, `--in-cache`, `--home` and `--git-hooks`; no mode is the heal.
     - A mode that reads a repo takes its folder last, the current one by default; `--engine-link`, `--command-link` and `--in-cache` read none.
 - `standards.js`:
   - The heal itself, CJS: the mode parse and the flow. Each step it runs lives in `standards/`, loaded only when the mode in hand calls it.
-    - So `--state`, run at every session start, loads only the state step.
+    - So `--state`, run at every chat's first message, loads only the state step.
     - A kit that is a `workflow/` folder alone answers `--engine-link`, `--in-cache` and `--git-hooks`; `--command-link` and each mode that reads a repo's or a folder's answer load `hooks/mods/` beside it.
   - Its modes: `--state`, `--announce`, `--start <folder>`, `--enable`, `--decline`, `--engine-link`, `--command-link`, `--in-cache`, `--home`, `--git-hooks <repo>`, and no mode for the heal (§ Participation: the tri-state).
   - `--start <folder>` makes a plain folder a git repo (`initFolder` in `standards/own.js`), then heals it; a folder it leaves alone prints nothing and exits 0.
   - `--command-link` makes `~/.local/bin/workkit` alone, through `linkCommand` of `workkit/links.js`, the link `workkit setup` makes.
-  - `--in-cache` prints `yes` or `no` on stdout, whether this kit is the plugin cache's copy (`inPluginCache` of `lib/platform.js`), and exits 0; the session-start hook asks it, so the rule has one home.
+  - `--in-cache` prints `yes` or `no` on stdout, whether this kit is the plugin cache's copy (`inPluginCache` of `lib/platform.js`), and exits 0; the `workflow:standards` hook asks it, so the rule has one home.
     - A `WORKKIT_CLAUDE_HOME` or `HOME` it cannot read on Windows ends in `unreadPathStop`'s line on stderr and 1, nothing on stdout.
   - `--git-hooks <repo>` runs the git hooks step alone, with no participation check, exit 1 when the step flagged the repo, else 0.
     - It prints in its caller's voice: it sets neither `WORKKIT_LOG_STDERR` nor `WORKKIT_LOG_INDENT`, so a bare call prints on stdout, flush left.
@@ -239,7 +239,7 @@
   - Each file CJS, required by `standards.js`, each step taking the run object.
   - `flag.js`: `flag(run, line)`, the heal's one "warn and flag the run": the line through `warn` (`lib/voice.js`), then `run.needsAttention` set.
     - Every step's warning that flags the run calls it; a flag with no line of its own, or one another writer printed, sets the property itself.
-    - A file or setting a step leaves in place where it would otherwise change or remove it is named by a plain `warn`, never `info` or `skip`, so the session-start heal under `WORKKIT_QUIET=1` names it as a manual heal does, and the day's heal still finishes clean.
+    - A file or setting a step leaves in place where it would otherwise change or remove it is named by a plain `warn`, never `info` or `skip`, so the daily heal under `WORKKIT_QUIET=1` names it as a manual heal does, and the day's heal still finishes clean.
     - In a heal typed by hand, so is a step a machine setup keeps from running (the label sync without a signed-in gh), and a step kept from running by the weather (GitHub out of reach) is a `skip`. A hook's heal flags both once, before its GitHub steps (`writesGitHub`).
   - `temps.js`: `removeLeftTemps(run, task, file, spell)`, the heal's sweep of the temp files killed writes of a file it owns left (`leftTemps`, `lib/temp.js`), a write still in flight never among them.
     - Each removal is one line, `<task>: removed <path>, a temp file an interrupted write left`, the path as `spell` spells it; a folder it cannot read, or a temp it cannot remove, is a warning that flags the run.
@@ -267,7 +267,7 @@
       - A repo not on GitHub is a no: told by its remotes before gh is asked (`ghMayFindRepo` in `lib/repo.js`), else by gh's own words for a folder with no remote on a host it knows (`NOT_SHOWN`, GitHub's 404 beside them).
       - It does not judge the public repo a `public` setting pairs the repo with.
     - `goingIn(root)` is what is going in the repo that a setup waits for, in words, null for nothing: a file git leaves in `.git` while a git command, a merge, a rebase, a cherry-pick, a revert or a bisect is not finished, else a live run (`runsWhere` over `runLive`).
-    - `waitIn(run)` is the session-start line `--announce` prints in place of the offer: the wait, for something going (`waitLine`) or for the repo's first file, once the whole rule lets the repo through, GitHub's answer included.
+    - `waitIn(run)` is the line `--announce` prints in place of the offer: the wait, for something going (`waitLine`) or for the repo's first file, once the whole rule lets the repo through, GitHub's answer included.
     - Its callers: `standards.js` (the plain heal, its step list, `--start`, `--state`, `--enable` and `--decline` in a plain folder, and `--announce`) and `offerRepo` (`workkit/install.js`), through `isOn`.
   - `gitignore.js`: `.gitignore` and the local working files (`ensureWorkflowIgnored`, `ensureGitignoreBasics`, `ensureLocalFile`).
     - `ensureWorkflowIgnored` writes the kit's five lines (`docs/project-state.md` § The model), only the missing ones: right after `!.workkit/settings.json` when it follows `.workkit/*`, else appended as the commented block.
@@ -340,16 +340,25 @@
     - In the kit's own checkout (`isKitCheckout`) the heal writes both jobs' `uses:` by path, `./.github/workflows/ci.yml` and `./.github/workflows/release.yml` (`ownCaller`, `ship/caller.js`, applied in `checksRewrite`), so a kit run judges its own commit's workflows; the template stays one.
     - Job `release` runs on a push only (`if: github.event_name == 'push'`), so a pull request's token stays read-only.
     - `release` has `contents: write` and `actions: write`, and calls the kit's `.github/workflows/release.yml@main` with no secrets. The job's own token is its only credential.
-  - The reusable `ci.yml` runs as four jobs, `scope`, `suite`, `test` and `changelog`, every caller's, the kit's own included.
-    - Its `scope`, `suite` and `changelog` jobs run the kit's `.github/scripts/` from `$RUNNER_TEMP/workkit-kit`, outside the workspace, placed by one step after the checkout, `uses: $/.github/actions/workkit-kit` (`The workkit kit`); `release.yml`'s `release` job places its kit with the same step.
+  - The reusable `ci.yml` runs as five jobs, `scope`, `suite`, `times`, `test` and `changelog`, every caller's, the kit's own included.
+    - Its `scope`, `suite`, `times` and `changelog` jobs run the kit's `.github/scripts/` from `$RUNNER_TEMP/workkit-kit`, outside the workspace, placed by one step after the checkout, `uses: $/.github/actions/workkit-kit` (`The workkit kit`); `release.yml`'s `release` job places its kit with the same step.
       - `$/` is the repo of the running workflow at its running commit: main's kit for every caller, the commit under test in the kit's own repo, whose caller calls `ci.yml` and `release.yml` by path.
       - The action, `.github/actions/workkit-kit/action.yml`, is a composite of one bash step, `node "$GITHUB_ACTION_PATH/../../scripts/ci-kit.js"`, on the runner's own Node; the kit's Node is set up after it.
       - The action's download is the kit, so `ci-kit.js` copies the action folder's third parent to `$RUNNER_TEMP/workkit-kit` with Node's own copy. Its lines lead `ci-kit:`, each with exit 1 and nothing written: `GITHUB_ACTION_PATH names no folder`, `RUNNER_TEMP names no folder`, `<root> holds no workflow/workkit.js, so it is not the kit` (`KIT_FILE`, `lib/repo.js`).
-    - `scope`, on `ubuntu-latest`: the kit's Node (`ci-env.js`), the scope (`release-push.js`, output `run`), the runners (`ci-os.js`, output `os`).
-    - `suite`, one leg per runner (`matrix.os` from `os`, `fail-fast: false`, 60 minutes, bash):
+    - `scope`, on `ubuntu-latest`: the kit's Node (`ci-env.js`), the scope (`release-push.js`, output `run`), each system's kept times out of the cache, the legs (`ci-legs.js`, outputs `legs` and `split`).
+      - Where a system is split, it hands the times to the legs as the artifact `workkit-times`.
+    - `suite`, one leg per entry of `legs` (`matrix.os`, and `matrix.part` for a part, `fail-fast: false`, 75 minutes, bash). GitHub names a leg by those values, `suite (<system>)` or `suite (<system>, 2/3)`, and a skipped job `suite`:
       - git's `core.autocrlf false` and identity before the checkout, the kit's Node, the long-form temp folder on Windows (`ci-env.js temp`);
       - the Node version (`ci-node-version.js`), then Socket Firewall (below);
-      - the repo's `beforeInstall` hooks (`ci-hooks.js beforeInstall`, through `runHooks` in `lib/hooks.js`: the merged settings, only an enabled repo, the context variables, `hooks:` lines, each command folded under `::group::`), the install (`ci-install.js`), its `afterInstall` hooks, the suite (`ci-test.js`, under `xvfb-run -a` on Linux).
+      - the repo's `beforeInstall` hooks (`ci-hooks.js beforeInstall`, through `runHooks` in `lib/hooks.js`: the merged settings, only an enabled repo, the context variables, `hooks:` lines, each command folded under `::group::`), the install (`ci-install.js`), its `afterInstall` hooks, the suite (`ci-test.js`, under `xvfb-run -a` on Linux, 55 minutes);
+      - after the tests, red or cut off too but not where a newer push ended them: the new times of a whole system (`ci-times.js`) and their save in the cache, or a part's shared file as the artifact `workkit-ends-<system>-<leg>`.
+      - None of what comes after the tests turns the leg red, and a cloud session runs none of it (`stepsOf`, `cloud/machine.js`).
+    - `times`, one leg per system in `split`, once every part ended: `ci-times.js` on the parts' files, over the times they were cut by, and the save. `test` does not wait for it, and its own fault leaves the run green (`continue-on-error`).
+      - Its download of the parts takes `workkit-times` along: `download-artifact` gives an artifact a folder of its own name only beside another, so a part that came alone would lie elsewhere.
+    - The times of a system are `.git/workkit-times/<system>.json` in the checkout, `{ "ms": <the run>, "times": { "<name from the repo root>": <ms> } }`. The cache key is `workkit-times-<system>-<run id>-<attempt>`, and the newest that starts so is restored.
+      - GitHub finds a cache by the text of its `path` too, and packs a file by its path from the checkout. So Linux finds what Windows saved by one path inside the checkout, never by a temp or a home folder, which lie elsewhere on each.
+      - In `.git/` no test, `git status` or tree id sees them. An artifact of them needs `include-hidden-files`.
+      - `enableCrossOsArchive` matters on Windows alone: without it Windows marks a cache as one for Windows only.
     - A `run:` block in the kit's workflows, its actions and the templates holds program starts only, one per line: no `if`, loop, `$(...)`, pipe, `>>`, `||` or `&&`. `test/scripts/ci-workflow.test.js` holds the rule.
     - Every kit script runs on the kit's own Node, never the repo's, which may be older: right after the kit's step, `actions/setup-node` sets up `lts/*`, and a `Kit Node` step keeps its path in `WORKKIT_NODE`.
       - That step is `node <kit>/.github/scripts/ci-env.js node`, which appends `WORKKIT_NODE=<the Node that ran it>` to the file `GITHUB_ENV` names.
@@ -363,12 +372,22 @@
         - The command's other downloads, `git` and `curl` among them, pass through its proxy too.
     - A script hands a step's value to GitHub itself, never through the shell: `appendTo` in `lib/step-value.js` appends its lines to the file a variable names, and a variable naming no file is one `<script>: <name> names no file` line and 1.
       - `GITHUB_ENV`: `ci-env.js node`, and `ci-env.js temp`, the `TEMP=` and `TMPDIR=` lines of the runner's long-form temp folder (`RUNNER_TEMP`), which the `suite` job runs on Windows. Any other word is one usage line and 1.
-      - `GITHUB_OUTPUT`: `release-push.js` (`run=true` or `run=false`), `ci-os.js` (`os=<JSON array>`) and `ci-node-version.js` (`version=<answer>`).
-    - `ci-os.js [repo]` reads `ci.windows` off the repo's own `.workkit/settings.json` (`repoOwnSettings`, `lib/settings.js`): `["ubuntu-latest"]`, or `["ubuntu-latest","windows-latest"]` with `true`.
-      - Its lines lead `ci-os:`, each with exit 1 and nothing appended: the settings file's fault as `repoOwnSettings` says it, `ci in .workkit/settings.json is not an object` (a `null` `ci` reads as absent), and `ci.windows in .workkit/settings.json is true or false, got: <the value as JSON>`.
+      - `GITHUB_OUTPUT`: `release-push.js` (`run=true` or `run=false`), `ci-legs.js` (`legs=<JSON array>` and `split=<JSON array>`), `ci-node-version.js` (`version=<answer>`) and `ci-times.js` (`keep=true` or `keep=false`).
+    - `ci-legs.js [repo]` answers the suite's legs, `{ "os": "ubuntu-latest" }` for a whole and `{ "os": "ubuntu-latest", "part": "2/3" }` for a part, and in `split` the systems with more than one. The rule of the parts: `../docs/tests.md` § A long run on GitHub.
+      - The systems are `ubuntu-latest`, and `windows-latest` with `ci.windows` `true` in the repo's own `.workkit/settings.json` (`repoOwnSettings`, `lib/settings.js`).
+      - A file of times that does not parse, or tells no length, is one line and counts as none.
+      - Its other lines lead `ci-legs:` too, each with exit 1 and nothing appended: the settings file's fault as `repoOwnSettings` says it, `ci in .workkit/settings.json is not an object` (a `null` `ci` reads as absent), and `ci.windows in .workkit/settings.json is true or false, got: <the value as JSON>`.
     - `ci-install.js` starts `npm ci --no-audit --no-fund` with a `package-lock.json`, else `npm install --no-audit --no-fund` with a `package.json`, else nothing and 0.
       - It starts `npm` by name, so PATH's npm runs it, the repo's, and passes npm's exit code on.
-    - A newer run on the same pull request cancels the older's legs: the `suite` job's concurrency group holds `matrix.os`, so the legs of one run never cancel each other.
+    - `ci-test.js [repo] [-- <words>]` starts the runner's shared file at `$RUNNER_TEMP/workkit-ends` for the leg's part (`WORKKIT_CI_PART`, `<index>/<of>`; `WORKKIT_CI_TIMES`, the file of its system's times) and hands it to `npm test` as `WORKKIT_TEST_DONE`.
+      - A `1/1` names no part in it, so it runs as wide as on any computer. A part whose times cannot be read is one `ci-test:` line and 1, with no test started.
+      - It takes both variables out, so no test reads them. Without the first it starts no file: a cloud session has its own.
+    - `ci-times.js <system> <shared file>...`, from the repo root, writes the system's times over the older ones, and `keep=true` where the run took over 10 minutes or came in parts.
+      - The length is the files' together, each from its start to its last line. A red name tells no time, so it keeps its older one.
+      - `WORKKIT_CI_OUTCOME` is the outcome of the tests, the `Test` step's or the `suite` job's. Unless it is `success` and no part's file is missing, the length is the older one where that is larger.
+      - It reads each file as a cloud run's sender does (`addRun`), and names the files of a workspace package only where the root's runner timed no such package.
+      - A file that is not there, or holds no run, is one `ci-times:` line, and so are parts nobody named, known by the `part` in the others. With no file left it writes nothing and answers `keep=false`.
+    - A newer run on the same pull request cancels the older's legs of the same system and part: the `suite` job's concurrency group holds `matrix.os` and `matrix.part`, so the legs of one run never cancel each other.
   - A release push runs no setup, install or suite.
     - A `Scope` step right after the kit's Node runs `release-push.js`, which takes no argument and reads `GITHUB_EVENT_NAME` and `WORKKIT_BEFORE_SHA` from its environment.
     - Any event but a push answers `run=true`.
@@ -566,7 +585,9 @@
   - The hooks module reads the records through `hooks/mods/suite.js`, and takes a tree id through `node lib/tree-hash.js`, the index's with `-i` as its only flag, with no bash between.
   - The one home of the tree ids the records hold, CJS: `treeId(root, pkg)` and `indexTreeId(root)`, which `script-shell.js`, `prove.js`, `ship/commit.js` and `ship/publish.js` require, and beside them `copyIndex(root, dir)` and `writeTree(root, index)`, which `prove.js` requires.
     - And of `diskChange(root, also)`, what the disk holds unlike HEAD (below), which `review/mark.js` and `review/covers.js` require.
-    - A cloud test run takes two: `cloud/parcel.js` sends `diskTree(root)`, the disk's tree with the tracked files under `.workkit` left in, and `cloud/session.js` takes the `treeId` of what arrived.
+    - A cloud test run takes its code once, as `diskTree(root)`: the disk's tree with the tracked files under `.workkit` left in, which `script-shell.js` takes and `cloud/parcel.js` sends.
+      - Its id is `codeId(root, pkg, tree)`, the one `treeId(root, pkg)` gives of that code. It is read from the tree alone, the `package.json` files too, so an edit made on the disk since moves nothing.
+      - `cloud/session.js` takes the `treeId` of what arrived there, which is the same id.
   - `node tree-hash.js <root> [<pkg>]` prints the working tree's id, or a package's own.
     - It runs `git add -A` into a scratch index in a new temp folder, removed after: the step `diskChange` shares (`diskIndex`).
     - That index is seeded from a copy of `<git dir>/index`, never `$GIT_INDEX_FILE`, its times kept, since git's racy check reads them: a file edited in the index's own second is re-hashed.
@@ -738,7 +759,7 @@
     - A claim made on the old snapshot since that read keeps it: it takes every waiting number, and the copy is removed (`swap` in `lib/snapshot.js`).
   - `recordedIn(dir)` is the numbers in a snapshot's `issues` file (`issuesFile`), `claimedAt(dir)` that file's time, its last claim, and `placeIn(dir)` the root and the repo in its `repo` file.
 - `lib/leftovers.js`:
-  - `node leftovers.js start` is the session start's call (`../docs/hooks.md` § `workflow:standards`): it starts `node leftovers.js run` detached and answers at once, 0, or 1 when it could not start. Any other word is a usage line, 64.
+  - `node leftovers.js start` is the daily heal's call (`../docs/hooks.md` § `workflow:standards`): it starts `node leftovers.js run` detached and answers at once, 0, or 1 when it could not start. Any other word is a usage line, 64.
     - It starts nothing while a run goes, or once one ended on `leftovers: exit 0` that day.
     - For a last run that never finished, or that failed, it first says so in one line, once a day for the machine: the day it was last said is in `~/.workkit/logs/leftovers.told`.
   - `run` is one cleanup under the lock `~/.cache/workkit/leftovers.lock`, its lines written over the last one's `~/.workkit/logs/leftovers.log`, in this order:
@@ -748,7 +769,7 @@
     - the machine folder, its `logs/`, its `identity/` and its `cloud/`: the cut-off writes' temp files (`leftTempsIn`), a step of its own, so a folder of the kit's it cannot read never keeps the repos from their sweep;
     - each opted-in roster repo's narrowed test runs left behind (`clearLeftSlots`), then the cut-off writes in its log folder, its `.workkit/state/` and each work folder there;
     - the markers not written for 7 days (`sweepMarkers`) and the lock folders nobody holds (`sweepLocks`);
-    - the session start's three day folders (`healDayDir` in `hooks/mods/standards.js`, `inboxCacheDir` and `lookDir` in `hooks/mods/state-check.js`), each file not written for 7 days (`removeOld`);
+    - the three day folders of a start's steps (`healDayDir` in `hooks/mods/standards.js`, `inboxCacheDir` and `lookDir` in `hooks/mods/state-check.js`), each file not written for 7 days (`removeOld`);
     - the test times of a package (`~/.cache/workkit/test-times/`) not written for 30 days, since each folder a test makes and runs the runner in leaves such a file;
     - and last, since it alone asks the network, the branches killed cloud test runs left on the home repo (`cloud/parcel.js`), each over two hours old by the time in its name. A computer whose cloud is not set up asks nothing.
   - Its lines: `leftovers: removed <path> (<why>)`, the same for `the branch <name> of <home repo>`, `leftovers: kept <path> (<why>)` for a snapshot (`snapshotVerdict`'s why, or `in use`) or a run folder holding live files, and `leftovers: could not remove <path>: <error>`, which waits for another day.
@@ -880,7 +901,7 @@
 - `lib/code-watch.js`:
   - `watchCode(root, pkg, tree, { every })` looks at the files of the code (`codeOf`, less those under `.workkit`) while a test run goes, and answers `{ end }`, CJS. `tree` is the id hashed before the run.
     - `end()` stops the looks and resolves the first file seen with another text than that id has, by its path from the root, or null.
-    - `every` is the ms between two looks, `WORKKIT_CODE_LOOK_INTERVAL` or `CODE_LOOK_INTERVAL` (5000).
+    - `every` is the ms between two looks, `lookInterval(env)`'s by default: `WORKKIT_CODE_LOOK_INTERVAL` or `CODE_LOOK_INTERVAL` (5000).
     - It answers null itself where git cannot list the files, so nothing is watched and the run writes no record.
   - A look asks the disk for each file's times, size and number, and reads no text: 4 ms of processor time for 1,130 files.
   - Only a file where one of them moved is read, by `git hash-object`, and held against its id in `tree`. So a file written again with the same text, or given its mode again, is no edit, and a build that does so is still recorded.
@@ -1281,7 +1302,7 @@
   - Its callers each keep their own reaction to null:
     - `lib/settings.js` (the loader's read and `repoOwnSettings`), `lib/io.js` (the io's `read`);
     - `identity/token.js` and `login.js`, `home/repo.js`, `lib/discussions.js`;
-    - `review/covers.js`, and `.github/scripts/ci-node-version.js` and `ci-test.js` (its `readJsonOrNull`);
+    - `review/covers.js`, and `.github/scripts/ci-node-version.js`, `ci-test.js` and `ci-times.js` (the last two its `readJsonOrNull`);
     - and `tower/api/lib/repos.js`, `sessions.js`, `board.js` and `health.js`.
 - `lib/io.js`:
   - `ioIn(env)` is the io chain for a process whose variables are `env`, answered off the real machine in the shape the engine answers the hooks module (`../docs/hooks.md` § The hooks module).
@@ -1303,11 +1324,11 @@
   - `optedIn(root)` is whether a repo root opted in, by its own `.workkit/settings.json` (`settingsOptedIn` in `hooks/mods/gate.js`).
     - Its callers: the batch feed (`batch/feed.js`), the hook runner (`lib/hooks.js`), the capture command (`note.js`) and `participatingRoot`.
   - `repoOwnSettings(root)` is a repo's own `.workkit/settings.json` alone, as CI reads it on a runner with no machine file: `{ settings }` (`{}` for no file, a blank one or `null`) or `{ fault }`, `.workkit/settings.json` and `settingsFault`'s words (`hooks/mods/settings.js`).
-    - Its caller: `.github/scripts/ci-os.js` (`ci.windows`). CI's hooks read the merged settings through `runHooks` instead.
+    - Its caller: `.github/scripts/ci-legs.js` (`ci.windows`). CI's hooks read the merged settings through `runHooks` instead.
   - `fileFault(file)` is what is wrong with one settings file, after its full path in the same words: `<file> is not valid JSON: <the parser's words>`, `is not a JSON object` or `cannot be opened`; null with no such file, or a sound one.
     - Its callers, over the machine's file: the heal's report (`standards/state.js`), setup's publish question (`workkit/site.js`), and the publish's preflight (`publish.js`) and the token client (`identity/token.js`), which refuse it; and `repoFault(root)`, over a repo's own.
   - `unreadableLine(root)` is the one line for a repo in the state `unreadable`: `<repoFault>, so workkit is off in this repo; fix it or remove it`.
-    - Its callers: `standards.js` (`--announce`, which the session-start hook relays, and the heal by hand after `standards: `) and `workkit setup` and `doctor` after `repo: ` (`warnUnreadable` in `workkit/install.js`), where doctor counts it as one that needs attention.
+    - Its callers: `standards.js` (`--announce`, which the `workflow:standards` hook relays, and the heal by hand after `standards: `) and `workkit setup` and `doctor` after `repo: ` (`warnUnreadable` in `workkit/install.js`), where doctor counts it as one that needs attention.
   - `notParticipating(root, undone)` is the one line for a repo that has not opted in: `<root> is not a participating repo, so <undone>; \`workkit enable\` joins it`.
     - Where its settings file has a fault it is `<repoFault>, so <undone>; fix it or remove it`.
   - `participatingRoot(root, undone, say)` is a verb's root when it opted in, else null, said: a null root is `<cwd> is not inside a git repo, so <undone>`, one not opted in `notParticipating`'s line.
@@ -1526,7 +1547,7 @@
     - home's seed, runner, doctor and heal (`home/`, prefix `workkit-home.`), the index copy (`lib/tree-hash.js`), the publish (`publish.js`);
     - the morning (`jobs/morning.js`), the summaries (`jobs/claude-nightly.js`), the installer (`jobs/install.js`, and its Windows half `jobs/lib/task-scheduler.js`);
     - the command log (`lib/command-log.js`) and the command's schedule step (`workkit/schedule.js`);
-    - a cloud test run (`parcel.js` and `session.js` of `cloud/`);
+    - a cloud test run (`parcel.js` and `session.js` of `cloud/`), and CI's read of a shared file (`.github/scripts/ci-times.js`);
     - the stdin hand-over (`lib/stdin.js`'s `withStdinFile`), whose `unmade` names the reason in its could-not-run line.
 - `lib/command-log.js`, the command's alone (`main.js` hands it a logged call):
   - `logName(argv)` is the name a call logs under, or null: `setup`, `update`, `doctor`, `publish`, `ship items`, `ship plan` and `proof red`.
@@ -1580,7 +1601,8 @@
     - Its readers, each where it reads, so the throw ends that command: `WORKKIT_GH_TIMEOUT` (`ghTimeout`), `WORKKIT_LOCK_TIMEOUT` (5000, `lockTimeout` in `lib/lock.js`), `WORKKIT_PAGES_TIMEOUT` (180000, `kitOf` in `workkit/kit.js`), `WORKKIT_JOB_TIMEOUT` (900000, `jobTimeout` in `jobs/lib/machine.js`), `WORKKIT_HOME_POLL_INTERVAL` (5000, the categories poll in `home/services.js`).
     - And `WORKKIT_RUN_LAUNCH_TIMEOUT` (60000) and `WORKKIT_RUN_END_TIMEOUT` (30000) in `lib/run-lock.js`, `WORKKIT_RELEASE_TIMEOUT` (600000) and `WORKKIT_RELEASE_POLL_INTERVAL` (10000) in `releaseWait` (`ship/releases.js`).
     - And `WORKKIT_CI_WATCH_INTERVAL` (10000, `ship/watch.js`, whose `WORKKIT_CI_WATCH_TRIES` is a count, a whole number of 1 or more, else 6), `WORKKIT_NPM_TIMEOUT` (300000) and `WORKKIT_NPM_POLL_INTERVAL` (5000) in `scripts/after-publish.js`, and `WORKKIT_TOWER_IDLE_TIMEOUT` (2700000, the tower API's start).
-    - And `WORKKIT_CODE_LOOK_INTERVAL` (5000) in `lib/code-watch.js`, read as a test run starts, before its script does, as `WORKKIT_LOCK_TIMEOUT` is there for its refusal alone. And `WORKKIT_CLOUD_POLL_INTERVAL` (5000), the wait between two looks at a cloud run's branches (`cloud/send.js`).
+    - And `WORKKIT_CODE_LOOK_INTERVAL` (5000, `lookInterval` in `lib/code-watch.js`). A test run reads it and `WORKKIT_LOCK_TIMEOUT` first of all for their refusal alone, before its script starts and before it takes a start of a cloud session.
+    - And `WORKKIT_CLOUD_POLL_INTERVAL` (5000), the wait between two looks at a cloud run's branches (`pollInterval` in `cloud/starts.js`). A run that is to go reads it for its refusal just before it takes its starts.
   - `ghTimeout(env, fallback)` is the bound of a `gh`, asked wherever a Node program of the kit starts one under a bound: `WORKKIT_GH_TIMEOUT` by `msOf`'s rule, else `fallback`.
     - With no `fallback` it is `GH_TIMEOUT`, 10000: the command's `kitOf`, the morning's marker read (`jobs/morning/marker.js`) and the check that the home repo is private (`cloud/provider.js`).
     - These hand it `GH_TIMEOUT_MS`, 5000 (`hooks/mods/gh.js`): `runGh` and `boundedRead` (`public/lib.js`), `getAsync` (`identity/rest.js`) and the heal's `githubRepo` calls (`repoBound` in `standards/labels.js`).
@@ -2021,8 +2043,11 @@
   - A `test` event first drops git's repo variables (`dropRepoVars`, the `lib/git.js` entry), before it looks for the package, and under a Node below the floor too.
     - A git hook hands them on, naming its commit's repo and index; without them the tests' own git calls read the repo of the folder they run in.
   - In a repo that opted in it then takes a typed `--cloud` or `--local` off the script, so everything below reads the run as it would be without it. The word goes to the run's body in `WORKKIT_TEST_CLOUD`, which takes it out again, so no test sees it.
-  - Right after its first hash each run asks `cloud/where.js` whether it goes to cloud sessions. One that goes is sent and waited for (`cloud/send.js`), and then its script runs here as any other's.
+  - Before its first hash each run asks `cloud/where.js` whether it goes to cloud sessions, since that asks the network. One that goes is sent and waited for (`cloud/send.js`), and then its script runs here as any other's.
+    - The code of one that goes is taken once, the tree that is sent, and its id is read from it (`codeId`, the `lib/tree-hash.js` entry). Where git cannot take that tree the run stays here, in one line.
+    - An edit made while it asked is part of the run, but for one of the package's own test script, whose old text npm had handed over. Then the run goes on and writes no record, in the line of a changed tree.
     - A signal that comes meanwhile ends it before its script starts.
+    - Its starts go back to the hour's number wherever nothing was sent: at a signal while it asked, for code git cannot take, and with no file to note a result in.
   - A run outside a git repo, with no `npm_package_json`, or of a package outside the root runs the script plain with `sh`, its code back and no record.
     - A HUP, INT or TERM to the call is passed on to that script.
   - A `test` event runs as the root suite only when two things hold:
@@ -2104,17 +2129,18 @@
   - On Windows the detached suite outlives the wait of the `script-shell.exe` that started this file.
 - `cloud/`:
   - A test run in cloud sessions, CJS. What it does, its settings, its cost and its limits: `docs/tests.md` § A run in the cloud. Here, what each file holds.
-  - `where.js` decides whether a run goes: the two flags, the time it is expected to take, its parts and their limit, and the look at how busy this computer is.
-    - A whole run is expected to take at least as long as the package's last green one here (`lib/run-times.js`), which is kept only where that run started the kit's runner (`isTimed`). So a script on another runner has none, and never goes by itself.
+  - `where.js` decides whether a run goes: the two flags, the time it is expected to take, its parts and their limit, and the look at how busy this computer is. Under `busy` a run of over 20 minutes goes without that look (`ANY_LOAD_MS`).
+    - A whole run is expected to take at least as long as the package's last green one, wherever its tests ran (`lib/run-times.js`), which is kept only where that run started the kit's runner (`isTimed`). So a script on another runner has none, and never goes by itself.
     - A typed `--cloud` cannot tell such a script where `workkit-core` is installed: it goes, brings back no end of a test file, and runs here.
     - A root script that starts the packages' tests itself is cut by the times the packages keep, each under the package's folder. Each start of the runner there cuts its own files, and begins with another part than the one before it, so they do not all fill the first.
-  - `starts.js` is the count of the last hour's starts: a run takes its own before its code goes up (`takeStarts`), and gives back those that made no session (`giveStarts`).
+  - `starts.js` is the count of the last hour's starts: a run takes its own before its code goes up (`takeStarts`), and gives back those that made no session (`giveBack`).
   - `beside.js` is the code outside the repo that its tests load: `besideOf(root, pkg)` answers the git repos its packages are linked from and theirs in turn, and each one's place from the folder that holds them all.
   - `stay.js` is the line of a run that stays here, and the one rule on errors: git's, the network's and this computer's (a full disk) are that line, and a bug of the kit's own is thrown.
   - `send.js` is a run that goes, from the push to the hook: a session started for each part, each result printed and taken in, then the branches deleted and `afterCloudTest` run.
+    - `sendRun` answers how many parts were taken in and how long their tests took, which `script-shell.js` adds to a whole run's own time.
     - The push has 2 minutes, a machine what its provider gives it to show it started (`startMs`, 3 on Claude's cloud), and a command of the hook 1. It looks every `WORKKIT_CLOUD_POLL_INTERVAL` ms (5000).
   - `parcel.js` is the branches on the home repo: made, pushed, read, deleted at a run's end, and those of killed runs deleted by the daily cleanup.
-    - The sent one, `workkit-test/<run>`, holds `code/`, `kit/`, `run.json` and, by number, `beside/<n>/`, and is made in a scratch repo that borrows the objects of the repos it sends.
+    - The sent one, `workkit-test/<run>`, holds `code/`, `kit/`, `run.json` and, by number, `beside/<n>/`, and is made in a scratch repo that borrows the objects of the repos it sends. Its `code/` is the tree `script-shell.js` took, never the disk a second time.
     - A part's own is `claude/workkit-test-<run>-<part>`: one commit when its session started, a second with `result.json`, `output` and `ends`, the runner's file.
   - `provider.js` is the slot for a cloud: `providerOf(name)` answers the file `providers/<name>.js`, and its `Provider` says what such a file holds. `cloudSettings(root)` reads `tests.cloud`, and a name with no file is a value that does not fit.
     - `startFault(provider)` is why nothing can be started: the provider's own cause, or a home repo that is not private.
@@ -2122,7 +2148,8 @@
   - `names.js` names a run and its branches, and reads a run off a branch's name. A run's id is a saved run's start (`savedRunId`) with six characters for the pid, so the names sort by time.
   - `session.js` is what the provider's machine starts, `node session.js <run> <index>/<of>`. It tests `code/` by the steps of the kit's own `ci.yml` and pushes what came of it.
     - It puts each repo beside the code at its place, installs the linked ones ahead of the code, and then makes each link npm did not make as the computer has it.
-  - `machine.js` makes that machine work as CI does: the steps read off `ci.yml`, the ordinary user, the environment, and the Node, from npm's registry where the machine lacks it. The sender asks it which exact Node to name.
+  - `machine.js` makes that machine work as CI does: the steps read off `ci.yml` up to the tests, the ordinary user, the environment, and the Node, from npm's registry where the machine lacks it. The sender asks it which exact Node to name.
+    - Its `partIn(words)` reads `2/3` as the second part of three, for the session and for CI's test step (`.github/scripts/ci-test.js`).
 - `script-shell.cs`:
   - On Windows npm starts its shell as a plain program, so it can start neither a `.sh` nor a `.cmd`.
   - `workkit setup` builds it into `~/.workkit/script-shell.exe` with the compiler every Windows ships.
@@ -2695,7 +2722,7 @@ node workflow/workkit.js setup
   - **This repo**.
 - Each title is a bold line opening with its emoji.
 - `update --auto` prints neither the titles nor the blank lines.
-  - A session-start injection stays terse, and the run's own quiet (`setQuiet`, `lib/voice.js`) is what silences them.
+  - What a hook hands a chat stays terse, and the run's own quiet (`setQuiet`, `lib/voice.js`) is what silences them.
 - The line shape, the levels, the color rule and the spinner are all [Output](#output) below.
 
 | Command | What it does |
@@ -2781,7 +2808,7 @@ node workflow/workkit.js setup
   - Without a terminal it names the command to run at one, and exits 1.
 - `workkit update --auto`:
   - In a cloud session, right after the links, it sets git's identity as `setup --cloud` does; its ok line and its warnings print, the skip line is quiet.
-    - An identity it leaves Claude or unset makes `update` exit 1, `--auto` or not, so the session-start hook caches no day and tries again next session.
+    - An identity it leaves Claude or unset makes `update` exit 1, `--auto` or not, so the `workflow:standards` hook caches no day and tries again next session.
   - Off the cloud, it adds one warning line for a cloud secret that is missing or stale.
     - In a cloud session that step is one not-applicable line.
   - Off the cloud, it adds one when the machine is not signed in.
@@ -2822,12 +2849,12 @@ node workflow/workkit.js setup
     - So it answers before `npm install`.
   - No `workkit-core` beside the engine is one error line and exit 1 (`docs/tests.md` § The kit's runner).
 - **Upkeep is automatic.** Claude Code has no plugin-install hook, so the trigger is the one this kit owns.
-  - The `workflow:standards` SessionStart hook's once-per-day run calls `workkit update --auto`; in a cloud session an exit 1, git's identity left unset, caches no day.
+  - The `workflow:standards` hook's once-per-day run, at a chat's first message, calls `workkit update --auto`; in a cloud session an exit 1, git's identity left unset, caches no day.
   - It starts `node <engine>/workkit.js update --auto`, resolved beside the engine, never through the PATH or the symlink, which are exactly what may not exist yet.
   - A moved kit needs nothing on either machine, since both jobs reach the kit through the engine's address; a new Node makes a Mac's job file out of date, since its PATH names that Node's folder, so this run rewrites it (`../jobs/README.md` § Install).
   - A job template that changed is corrected the next morning, instead of waiting for someone to remember the installer.
   - Two boundaries keep that safe:
-    - **It only ever UPDATES a schedule a human already installed**: the installer's `--check` saying `not installed` is the one reading of the marker, the installed plist on a Mac and the kept copy of the task file on Windows. A machine with no schedule never gets one at session start.
+    - **It only ever UPDATES a schedule a human already installed**: the installer's `--check` saying `not installed` is the one reading of the marker, the installed plist on a Mac and the kept copy of the task file on Windows. A machine with no schedule never gets one from a hook.
     - **It creates no convention it did not find.** `~/.local/bin` is linked when the directory already exists; making it is a human's `setup`, or in the cloud `setup --cloud`'s or `standards.js --command-link`'s. The same restraint the engine's address shows toward `~/.claude`.
 - **Setup is pestered for, never performed.** The same hook checks one thing above every gate it has: `~/.local/bin/workkit`, the command `setup` installs.
   - While that is missing (absent, dangling, or not executable), EVERY session is told to run `node <engine>/workkit.js setup` itself before other work, or `node <engine>/workkit.js setup --cloud` in a cloud session.
@@ -2839,7 +2866,7 @@ node workflow/workkit.js setup
   - A cloud bootstrap that does run setup calls `workkit setup --cloud`, which makes the link itself.
   - It never runs anything itself.
 - The drift question is answered by `jobs/install.js --check`, which renders and compares without asking a scheduler anything.
-  - Most session starts never get that far: the hook's daily marker returns first.
+  - Most chats never get that far: the hook's daily marker returns first.
   - The once-a-day run that does costs a few short shell invocations, and on a Mac a `plutil` lint, with no scheduler call and no network.
 - Agents themselves never issue launchd or `schtasks` commands. Their path is `workkit doctor`, which reports and fixes nothing.
 
@@ -2887,7 +2914,7 @@ node workflow/workkit.js setup
   - So a log file, a captured hook payload and a piped run get the same glyphs and the same words with no codes, byte for byte.
   - `WORKKIT_COLOR=1`/`0` overrides the tty question either way, which is how the suites read the styled shape back.
 - Two variables bend the rest, and nothing else does.
-  - `WORKKIT_QUIET=1` in the caller, or `setQuiet(true)` in the process, silences the lines that only report, which is what `update --auto` and the session-start heal lean on.
+  - `WORKKIT_QUIET=1` in the caller, or `setQuiet(true)` in the process, silences the lines that only report, which is what `update --auto` and the daily heal lean on.
   - Under quiet an action, a warning and a stop still speak.
   - So a line naming what a heal left in place where it would otherwise change it is a `warn`, never `info` or `skip` (the `standards/flag.js` entry).
   - `WORKKIT_LOG_STDERR=1` puts every level on stderr, for a caller whose stdout is a MACHINE answer (`standards.js --state`).
@@ -3050,7 +3077,7 @@ workkit note fix the tower poller
         - It first asks npm for the version every `WORKKIT_NPM_POLL_INTERVAL` ms (5000), for `WORKKIT_NPM_TIMEOUT` ms at most (300000). npm without it by then is one line and exit 1, so the ship's rerun starts the hook again.
         - Then a closing line with the counts, exit 0 whatever each repo's state. The refusals are afterRelease's.
       - `afterShip` runs `node scripts/after-ship.js` (`local`), which reruns `workkit setup` or `workkit publish` when a versioned ship's diff touched their surface.
-  - An optional `"ci": { "windows": true }` runs the kit's `ci.yml` suite on `windows-latest` beside `ubuntu-latest` (`.github/scripts/ci-os.js`).
+  - An optional `"ci": { "windows": true }` runs the kit's `ci.yml` suite on `windows-latest` beside `ubuntu-latest` (`.github/scripts/ci-legs.js`).
     - It is read off this file alone, on the runner (`repoOwnSettings`, `lib/settings.js`); absent, `null` or `false` is `ubuntu-latest` alone, the kit default.
     - Any other value fails the `scope` job with one line naming it, so the required `checks / test` fails.
   - An optional `"batch": { "maxBatches": <n>, "maxSize": <n> }` caps this repo's batch plan: the most batches not complete it holds and the most issues one batch holds (`batchCaps` in `hooks/mods/settings.js`).
@@ -3121,7 +3148,7 @@ workkit note fix the tower poller
   - The registration takes the `~/.workkit/.state.lock` mutex.
     - So does every other writer of the machine's files, the home slug and the cached GitHub node ids among them.
     - Each takes it through `takeLock` (`lib/lock.js`) at `stateLockPath`.
-    - So sessions opening at once in several repos all land on the roster.
+    - So heals going at once in several repos, as after chats' first messages there, all land on the roster.
   - The list is an INDEX, not the answer: the committed per-repo file stays the SSOT of membership.
     - It is what the tower reads instead of walking a filesystem root.
     - So a repo this machine has never opened is simply not on its dashboard.
@@ -3366,7 +3393,7 @@ workkit note fix the tower poller
   - A secret's age is read in Node off the listing's `updatedAt` (`secretAgeDays`), and a timestamp that does not read is an age it cannot judge, never a stale one.
 - The listing is bounded: `bounded` (`lib/bounded.js`) ends the whole tree of a read past its bound and answers 124.
   - The bound is `WORKKIT_GH_TIMEOUT` ms, default 10000 (`ghTimeout` in `lib/bounded.js`); a value outside `msOf`'s rule stops the command at its start with its line and 1.
-  - The reason: the daily `update --auto` runs them at session start.
+  - The reason: the daily `update --auto` runs them, and a chat's first message waits for it.
     - A captive portal answers the handshake and never the request.
   - A bound that fires reads as an unreadable listing.
 - Writes are not bounded: every one of them is on a path a human is sitting in front of.
@@ -3532,7 +3559,7 @@ workkit note fix the tower poller
     - The check is bounded at 45000 ms (`LOOKUP_TIMEOUT_MS` in `workkit/identity.js`, through `bounded`).
       - That is room for the client's two GitHub reads and its ask.
   - `workkit update` and `update --auto` print the machine line too, the ok line dropped under `--auto`.
-    - So a machine set up before the identity shipped hears at session start that it must sign in.
+    - So a machine set up before the identity shipped hears at a chat's first message that it must sign in.
   - Doctor also checks that the shim is the `gh` the PATH finds first.
     - A real `gh` ahead of it would post every call as the owner.
   - Doctor checks the `git` shim right after: `gitshim/git` present and executable in the kit, and, in a session (`CLAUDECODE=1`), the `git` the PATH finds first.
@@ -3682,7 +3709,7 @@ workkit note fix the tower poller
   - So does the roster push above, which fails the run without stopping it.
 - `workkit publish` runs it on demand, and a human's `workkit update` runs it too.
 - `jobs/morning.js` runs it after the morning brief, never before.
-- It never runs in `update --auto`: a session start has no business spending minutes on an app build.
+- It never runs in `update --auto`: a chat's first message has no business spending minutes on an app build.
 
 ## Participation: the tri-state
 
@@ -3731,7 +3758,7 @@ node ~/.claude/workkit/standards.js --git-hooks <repo>  # set git's hooks alone,
   - The 9am job reads it too. The launchd agent and the Windows task both run through the address, `~/.claude/workkit/morning-task.js`, so a plugin update that repoints it needs no reinstall of the schedule (`../jobs/README.md` § Install).
 - It is one path for the whole machine, so it is written ATOMICALLY.
   - It is made under a temporary name and renamed onto the address, which is also how `~/.local/bin/workkit` is written.
-  - Sessions opening at once in several repos all write it.
+  - Heals going at once in several repos all write it.
   - None of them can leave the machine with no address, or end on having lost that race.
 - A probe writes nothing, and a copy that is not the machine's engine is left silently alone.
 - The heal makes the link in Node (`link`, `lib/link.js`), which makes a link or fails, never a copy.

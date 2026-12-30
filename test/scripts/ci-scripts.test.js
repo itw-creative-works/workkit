@@ -1,75 +1,25 @@
 // Tests for the scripts the kit's reusable ci.yml runs beside a repo's checkout:
 // .github/scripts/ci-env.js (the variables it appends to GITHUB_ENV), ci-node-version.js
 // (the Node version), ci-hooks.js (the repo's beforeInstall and afterInstall hooks),
-// ci-os.js (the runners), ci-install.js (the install) and ci-test.js (the suite).
+// ci-install.js (the install) and ci-test.js (the suite, whole; a leg's part of it is ci-parts.test.js's).
 // Each runs for real under this Node, given a scratch repo, from a folder outside it
-// or, as the workflow starts the install, from the repo's root.
+// or, as the workflow starts the install, from the repo's root (test/lib/ci-world.js).
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
+const { describe, test, SPAWN_TIMEOUT } = require('../lib/harness');
 const {
-  describe, test, mkTmp, WORKKIT_DIR, SPAWN_TIMEOUT,
-} = require('../lib/harness');
-const {
-  NODE_DIR, RUN_JS, EMPTY_PATH, shellPath, stubToolJs, joinPath, homeEnv, basePathWithout, spawnSync,
+  NODE_DIR, RUN_JS, EMPTY_PATH, shellPath, stubToolJs, joinPath, homeEnv, spawnSync,
 } = require('../lib/platform');
 const {
   recordArgvJs, readArgv, eqArgv, fmtCalls,
 } = require('../lib/argv-log');
 const { enabledWith } = require('../lib/ship-world');
 const { mkOriginRepo } = require('../lib/git-repo');
-
-const SCRIPTS = path.join(__dirname, '..', '..', '.github', 'scripts');
-
-/** A scratch world: a repo folder, a home, a folder to start from, a bin for stubs. */
-const mkWorld = (files = {}) => {
-  const dir = mkTmp('ci-scripts-');
-  const w = {
-    dir,
-    repo: path.join(dir, 'repo'),
-    home: path.join(dir, 'home'),
-    away: path.join(dir, 'away'),
-    bin: path.join(dir, 'bin'),
-  };
-  for (const d of [w.repo, w.home, w.away, w.bin]) fs.mkdirSync(d, { recursive: true });
-  for (const [rel, body] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(w.repo, rel)), { recursive: true });
-    fs.writeFileSync(path.join(w.repo, rel), body);
-  }
-  w.read = (rel) => {
-    const file = path.join(w.repo, rel);
-    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
-  };
-  return w;
-};
-
-// A Linux runner carries xvfb-run in /usr/bin, so every case starts from a PATH
-// without it, built once, and the xvfb cases put their stub first.
-let mirror = null;
-const basePath = () => {
-  if (!mirror) mirror = joinPath(basePathWithout(mkTmp('ci-scripts-'), 'xvfb-run'), NODE_DIR);
-  return mirror;
-};
-
-/** `node .github/scripts/<name> <args>` (default the repo) from `cwd` (default a folder outside the repo); `all` is stdout then stderr. */
-const run = (w, name, {
-  PATH = basePath(), env = {}, args = [w.repo], cwd = w.away,
-} = {}) => {
-  const res = spawnSync(process.execPath, [path.join(SCRIPTS, name), ...args], {
-    cwd,
-    env: homeEnv(w.home, { ...env, PATH, NPM_CONFIG_UPDATE_NOTIFIER: 'false' }),
-    encoding: 'utf8',
-    timeout: SPAWN_TIMEOUT,
-  });
-  assert.notStrictEqual(res.status, null, `${name} finished (no timeout): ${res.error || ''}`);
-  const out = res.stdout || '';
-  const err = res.stderr || '';
-  return { code: res.status, out, err, all: out + err };
-};
-
-// A GitHub Actions runner as it tells itself, which is where ci-hooks.js runs.
-const RUNNER = { CI: 'true', GITHUB_ACTIONS: 'true' };
+const {
+  SCRIPTS, SETTINGS, RUNNER, mkWorld, basePath, run, runnerFile,
+} = require('../lib/ci-world');
 
 /**
  * `node .github/scripts/ci-hooks.js <event> <repo>` on a RUNNER (`env` laid over
@@ -94,7 +44,6 @@ const hooks = (w, event, { PATH = basePath(), env = {} } = {}) => {
   return { code: res.status, all: fs.readFileSync(outFile, 'utf8') };
 };
 
-const SETTINGS = `${WORKKIT_DIR}/settings.json`;
 /** The repo's settings text: workkit on, `hooks` as given. */
 const settings = (hooks) => ({ [SETTINGS]: `${JSON.stringify({ enabled: true, ...(hooks ? { hooks } : {}) })}\n` });
 
@@ -119,13 +68,6 @@ const xvfbStub = (w) => {
     'process.exit(res.status === null ? 1 : res.status);',
   ].join('\n'));
   return { PATH: joinPath(w.bin, basePath()), calls: () => readArgv(log) };
-};
-
-/** A scratch file holding `seed`, as the runner's GITHUB_ENV or GITHUB_OUTPUT file; `read()` is its text. */
-const runnerFile = (w, name, seed = 'seed=1\n') => {
-  const file = path.join(w.dir, name);
-  fs.writeFileSync(file, seed);
-  return { file, seed, read: () => fs.readFileSync(file, 'utf8') };
 };
 
 /** ci-node-version.js over `files`: the version line it appended after the output file's seed, or its failure. */
@@ -381,58 +323,6 @@ describe('ci-hooks.js: the event', () => {
       assert.strictEqual(code, 1, `${name}: exit 1, got: ${all}`);
       assert.ok(all.includes('beforeInstall') && all.includes('afterInstall'), `${name}: both events named, got: ${all}`);
       assert.strictEqual(w.read('ran.txt'), null, `${name}: nothing ran`);
-    }
-  });
-});
-
-/** ci-os.js over the repo's `settings` text (none when null): its exit, its lines, and what it appended to GITHUB_OUTPUT. */
-const runners = (settingsText) => {
-  const w = mkWorld(settingsText === null ? {} : { [SETTINGS]: settingsText });
-  const output = runnerFile(w, 'github-output');
-  const res = run(w, 'ci-os.js', { env: { GITHUB_OUTPUT: output.file } });
-  return { ...res, appended: output.read().slice(output.seed.length) };
-};
-
-describe('ci-os.js: the runners the suite fans out over, appended to GITHUB_OUTPUT', () => {
-  test('no settings file, no ci key, ci null and ci.windows false: Linux alone, exit 0', () => {
-    const shapes = {
-      'no settings file': null,
-      'no ci key': '{ "enabled": true }\n',
-      'ci null': '{ "enabled": true, "ci": null }\n',
-      'ci.windows false': '{ "enabled": true, "ci": { "windows": false } }\n',
-    };
-    for (const [name, text] of Object.entries(shapes)) {
-      const { code, all, appended } = runners(text);
-      assert.strictEqual(code, 0, `${name}: exit 0, got: ${all}`);
-      assert.strictEqual(appended, 'os=["ubuntu-latest"]\n', `${name}: the one Linux runner`);
-    }
-  });
-
-  test('ci.windows true: Linux and Windows', () => {
-    const { code, all, appended } = runners('{ "enabled": true, "ci": { "windows": true } }\n');
-    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
-    assert.strictEqual(appended, 'os=["ubuntu-latest","windows-latest"]\n', 'both runners');
-  });
-
-  test('ci.windows "yes" and ci 3: the line naming the value, exit 1, nothing appended', () => {
-    const shapes = [
-      ['ci.windows "yes"', '{ "ci": { "windows": "yes" } }\n', 'ci-os: ci.windows in .workkit/settings.json is true or false, got: "yes"'],
-      ['ci 3', '{ "ci": 3 }\n', 'ci-os: ci in .workkit/settings.json is not an object'],
-    ];
-    for (const [name, text, line] of shapes) {
-      const { code, all, appended } = runners(text);
-      assert.strictEqual(code, 1, `${name}: exit 1, got: ${all}`);
-      assert.ok(all.split(/\r?\n/).includes(line), `${name}: the line, got: ${all}`);
-      assert.strictEqual(appended, '', `${name}: nothing appended`);
-    }
-  });
-
-  test('a settings file that is not JSON, or not an object: the line naming the file, exit 1, nothing appended', () => {
-    for (const [name, text, wanted] of [['not JSON', '{ nope\n', /^ci-os: \.workkit\/settings\.json is not valid JSON: \S/], ['an array', '[]\n', /^ci-os: \.workkit\/settings\.json is not a JSON object$/]]) {
-      const { code, all, appended } = runners(text);
-      assert.strictEqual(code, 1, `${name}: exit 1, got: ${all}`);
-      assert.ok(all.split(/\r?\n/).some((l) => wanted.test(l)), `${name}: the line, got: ${all}`);
-      assert.strictEqual(appended, '', `${name}: nothing appended`);
     }
   });
 });

@@ -1,11 +1,11 @@
 /**
- * hooks/mods/work-hook.js: workflow:work's gatherers around the work folders' rules (work.js): the
- * session start's take, run before any other session-start read; the prompt's line while the chat
+ * hooks/mods/work-hook.js: workflow:work's gatherers around the work folders' rules (work.js): a
+ * start's take, run before any other of its steps; the prompt's line while the chat
  * holds no folder, and its marker kept once it is an hour old; the session end's release; each handed to
  * the feed program (workflow/work/feed.js), which takes the plan lock, through the feed run workflow:batch
  * shares (runFeed). Beside them, the folder a session holds in any opted-in repo and the repo its lines come from (workFolderAt), who holds each folder and what a
- * start says of them, read here, and the session this module last started, kept in its memory for a
- * `/clear`'s start. It writes no marker itself.
+ * start says of them, read here, and the session a `/clear` follows, kept in this module's memory (startFollows).
+ * It writes no marker itself.
  */
 
 import { rootOptedIn } from './gate.js';
@@ -22,9 +22,9 @@ import {
 /** The time a program run behind a line of the prompt has, in milliseconds: the work, batch and next lines'. */
 export const LINE_RUN_MS = 8000;
 
-// The session id this module last served a start for, in any folder: a `/clear`'s start hands it to the take, which
-// carries the folder that session's marker names; a reload of the module forgets it.
-let lastStarted = null;
+// The session id of the last opening or prompt this module served, in any folder (startFollows): what a `/clear`'s start
+// follows. A reload of the module forgets it until the next prompt.
+let lastSession = null;
 
 /**
  * A hook's feed program run once with one request: its answer; or null after one owner line,
@@ -51,7 +51,8 @@ export async function runFeed(io, env, {
   }
 }
 
-// The work feed program run from the repo root, else the session's project root, within LINE_RUN_MS (runFeed).
+// The work feed program run from the held folder's repo, or, for a start, which names none, the session's project root,
+// within LINE_RUN_MS (runFeed).
 const feed = async (io, env, request, undone) => runFeed(io, env, {
   hook: 'workflow:work', script: 'work/feed.js', request, cwd: request.root ?? await io.sessionRoot(), timeoutMs: LINE_RUN_MS, undone,
 });
@@ -93,7 +94,7 @@ export async function workHolders(io, home) {
 }
 
 /**
- * What a session start says of the work folders of a chat holding none (workFolderAt), read after the take: the
+ * What a start says of the work folders of a chat holding none (workFolderAt), read after the take: the
  * folder it held that another chat holds now (its label, workLabel), and every work folder of <root>'s repo
  * (workFoldersFrom), none of them this chat's.
  * @param {{list: function, read: function, stat: function, now: function}} io the engine calls (`ioOf`)
@@ -113,24 +114,33 @@ export async function workFoldersAt(io, env, session, root) {
 }
 
 /**
- * The session start's take, before every other session-start read: the feed program's `start`, handed the session this
- * module last started at a `/clear`'s start, whose marker names the folder it carries, and the chat's transcript, which
- * names the chat a fork came from. Every start is remembered. One whose project has not opted in takes with no root, so
- * only the carried folder and the chat's own marker's, each judged in its own repo, and runs only when one of those two
- * markers is there or its source is one a fork's first start has.
+ * The session a chat's opening follows: at a `/clear` the one this module last served, whose marker names the folder the
+ * new session carries; null at any other. A `/clear`'s own session counts as served only from its first message, so a
+ * second `/clear` right behind it still finds that folder.
+ * @param {object} e the SessionStart input, its `session_id` and `source`
+ * @returns {string|null}
+ */
+export function startFollows(e) {
+  if (e.source === 'clear') return lastSession;
+  lastSession = e.session_id ?? null;
+  return null;
+}
+
+/**
+ * The take of a start, before every other of its steps: the feed program's `start`, handed the session it follows
+ * (startFollows), the chat's transcript, which names the chat a fork came from, and the moment of the opening. It runs
+ * only when the chat's own marker or that previous session's is there, or its source is one a fork's first start has,
+ * since no other start can take a folder.
  * @param {object} io the engine calls register.js hands over (`ioOf`)
  * @param {object} env the variables the module read
- * @param {object} e the SessionStart input, its `session_id`, `source` and `transcript_path`
- * @param {string|null} root the opted-in repo root (batchRoot), null where the project has not opted in
+ * @param {object} e the start's event (waitingStart in start.js), its `session_id`, `source`, `transcript_path`, `previous` and `at`
  * @returns {Promise<boolean>} whether the take ran, a failed run's owner line said; every later read reads the marker
  */
-export async function workStartGather(io, env, e, root) {
-  const previous = e.source === 'clear' ? lastStarted : null;
-  lastStarted = e.session_id ?? null;
+export async function workStartGather(io, env, e) {
   if (!e.session_id) return false;
-  if (!root && !['resume', 'fork'].includes(e.source) && !(await anyMarker(io, env, [e.session_id, previous]))) return false;
+  if (!['resume', 'fork'].includes(e.source) && !(await anyMarker(io, env, [e.session_id, e.previous]))) return false;
   await feed(io, env, {
-    op: 'start', root, session: e.session_id, previous, transcript: e.transcript_path ?? null,
+    op: 'start', session: e.session_id, previous: e.previous, transcript: e.transcript_path ?? null, at: e.at,
   }, 'no work folder was taken');
   return true;
 }
@@ -154,7 +164,7 @@ async function heldRoot(io, env, session) {
  * A prompt: the folder the session holds and the repo its lines come from, as workFolderAt answers them, its marker
  * written again by the feed's `keep` from that folder's repo once it is past KEEP_MS old, whatever the cwd; while it
  * holds none, a folder whose repo has not opted in included, the context line saying so and naming the two verbs, in
- * an opted-in project alone.
+ * an opted-in project alone. Every prompt's session is remembered for a `/clear`'s start.
  * @param {object} io the engine calls register.js hands over (`ioOf`)
  * @param {object} env the variables the module read
  * @param {string|undefined} session the event's session id
@@ -162,6 +172,7 @@ async function heldRoot(io, env, session) {
  * @returns {Promise<{folder: string|null, root: string|null, context: string|null}>}
  */
 export async function workPromptGather(io, env, session, root) {
+  lastSession = session ?? null;
   if (!session) return { folder: null, root, context: null };
   const held = await heldRoot(io, env, session);
   if (!held?.root) return { folder: null, root, context: root ? `workkit work: ${NO_FOLDER}` : null };

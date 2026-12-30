@@ -3,6 +3,10 @@
 // disagree. It imports nothing, since a hooks module file may import no Node
 // built-in. The door does not re-export it.
 
+// The code of the error the walk ends on where git gives it no answer, the words in its `reason`: it tells the kit's
+// workflow/cloud/where.js that error from a bug.
+export const GIT_FAILED = 'WORKKIT_GIT_FAILED';
+
 // A suite's file name.
 export const SUITE_NAME = /\.test\.[cm]?js$/;
 

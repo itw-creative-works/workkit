@@ -66,7 +66,7 @@ const folderTree = (repo, folder) => {
   return git(folder, ['write-tree'], { env });
 };
 
-/** A repo's code as it stands on the disk, the name of a tree in its own objects. */
+/** The code of a repo beside the run's as it stands on the disk, the name of a tree in its own objects. */
 const codeTree = (root) => {
   const tree = diskTree(root);
   if (tree === null) throw new Refused(`git cannot take the code of ${nativePath(root)}`);
@@ -80,14 +80,15 @@ const besideTree = (repo, beside) => (beside.length === 0 ? {} : {
 
 /**
  * The branch of a run made, one commit with no parent, in a scratch repo that borrows the objects of the repos it sends.
- * @param {{root: string, beside: string[], kit: string, run: object}} what the repo's root, those of the repos it needs beside it,
- *   the kit's, and `run.json`'s content: `{ id, of, times, slug, at, folder, args, node, beside, links }`
+ * @param {{root: string, code: string, beside: string[], kit: string, run: object}} what the repo's root, its tree as diskTree
+ *   took it, the roots of the repos it needs beside it, the kit's, and `run.json`'s content:
+ *   `{ id, of, times, slug, at, folder, args, node, beside, links }`
  * @returns {{name: string, branch: string, commit: string, url: string, repo: string}} the run's id, its branch, the home
  *   repo's address, and the scratch repo, which `drop` removes
  * @throws {Refused} a step git refused
  */
 const pack = ({
-  root, beside, kit, run,
+  root, code, beside, kit, run,
 }) => {
   const repo = ownedFolder('workkit-parcel.');
   try {
@@ -95,7 +96,7 @@ const pack = ({
     const objects = [root, ...beside].map((each) => git(each, ['rev-parse', '--path-format=absolute', '--git-path', 'objects']));
     fs.writeFileSync(path.join(repo, 'objects', 'info', 'alternates'), objects.map((folder) => `${folder}\n`).join(''));
     const held = {
-      ...besideTree(repo, beside), code: { tree: codeTree(root) }, kit: { tree: folderTree(repo, kit) }, 'run.json': JSON.stringify(run),
+      ...besideTree(repo, beside), code: { tree: code }, kit: { tree: folderTree(repo, kit) }, 'run.json': JSON.stringify(run),
     };
     const name = newRun();
     const commit = makeCommit(git, repo, held, `test run ${name}`);

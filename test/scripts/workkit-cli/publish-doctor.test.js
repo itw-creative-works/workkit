@@ -116,7 +116,7 @@ describe('workkit doctor', () => {
     const line = out.split('\n').find((l) => l.includes('roster:'));
     assert.ok(line, `an empty roster never reads as a count, got: ${line}`);
     assert.doesNotMatch(line, /repo\(s\) registered/, `an empty roster never reads as a count, got: ${line}`);
-    assert.match(line, /fills as a session opens/, `and it says how it fills, got: ${line}`);
+    assert.match(line, /it fills at a chat's first message in each enabled repo/, `and it says how it fills, got: ${line}`);
     cleanup(world.root);
   });
 });

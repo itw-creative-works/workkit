@@ -149,9 +149,9 @@
       - in a logic suite, `readerOver` (`test/lib/mods-inputs.js`) runs a reader over its `movingClock`: a reply's `takes` is how long that call needs, `elapsed()` the time gone;
       - in a wiring suite, the world's own clock (`worldClock` in `test/lib/mod-clock.ts`) moves on by each program's `opts.runTakes(argv)`, by each model call's `w.takes(request, ms, said)` and by each pause, `w.elapsed()` the time gone;
       - a `$.clock` wait throws there, since it spends the 10 seconds a hook has of its own: the module pauses through a node that only waits (`pauseOf`).
-      - His interrupt is a plugin seated above the kit that settles the event while the kit still runs beneath it, which aborts the kit's `next.signal` (`test/mods/owner-asks.test.ts`).
+      - His interrupt is a plugin seated above the kit that settles the event while the kit still runs beneath it, which aborts the kit's `next.signal`: `INTERRUPTS_PROMPT` and `INTERRUPTS_STOP` in `test/lib/mod-interrupt.ts`.
     - The git reads the wiring suites' world answers from plain state live in `test/lib/mod-git.ts`, beside `mod-world.ts`: `ok`, a run's answer; `touchedGit`, a touched-file list's reads; `commitGit`, the reads behind a commit the gate judges; and `checkAttr`, `git check-attr -z --stdin` answered from a root's `.gitattributes` text.
-    - The issue format in that world lives in `test/lib/mod-format.ts`: the session start's look, answered from the world's `gh.changed` (`isLook`, `lookAnswer`; `looks` and `inboxReads` count the two reads apart), an issue of its answer (`changedIssue`), its line (`lookLine`), and the form a prompt hands over (`FORM`, `formIn`).
+    - The issue format in that world lives in `test/lib/mod-format.ts`: the look at a chat's first message, answered from the world's `gh.changed` (`isLook`, `lookAnswer`; `looks` and `inboxReads` count the two reads apart), an issue of its answer (`changedIssue`), its line (`lookLine`), and the form a prompt hands over (`FORM`, `formIn`).
     - A `workflow/lib` export asked under a world's env: `kitUnder(env, file, name, asks)` in `test/lib/kit-under.js` calls `<name>` of `workflow/lib/<file>` once per ask, each ask an argument list, all in one node of its own under `env`, so the machine folder, the temp folder and git's config it reads are the world's.
       - The answers come back in order, as JSON brings them. A call that throws in that node throws in the test with its message, and the asks after it are never made.
       - `kitUnderAsync(env, file, name, asks)` is the same asks started without waiting, so several nodes ask at one moment; it resolves the answers, or rejects as `kitUnder` throws.
@@ -268,9 +268,9 @@
     - `tool-case.js` is `toolCase` and the one host case it and `modCase` stand on; `mods.js` is `modCase`; `on-path.js` finds a command's files on the PATH, for `needs` and `modCase`;
     - `suite-timeout.js` is the run's timeout and the door's `suiteTimeout`, for the runner and that host case: the value rule, its line and the order (a file's own, then `WORKKIT_SUITE_TIMEOUT`, then `SUITE_TIMEOUT`);
     - `suite-memory.js` is the run's memory limit, its variable read by that same value rule, and the look at what the run's suites hold (`watchMemory`), the memory limit below;
-    - `suite-times.js` keeps how long each suite and each workspace package took for the next run, orders the wave by it (`suiteTimes`) and cuts a run into parts by it (`cut`), and how many cases each suite had (`knownCases`);
-    - `done-suites.js` is the file of what ended green on one code (`WORKKIT_TEST_DONE`, below), which the kit's script shell and a cloud session load too, so of the package it imports two files alone, `share.js` for `COVERED_VAR` and `suites.js` for `suiteName`;
-    - `run-part.js` is a run that several computers test together (§ A run in the cloud): the part one of them takes (`takePart`), its width (`widthOf`), and what then runs here of a suite, its skipped cases alone or all of it (`casesFirst`);
+    - `suite-times.js` keeps how long each suite and each workspace package took for the next run, orders the wave by it (`suiteTimes`) and cuts a run into parts by it (`partCount`, `cut`), and how many cases each suite had (`knownCases`);
+    - `done-suites.js` is the file of what ended green on one code (`WORKKIT_TEST_DONE`, below), which the kit's script shell, a cloud session and CI's scripts load too, so of the package it imports two files alone, `share.js` for `COVERED_VAR` and `suites.js` for `suiteName`;
+    - `run-part.js` is a run that several computers test together (§ A run in the cloud, § A long run on GitHub): the part one of them takes (`takePart`), its width (`widthOf`), and what then runs here of a suite, its skipped cases alone or all of it (`casesFirst`);
     - `door-calls.js` is the shared reader of a door call in a suite's text (`literalCalls`), for `workkit tools`' `needs(` and the runner's `suiteTimeout(`;
     - `options.js` is the one check of a door call's options object (`checkOptions`), for `run`, `start`, `toolCase` and `appCases`;
     - `held-output.js` holds a suite worker's or a workspace package's two streams in one buffer, in arrival order, and closes them one grace after its exit;
@@ -368,12 +368,15 @@
   - A run that finds no suite, and starts no workspace package, exits 1: `No test file found (*.test.js, *.test.mjs, *.test.cjs)`.
 - A run covers every suite.
   - First the parallel wave, at most `--pool`'s width of suites at a time, else the default width, and fewer beside other runs (the share, below).
-    - The default width is `POOL`, the machine's cores less one. A part of a run in the cloud has its machine to itself, so there it is two per core (`widthOf` in `run-part.js`).
+    - The default width is `POOL`, the machine's cores less one. A part of a run, in the cloud or on GitHub, has its machine to itself, so there it is two per core (`widthOf` in `run-part.js`).
     - A wave wider than 1 starts by how long each suite last took, the longest first, so no long one is left to run alone at the end. A suite with no time starts before them all, and at width 1 the order is by name.
     - A block prints whole as soon as its suite ends, so the blocks stand in the order the suites ended. The failures and the skipped cases below the totals are listed by suite name, the package rows by folder.
     - Each run writes the times of its suites, and of its workspace packages by their folders, over the earlier ones in `~/.cache/workkit/test-times/<package name>.json` (the folder's name where there is none), in the account's own home, once at its end.
       - Beside a suite's time it keeps how many cases the suite had when it last ran whole and green, by which a run in the cloud finds one that only this computer has (`WORKKIT_TEST_DONE`, below).
-      - What ran with cases left out is no measure, so its time is not kept: a run under `--filter`, and after a run in the cloud a suite's skipped cases alone and each workspace package. A part keeps none, since it goes by the times it is handed.
+      - It writes the times told by the runs it goes on from too, its own over them (`WORKKIT_TEST_DONE`, below): what ended in the cloud, and what ended in a run before it that was red or stopped.
+      - Where only the rest of a suite or a package runs here after the cloud, such as a suite's skipped cases, its time here is added to the one from there.
+      - A red suite or package, which may have ended early, and a run under `--filter` write none, so the older time stands.
+      - A part in the cloud goes by the times it is handed and writes none. One handed none, and a package's run inside a part, write theirs in the session's own home.
   - Then the serial tail: every suite named `*.serial.test.js`, `*.serial.test.mjs` or `*.serial.test.cjs`, one at a time, in sorted order.
   - Then, from a monorepo root, the workspace packages' own `npm test`, in a pool (below).
   - It runs Node suites and nothing else, and reads no list file.
@@ -527,9 +530,11 @@
   - The runner takes it out of its environment at its start, as it does the summary file's, so a run a suite starts writes none.
 - `WORKKIT_TEST_DONE=<file>` in the environment, set by the kit's script shell for a session's bare root run, names the file of what ended green and red on exactly this code since the last full green run (`docs/project-state.md` § The proof).
   - Every run that goes to the cloud is handed one too, in the owner's own terminal and narrowed to some files alike (§ A run in the cloud).
+  - So is each machine of GitHub's check, one that runs every test included, since the file tells how long each took (§ A long run on GitHub).
   - The run leaves out each suite and each workspace package that an earlier root run left there as green. It says so before anything else: `<n> suites and <m> packages were green on exactly this code in the run before, so they are left out`.
   - It adds each suite and package as it ends, green or red, so a run that is killed leaves what had ended. A package is noted whole, and a red one runs whole again, but in a shared file (below), where its own runner notes its suites too.
     - One that passed with a case skipped is not noted as green. It runs again, so each run names the skip.
+    - One that did not end red is noted with the time it takes whole, which the run that goes on then keeps.
   - Each file begun has an id of its own, which the runner reads at its start and writes every line under. So a runner that outlives its run adds nothing to a file a newer run began, on other code, under the same name.
   - One that was red in the file and is green now is named in a line after the totals: `red before, green now with no change: <suite or package>`.
   - Only what an earlier root run ended counts, and never what this one did: a script may call the runner again after it switched something no variable tells of (`workkit test && ./switch.sh && workkit test`).
@@ -541,6 +546,7 @@
   - The format is `done-suites.js`'s own: `begin` starts a file on one code and `markRun` marks each root run after the first, `readHead` reads the code and the runs' time, and `addMs` adds a run's own.
     - A run that was killed left no time of its own, so it counts from its mark to the last line it wrote.
   - A file whose head names the repo's `root` is a shared one, for a run that several computers test together. Each computer writes its own under one `id`, and `addRun` takes another's in as an earlier root run that took no time.
+    - It answers how long the tests took there, from the runner's first start to the last end. A file with no times, an older runner's, leaves the kept ones as they are.
     - A call is known there by its start folder from that root and its filter, since the environment and the Node version are each computer's own.
     - The full names of the cases a suite skipped are noted there. The next run starts that suite for those cases alone, after the line `<n> suites run only the cases that were skipped there`.
       - Where one of them is red, or a name is none of the suite's here, the whole file runs at once, after one line. That second end is the one that counts.
@@ -556,7 +562,7 @@
   - The script shell takes it out of its environment at its start, so no run the package starts reads it.
 - `WORKKIT_TEST_AGAIN=1`, set by whoever starts a run in a Claude session, has it run everything, whatever ran green before on the same code (`project-state.md` § The proof). The kit's script shell reads it and takes it out, so no run a suite starts reads it.
 - `WORKKIT_ROOT_RUN=<root>`, set by the kit's script shell for a root run of the repo at `<root>`, tells it that a package's `npm test` inside that run is the root run's own, so the package always runs. A repo whose root script starts its packages itself is covered by it too.
-- `WORKKIT_TEST_COVERED=1`, set by a root run on each workspace package's `npm test` it starts (`COVERED_VAR` in `share.js`), tells the package's run that its first worker is counted in the root's part (the share, above), and that the root alone takes a part of a run in the cloud (`WORKKIT_TEST_DONE`, above).
+- `WORKKIT_TEST_COVERED=1`, set by a root run on each workspace package's `npm test` it starts (`COVERED_VAR` in `share.js`), tells the package's run that its first worker is counted in the root's part (the share, above), and that the root alone takes a part of a run several computers share (`WORKKIT_TEST_DONE`, above).
   - The runner takes it out of its environment at its start, so no run a suite starts reads it.
 - `WORKKIT_TEST_FOLDER=<folder>`, set by the runner for its workers, their suites and a root run's packages (`RUN_FOLDER_VAR` in `run-folder.js`), names the run's folder (what a run's suites share, above).
   - The runner and the door take it out of their environment as they load, so no run and no program a suite starts reads it. A runner uses it only beside `WORKKIT_TEST_COVERED`, as a root run's package.
@@ -791,7 +797,7 @@ npm test
   - A repo of tools for a Mac, 229 test files, is back after 3 minutes in three parts, against 9 min 26 s.
 - **To switch it on**, once on each computer, by hand and the same for everybody:
   1. Run `workkit setup --cloud-tests` at a terminal. It opens the page on claude.ai, says what to click there one step at a time, and keeps the address and the token you copy. Then it starts the task once, to see that it works.
-  2. Answer yes to its last question. Long runs then go there by themselves while this computer is busy: it writes `"tests": { "cloud": { "when": "busy" } }` in `~/.workkit/settings.json`.
+  2. Answer yes to its last question. Long runs then go there by themselves while this computer is busy, one of over 20 minutes at any load: it writes `"tests": { "cloud": { "when": "busy" } }` in `~/.workkit/settings.json`.
 - **Another cloud** is one more file, `workflow/cloud/providers/<name>.js`, and its name in `tests.cloud.provider`. Today there is `claude`, Claude's own.
   - A provider only starts machines, one for each part, and says how a person sets it up. What goes up, how it is cut, how it is tested and how the result comes back is the same for every cloud.
   - Its machine needs Linux, Node, git, and the right to push a branch to your home repo. It takes the sent branch and starts one program in it, `node kit/workflow/cloud/session.js <run> <index>/<of>`.
@@ -802,16 +808,18 @@ npm test
 | Setting | Default | What it sets |
 |---|---|---|
 | `provider` | `claude` | Which cloud: the name of a file in `workflow/cloud/providers/` |
-| `when` | `never` | When a long run goes: `never`, `always`, or `busy`, only while this computer is busy |
-| `minutes` | 2 | How long a run must be expected to take here to be a long one |
+| `when` | `never` | When a long run goes: `never`, `always`, or `busy`, only while this computer is busy. Under `busy` a run expected to take over 20 minutes goes at any load, since it keeps a quiet computer busy by itself |
+| `minutes` | 5 | How long a run must be expected to take here to be a long one |
 | `load` | 2 | The load average of the last minute, per core, from which this computer is busy. Windows has none: there it is busy when 75% of the processor is in use over 3 seconds |
 | `parts` | 8 | The most parts one run is cut into, 30 at most |
 | `maxPerHour` | 30 | The most sessions this computer starts in an hour; a start that was refused does not count. Claude's task takes no more than 30 |
 
 - **Two flags** decide for one run, whatever the settings say: `workkit test --cloud` sends it, a short one too, and `workkit test --local` keeps it here. After `npm test --` they do the same.
-- **How long a run is expected to take** is its files' last times shared by its workers, or its slowest file's where that is more. A whole run takes at least as long as the last green one here did.
+- **How long a run is expected to take** is its files' last times shared by its workers, or its slowest file's where that is more. A whole run takes at least as long as the last green one did.
+  - A run in the cloud keeps both as one here does, each time as it was measured there. So a suite that always goes and gets shorter stays here again once it is short enough.
+  - A whole run's own time is then what ran here and all the parts' tests, without their wait, their start and their install.
   - A run with no time for most of its files, and none of a whole run, stays here and leaves the times the next one goes by.
-  - It is cut into one part for each 4 minutes expected here, never more than it has files. A part has 8 minutes and about three times its own time here to come back, an hour at most. It has the whole hour while a workspace package it may hold has no time yet.
+  - It is cut into one part for each 4 minutes expected here, never more than it has files. A part has 8 minutes and three times the time expected of the longest one to come back, an hour at most. It has the whole hour while a workspace package it may hold has no time yet.
 - **What it says**, each line led by `cloud: `: every session's address, so you can look, how many parts are back each minute, and at the end what was green, red and skipped there.
 - **What still runs here**:
   - of a file with skipped cases, those cases alone, since a case skipped there may need this computer;
@@ -827,6 +835,8 @@ npm test
     - Code git cannot hand over stays here too: a repo inside the repo, a package linked from a folder that is in no git repo or that git ignores, and one linked in a `node_modules` that lies outside the repo.
   - `workkit prove`, `workkit proof red` and CI send none.
 - **What goes up** is one commit on a branch of your private home repo: the repo as git sees it now, new and changed files in and ignored ones out, with the kit beside it. Your repo's index, stash, branches and hooks stay as they are.
+  - The code is taken once, after GitHub and nodejs.org have answered, and the run is recorded for exactly that code. So a file saved while the run gets ready goes along, and one saved later leaves the run with no record, as on any run.
+    - So does an edit of the package's own test script while the run gets ready, since npm has read the old one by then.
   - A repo one of its packages is linked from (`npm link`, `file:../other`) goes along the same way, and so do those that one links to. There each lies at the same place beside the others, is installed first, and every link leads where it leads here.
   - No file git ignores ever goes, so an ignored `.env` stays here. One your repo tracks goes, and so does a new file git does not ignore.
 - **What it costs** on Claude's cloud is no money, as long as usage credits are off at claude.ai/settings/usage. With them on, a session past the plan's limits is paid for.
@@ -836,7 +846,7 @@ npm test
   - The program is the kit's own, sent along (`workflow/cloud/session.js`). It runs the steps of the kit's CI: the `beforeInstall` hooks, the install, the `afterInstall` hooks and `npm test`, but not Socket Firewall, whose server a session cannot reach.
     - A hook's command that fails there ends nothing, since it may fetch what only CI lacks. Where a test file is red, the first lines of that part's output say so, with the last words of the first one that failed.
   - They run as an ordinary user with a clean home, on the Node version CI picks, and each Java of the machine is in `JAVA_HOME_<version>_X64`, as on GitHub's runner. `CI` is not set, and `CLAUDE_CODE_REMOTE` is `true`, so `needs()` skips a case whose tool is missing.
-  - Its result comes back on a branch of its own, and counts only for exactly the code this run began on.
+  - Its result comes back on a branch of its own, and counts only where it tested exactly the code that was sent.
 - **What cleans up**, with no command to type:
 
 | What is left | Who takes it away, and when |
@@ -859,8 +869,30 @@ npm test
   - A session has none of the files git ignores, such as an `.env`, and it tests on the Node CI picks. A case that needs such a file says so by its `skip`, and then it runs here.
   - A full run that is killed while it waits starts over, since its list of what came back goes with it.
   - After a full run in the cloud a workspace package the runner left out has no line of its own in the package record. So a later narrowed proof of that package runs it again.
-  - It frees this computer and does not always save time. A run of 2 minutes on a quiet one takes longer there, the start and the install included.
+  - It frees this computer and does not always save time. A session needs about 2.5 minutes before its first test, so runs expected to take 2 or 3 minutes here took 3 to 10 there.
   - A narrowed run that is meant to be red runs twice, there and here. `--local` avoids it.
   - A script that starts the runner twice in one folder gains nothing, since the two starts cannot be told apart there: everything runs here again.
   - Anthropic calls the start of a task by a program experimental. When it changes, runs stay here, each with its line, until the kit follows.
 - The mechanics: `workflow/README.md`, the `cloud/` entry.
+
+### A long run on GitHub
+
+- GitHub's check tests a repo on one machine for each system. A system whose tests took over 20 minutes in its last check gets several at once, each with its part of them.
+  - Nothing is set for it and nobody picks what goes where: each check measures itself, and the next one is cut by that.
+  - A machine is added for every 20 minutes the tests took, 8 at most for a system, and never more than there are names to cut by.
+- The parts are cut as a run in the cloud is, by the same code (`WORKKIT_TEST_DONE`, § The kit's runner).
+  - Every part goes by one copy of the times, so together they run each test file once. A part that cannot get that copy is red.
+- Every machine runs its part to the end, so one check shows every red test. The one required check stays `checks / test`, for any number of machines.
+- **The times** lie in GitHub's own cache of the repo, one entry for each system. A check whose tests took over 10 minutes, or came in parts, leaves them there, and a shorter one leaves nothing.
+  - Without any, the tests run on one machine and are measured again. GitHub drops the ones no check has read for 7 days.
+  - A red file keeps its older time. A run cut off at its limit of 55 minutes leaves how long it ran, so the next one is cut.
+  - A check that was not green never makes the kept length shorter: a push that breaks everything ends in seconds, and the repaired one still needs its machines.
+  - The machine itself has 75 minutes, so a slow install before the tests takes nothing from what keeps the times after them.
+  - A pull request starts from the times of the branch it goes to, and the ones it leaves are read by itself alone.
+- **Known limits**:
+  - Only tests on workkit's own runner are ever split, since no other tells what ended and how long it took.
+  - The parts' copy of the times is kept for 7 days. A single machine's part run again after that is red, so run the whole check again.
+  - One test file, or one workspace package the root's runner starts, goes to one machine whole, however long it takes.
+  - Each machine installs the repo again, and does again what the test script does beside the runner.
+  - `workkit-core` 0.128.0 tells what ended and cannot run a part. A repo still on it runs all its tests on each machine, so update it.
+- The mechanics: `workflow/README.md`, the `ci.yml` bullet of `templates/github-workflows/`.

@@ -1,12 +1,24 @@
 /**
  * hooks/mods/reload-guard.js: workflow:reload-guard's one nag per change to a
- * surface that loads at session start, and one line per plugin in use whose
- * version or release changed (docs/hooks.md § workflow:reload-guard).
+ * surface that loads as a chat opens, and one line per plugin in use whose
+ * version or release changed: the stamp at the opening, by file reads alone, the
+ * plugins' texts of that moment at the first message, and each prompt's compare
+ * (docs/hooks.md § workflow:reload-guard).
  */
 
+import { homeOf } from './log.js';
+import { windowsKit } from './markers.js';
 import { parseJson } from './settings.js';
 
 const NOTICE = 'workkit changed since this session loaded. /reload-plugins picks up new agents/skills, hook wiring and the hooks module; engine edits are already live';
+
+// The names in the session's store: the hook's record, `{ stamp, notified, plugins, told }`, and the plugins in use at
+// the opening (pluginsInUse), which the first message makes the record's `plugins` of.
+const RECORD = 'reload-guard';
+const OPENED_WITH = 'plugins-in-use';
+
+// The read of the newest release a folder is on.
+const RELEASE = ['git', 'describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*'];
 
 /**
  * The load-time surface files, relative to the plugin root: `agents/*.md`,
@@ -110,9 +122,9 @@ export function pluginStamp(inUse, tags) {
 }
 
 /**
- * One line per plugin whose text now differs from the session start's and
- * from the text last told; a plugin missing now or new since the start says nothing.
- * @param {Object<string, string>} saved the texts at session start
+ * One line per plugin whose text now differs from the one the chat opened with and
+ * from the text last told; a plugin missing now or new since the opening says nothing.
+ * @param {Object<string, string>} saved the texts at the opening
  * @param {Object<string, string>} told the text last told per plugin
  * @param {Object<string, string>} now the texts now
  * @returns {string[]}
@@ -121,4 +133,90 @@ export function pluginNotices(saved, told, now) {
   return Object.entries(now)
     .filter(([name, text]) => saved[name] !== undefined && text !== saved[name] && text !== told[name])
     .map(([name, text]) => `${name} updated from ${saved[name]} to ${text} since this session started: restart to load it.`);
+}
+
+// The load-time surfaces' fingerprint, digested: the files a session reads
+// once, this module's own among them. File reads alone.
+async function fingerprintOf(io, env) {
+  const root = env.WORKKIT_RELOAD_GUARD_ROOT || io.pluginRoot;
+  const [paths, hooksJson] = await Promise.all([surfacePaths((dir) => io.entries(`${root}/${dir}`)), io.read(`${root}/hooks/hooks.json`)]);
+  const stats = await Promise.all(paths.map((path) => io.stat(`${root}/${path}`)));
+  const surfaces = paths.flatMap((path, i) => (stats[i] === null ? [] : [{ path, mtimeMs: stats[i].mtimeMs }]));
+  return io.sha1(reloadFingerprint(hooksJson ?? '', surfaces));
+}
+
+// The plugins in use now (pluginsInUse): Claude Code's two plugin files and each
+// CLAUDE_CODE_PLUGIN_DIRS folder's manifest. File reads alone.
+async function inUseOf(io, env) {
+  const plugins = `${homeOf(env)}/.claude/plugins`;
+  const folders = (env.CLAUDE_CODE_PLUGIN_DIRS ?? '').split(windowsKit(io.pluginRoot) ? ';' : ':').filter(Boolean);
+  const [installed, marketplaces, dirs] = await Promise.all([
+    io.read(`${plugins}/installed_plugins.json`),
+    io.read(`${plugins}/known_marketplaces.json`),
+    Promise.all(folders.map(async (folder) => ({ folder, manifest: await io.read(`${folder}/.claude-plugin/plugin.json`) }))),
+  ]);
+  return pluginsInUse({ installed, marketplaces, dirs });
+}
+
+// A folder's release tag, or, given a moment in milliseconds, the one it was on then, by git's own log of HEAD, whose
+// moments are whole seconds. A folder that keeps no such log answers as it stands now.
+async function releaseOf(io, cwd, at) {
+  const read = async (...rev) => {
+    const tag = await io.run([...RELEASE, ...rev], { cwd });
+    return tag.exitCode === 0 ? tag.stdout.trim() || null : null;
+  };
+  return (at === null ? null : await read(`HEAD@{${Math.floor(at / 1000)}}`)) ?? read();
+}
+
+// Each plugin's text (pluginStamp), one tag read per distinct folder: now, or at a moment.
+async function textsOf(io, inUse, at = null) {
+  const folders = [...new Set(Object.values(inUse).flatMap((plugin) => plugin.folders))];
+  const tags = await Promise.all(folders.map(async (folder) => [folder, await releaseOf(io, folder, at)]));
+  return pluginStamp(inUse, Object.fromEntries(tags));
+}
+
+/**
+ * The opening's stamp, which starts no program: the surfaces' fingerprint in the
+ * record, and the plugins in use beside it, for the first message to read their releases by.
+ * @param {object} io the engine calls register.js hands over (`ioOf`), their store the session's
+ * @param {object} env the variables the module read
+ */
+export async function reloadStampGather(io, env) {
+  const [stamp, inUse] = await Promise.all([fingerprintOf(io, env), inUseOf(io, env)]);
+  await io.storeSet(RECORD, { stamp });
+  await io.storeSet(OPENED_WITH, inUse);
+}
+
+/**
+ * The first message's step, once the stamp is there: the record's `plugins`, each text as it was at the opening.
+ * @param {object} io reloadStampGather's
+ * @param {number|null} at the moment of the opening, in milliseconds
+ * @returns {Promise<null>} no context
+ */
+export async function reloadPluginsGather(io, at) {
+  const [held, inUse] = await Promise.all([io.storeGet(RECORD), io.storeGet(OPENED_WITH)]);
+  if (held?.stamp && inUse) await io.storeSet(RECORD, { ...held, plugins: await textsOf(io, inUse, at) });
+  return null;
+}
+
+/**
+ * A prompt's compare: the workkit notice and each plugin line, one context entry; each plugin
+ * line also reaches the owner, and the record keeps the text last told. No stamp yet stamps silently.
+ * @param {object} io reloadStampGather's
+ * @param {object} env the variables the module read
+ * @returns {Promise<string|null>}
+ */
+export async function reloadPromptGather(io, env) {
+  const [held, fingerprint, plugins] = await Promise.all([io.storeGet(RECORD), fingerprintOf(io, env), inUseOf(io, env).then((inUse) => textsOf(io, inUse))]);
+  if (!held?.stamp) {
+    await io.storeSet(RECORD, { stamp: fingerprint, plugins });
+    return null;
+  }
+  const context = reloadGuardContext(held, fingerprint);
+  const lines = pluginNotices(held.plugins ?? {}, held.told ?? {}, plugins);
+  if (context || lines.length > 0) {
+    await io.storeSet(RECORD, { ...held, ...(context ? { notified: fingerprint } : {}), told: { ...held.told, ...plugins } });
+  }
+  for (const line of lines) io.log(`workflow:reload-guard: ${line}`);
+  return [context, ...lines].filter(Boolean).join('\n') || null;
 }

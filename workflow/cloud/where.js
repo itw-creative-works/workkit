@@ -2,7 +2,7 @@
  * workflow/cloud/where.js: where a test run goes, to cloud sessions or not at
  * all, for npm's script shell (docs/tests.md § A run in the cloud): the two typed
  * flags, the time a run is expected to take here by the runner's kept times, its
- * parts and its limit, and the look at how busy this computer is.
+ * parts and its limit, and the look at how busy this computer is, which the longest go without.
  * Usage: const { typedWay, planOf, isTimed } = require('./cloud/where');
  */
 
@@ -21,14 +21,17 @@ const { optedIn } = require('../lib/settings');
 const { besideOf } = require('./beside');
 const { nodeFor } = require('./machine');
 const { cloudSettings, providerOf, startFault } = require('./provider');
-const { takeStarts } = require('./starts');
-const { stay, stayFor } = require('./stay');
+const { takeStarts, pollInterval } = require('./starts');
+const { Refused, stay, stayFor } = require('./stay');
 const { commandsIn } = require('../../hooks/mods/shell.js');
 const { pickSuites } = require('../../packages/core/test/lib/pick.js');
 const { readFilter, readPool, writtenPaths } = require('../../packages/core/test/lib/suite-path.js');
-const { timesOf, keptSince } = require('../../packages/core/test/lib/suite-times.js');
+const { GIT_FAILED } = require('../../packages/core/test/lib/suite-rule.js');
+const {
+  timesOf, keptSince, timesInside, partCount,
+} = require('../../packages/core/test/lib/suite-times.js');
 const { POOL, suiteName } = require('../../packages/core/test/lib/suites.js');
-const { packagesOf, PlanError } = require('../../packages/core/test/lib/workspace-packages.js');
+const { packagesOf } = require('../../packages/core/test/lib/workspace-packages.js');
 
 const MINUTE = 60000;
 
@@ -38,14 +41,16 @@ const WAY = 'WORKKIT_TEST_CLOUD';
 // The two flags among the words npm appended, never inside one it quoted.
 const FLAG = /'[^']*'|\\.|\s+--(cloud|local)(?!\S)/g;
 
-// The time expected here that makes one part, about 6 minutes in a session.
+// The time expected that makes one part.
 const PART_MS = 4 * MINUTE;
 
-// A result's limit: this much for the start and the install, then twice what a session takes for the part, 1.6 times
-// its time here. Never over ci.yml's own limit for a suite.
+// A result's limit: this much, then three times the time expected for its longest part, an hour at most.
 const LIMIT_BASE_MS = 8 * MINUTE;
-const LIMIT_TIMES = 2 * 1.6;
+const LIMIT_TIMES = 3;
 const LIMIT_MOST_MS = 60 * MINUTE;
+
+// A run expected to take longer keeps a quiet computer busy by itself, so under `busy` it goes at any load.
+const ANY_LOAD_MS = 20 * MINUTE;
 
 // Windows has no load average, so there a look this long at the processor stands for it, and this much of it in use is busy.
 const LOOK_MS = 3000;
@@ -93,7 +98,7 @@ const partsOf = ({
   files, times, expected, isOpen,
 }, most) => {
   if (expected === null) return { of: 1, limit: LIMIT_MOST_MS };
-  const of = Math.max(1, Math.min(Math.ceil(expected / PART_MS), most, files.length));
+  const of = partCount(expected, { each: PART_MS, most, names: files.length });
   const longest = Math.max(expected / of, ...files.map((name) => times?.[name] ?? 0));
   return { of, limit: isOpen ? LIMIT_MOST_MS : Math.min(LIMIT_MOST_MS, Math.round(LIMIT_BASE_MS + LIMIT_TIMES * longest)) };
 };
@@ -134,20 +139,8 @@ const timesFrom = (root, start) => {
   return kept && Object.fromEntries(Object.entries(kept).map(([name, ms]) => [relSlashed(root, path.join(start, name)), ms]));
 };
 
-/** The workspace packages with a test in the folder <start>, each by its folder from the repo root; none where their list does not read, which the run says itself. */
-const packagesFrom = (root, start) => {
-  try {
-    return packagesOf(start).filter(({ tested }) => tested).map(({ dir }) => relSlashed(root, dir));
-  } catch (err) {
-    if (err instanceof PlanError) return [];
-    throw err;
-  }
-};
-
-/** The workspace packages' own times, of those a root run's script may start itself: the runner keeps no time of them then. */
-const packageTimes = (root, times) => Object.assign({}, ...packagesFrom(root, root)
-  .filter((dir) => times?.[dir] === undefined)
-  .map((dir) => timesFrom(root, path.join(root, dir))));
+/** The workspace packages with a test in the folder <start>; none where their list does not read, which the run says itself. */
+const testedIn = (start) => packagesOf(start, () => []).filter(({ tested }) => tested);
 
 /**
  * Whether a whole run here started the kit's runner, in its own folder or, a root run's script, in a package's: that runner
@@ -160,8 +153,22 @@ const packageTimes = (root, times) => Object.assign({}, ...packagesFrom(root, ro
  */
 const isTimed = (root, pkg, script, from) => {
   const dir = path.join(root, pkg);
-  const packages = pkg === '' ? packagesFrom(root, root).map((name) => path.join(root, name)) : [];
+  const packages = pkg === '' ? testedIn(root).map((tested) => tested.dir) : [];
   return [startOf(dir, script) ?? dir, ...packages].some((folder) => keptSince(folder, from));
+};
+
+/**
+ * A run's test files by the runner's own rules, none where a path names none.
+ * @throws {Refused} a git that gave the runner's search no answer
+ */
+const suitesFrom = (start, paths) => {
+  try {
+    return pickSuites({ root: start, paths }).suites ?? [];
+  } catch (err) {
+    if (err.code !== GIT_FAILED) throw err;
+    // git may say more than one line, and a run that stays says one.
+    throw new Refused(`git failed: ${err.reason.split('\n')[0]}`);
+  }
 };
 
 /**
@@ -178,15 +185,18 @@ const sizeOf = (root, pkg, script) => {
   const workers = Math.min(POOL, readPool(commandsIn(script).flat()).pool ?? POOL);
   const own = start === null || filtered(script) ? null : timesFrom(root, start);
   const isThere = (name) => fs.existsSync(path.join(root, name));
-  const { suites = [] } = start === null ? {} : pickSuites({ root: start, paths });
+  const suites = start === null ? [] : suitesFrom(start, paths);
   // Of a full run also what its last ones kept a time of: a workspace package, or a file the script builds first.
   const kept = isWhole ? Object.keys(own ?? {}).filter(isThere) : [];
   const files = [...new Set([...suites.map((suite) => suiteName(root, suite)), ...kept])];
   const last = isWhole ? runTimeOf(dir) : null;
-  // With no such time they would be cut, and nothing would say for how long.
-  const more = last !== null && pkg === '' ? packageTimes(root, own) : {};
+  // Of the packages a root script may start itself. With no time of the last run they would be cut, and nothing would say for how long.
+  const more = last !== null && pkg === '' ? timesInside(testedIn(root), own, timesOf) : {};
   const times = own === null && Object.keys(more).length === 0 ? null : { ...more, ...own };
-  const isTold = (dir) => times?.[dir] !== undefined || Object.keys(more).some((name) => name.startsWith(`${dir}/`));
+  const isTold = ({ dir }) => {
+    const name = relSlashed(root, dir);
+    return times?.[name] !== undefined || Object.keys(more).some((inside) => inside.startsWith(`${name}/`));
+  };
   const byFiles = expectedOf({ files, times: own, workers });
   const all = [...new Set([...files, ...Object.keys(more).filter(isThere)])];
   return {
@@ -194,7 +204,7 @@ const sizeOf = (root, pkg, script) => {
     // In this order, a folder's names together, by which each start of the runner has its own place in the cut (doneSuites).
     times: times && Object.fromEntries(all.filter((name) => times[name] !== undefined).map((name) => [name, times[name]])),
     expected: last === null || times === null ? byFiles : Math.max(byFiles ?? 0, last),
-    isOpen: isWhole && start !== null && !packagesFrom(root, start).every(isTold),
+    isOpen: isWhole && start !== null && !testedIn(start).every(isTold),
   };
 };
 
@@ -246,19 +256,22 @@ const wayOf = async (root, pkg, script, way) => {
   const size = sizeOf(root, pkg, script);
   const { times, expected } = size;
   if (!isTyped && (expected === null || expected < set.minutes * MINUTE)) return null;
-  const look = !isTyped && set.when === 'busy' ? await lookOf(set.load) : null;
-  const seen = look && `about ${Math.round(expected / MINUTE)} min expected ${look.text}`;
+  const isUnderBusy = !isTyped && set.when === 'busy';
+  const look = isUnderBusy && expected <= ANY_LOAD_MS ? await lookOf(set.load) : null;
+  const seen = `about ${Math.round(expected / MINUTE)} min expected${look === null ? '' : ` ${look.text}`}`;
   if (look && !look.isBusy) return stay(seen);
   const cause = await causeOf(root, pkg, set.provider);
   if (cause !== null) return stay(cause);
   const node = await nodeOf(root);
   if (node === null) return stay('nodejs.org did not say which Node this repo is tested on');
   const { of, limit } = partsOf(size, Math.min(set.parts, set.maxPerHour));
+  // For its refusal alone, while no start is taken.
+  pollInterval(process.env);
   const full = await takeStarts(of, set.maxPerHour);
   if (full !== null) {
     return stay(`${full.held} of the ${set.maxPerHour} sessions tests.cloud.maxPerHour allows were started in the last hour`, ` (free in ${full.free} min)`);
   }
-  if (look) say(`${seen}, so this run goes to the cloud`);
+  if (isUnderBusy) say(`${seen}, so this run goes to the cloud`);
   return {
     times, of, limit, node, provider: set.provider,
   };
@@ -271,14 +284,13 @@ const wayOf = async (root, pkg, script, way) => {
  * @param {string} root the repo root
  * @param {string} pkg '' for the root suite, else the package folder (`.` the root)
  * @param {string} script the text npm handed the shell, the flags off it
- * @param {string|null} tree the package's id; with none there is nothing to hold a result against, so the run stays with no line
  * @returns {Promise<{times: Object<string, number>|null, of: number, limit: number, node: string, provider: string}|null>} each test
  *   file's last time, the number of parts, the milliseconds one may take, the Node version and tests.cloud.provider; null for a run that stays
  */
-const planOf = async (root, pkg, script, tree) => {
+const planOf = async (root, pkg, script) => {
   const way = process.env[WAY];
   delete process.env[WAY];
-  return tree === null || isQuiet(root) ? null : wayOf(root, pkg, script, way).catch(stayFor);
+  return isQuiet(root) ? null : wayOf(root, pkg, script, way).catch(stayFor);
 };
 
 module.exports = {

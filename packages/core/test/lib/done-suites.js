@@ -97,12 +97,14 @@ const runsOf = (lines) => {
   return runs;
 };
 
-// The milliseconds of one root run: its own (addMs), else from its mark to the last line it left,
-// since a run that was killed adds no time of its own.
+// The milliseconds from a moment to the last of <lines>.
+const msFrom = (from, lines) => Math.max(from, ...lines.map((line) => line.at ?? 0)) - from;
+
+// The milliseconds of one root run: its own (addMs), never those a suite's end tells of, else from its mark
+// to the last line it left, since a run that was killed adds no time of its own.
 const msOf = ([mark, ...lines]) => {
-  const own = lines.filter((line) => line.ms !== undefined);
-  if (own.length > 0) return own.reduce((sum, line) => sum + line.ms, 0);
-  return Math.max(mark.run, ...lines.map((line) => line.at ?? 0)) - mark.run;
+  const own = lines.filter((line) => line.call === undefined && line.ms !== undefined);
+  return own.length > 0 ? own.reduce((sum, line) => sum + line.ms, 0) : msFrom(mark.run, lines);
 };
 
 // Whether a root run started the runner at most once for the kind <call>.
@@ -110,14 +112,14 @@ const isAlone = (call) => (run) => run.filter((line) => line.call === call && li
 
 /**
  * The head of <file>: its id, the code and the seal it was started on, the repo's root where several
- * computers share it, and the milliseconds of the runs since. Null for no file, or one with no head.
+ * computers share it, the part its runs take, and the milliseconds of the runs since. Null for no file, or one with no head.
  * @param {string|undefined} file
- * @returns {{id: string, tree: string, seal: *, root: string|undefined, ms: number}|null}
+ * @returns {{id: string, tree: string, seal: *, root: string|undefined, part: {index: number, of: number}|undefined, ms: number}|null}
  */
 export const readHead = (file) => {
   const { head, rest } = readWhole(file);
   return head && {
-    id: head.id, tree: head.tree, seal: head.seal, root: head.root, ms: runsOf(rest).reduce((sum, run) => sum + msOf(run), 0),
+    id: head.id, tree: head.tree, seal: head.seal, root: head.root, part: head.part, ms: runsOf(rest).reduce((sum, run) => sum + msOf(run), 0),
   };
 };
 
@@ -162,15 +164,15 @@ export const addMs = (file, ms) => add(file, { ms });
  * took no time, which is then marked again. A text that is not added, on a full disk say, costs this run the time alone.
  * @param {string} file
  * @param {string} text the other file, whole
- * @returns {{green: number, red: number, skips: number, cases: number, packages: number}|null} how many test files ended green,
- *   red and with skipped cases there, how many cases those last ones skipped, and how many workspace packages ended red; null, and <file> as it was, for a text under
- *   another id or with no end in it
+ * @returns {{green: number, red: number, skips: number, cases: number, packages: number, ms: number|null}|null} how many test files ended green,
+ *   red and with skipped cases there, how many cases those last ones skipped, how many workspace packages ended red, and how long its tests
+ *   took, null where an end that is not red told no time, as an older runner's; null, and <file> as it was, for a text under another id or with no end in it
  */
 export const addRun = (file, text) => {
   const { head } = readWhole(file);
   const there = wholeOf(text);
   if (head === null || there.head?.id !== head.id) return null;
-  // Its marks and its times stay out: one mark here holds the whole of it.
+  // Its marks and its own time stay out: one mark here holds the whole of it.
   const lines = there.rest.filter((line) => line.call !== undefined);
   const ends = lines.filter((line) => line.end !== undefined);
   if (ends.length === 0) return null;
@@ -185,6 +187,8 @@ export const addRun = (file, text) => {
   return {
     green: ended('green').length, red: ended('red').length, skips: skips.length, cases: skips.reduce((sum, { cases = [] }) => sum + cases.length, 0),
     packages: ended('red', 'package').length,
+    // From its first runner call, not its mark: that one comes before an install no run here has.
+    ms: ends.some((line) => line.end !== 'red' && line.ms === undefined) ? null : msFrom(lines[0].at, lines),
   };
 };
 
@@ -214,7 +218,7 @@ const savesWork = (line) => line.end === 'green' || line.cases !== undefined;
 
 // A run handed no file, or one with no head: nothing is left out and nothing noted.
 const NONE = {
-  part: null, isInPart: false, isShared: false, isGreen: () => false, casesOf: () => null, ranIn: () => ({}), note: () => false,
+  part: null, isInPart: false, isShared: false, isGreen: () => false, casesOf: () => null, ranIn: () => ({}), msIn: () => ({}), note: () => false,
 };
 
 /**
@@ -240,7 +244,7 @@ export const calledAlike = (file) => {
  * @param {{root: string, filter: string|null}} call the start folder, and the filter text if any
  * @returns {{part: {index: number, of: number, times: object|null, first: number}|null, isInPart: boolean, isShared: boolean,
  *   isGreen: (kind: string, name: string) => boolean, casesOf: (name: string) => string[]|null, ranIn: (dir: string) => Object<string, number>,
- *   note: (kind: string, name: string, end: string, cases?: string[], ran?: number) => boolean}}
+ *   msIn: (dir: string) => Object<string, number>, note: (kind: string, name: string, end: string, told?: {cases?: string[], ran?: number, ms?: number}) => boolean}}
  */
 export const doneSuites = (file, { root, filter }) => {
   const held = file ? readWhole(file).head : null;
@@ -269,6 +273,8 @@ export const doneSuites = (file, { root, filter }) => {
   const endsOf = (asked) => (runs.every(isAlone(asked)) ? runs.slice(0, -1).flat().filter((line) => line.call === asked && line.end !== undefined) : []);
   const before = new Map(endsOf(call).map((line) => [keyOf(line.kind, line.name), line]));
   const endBefore = (kind, name) => before.get(keyOf(kind, name))?.end;
+  // What the ends of <dir>, this start folder or a package's, told before under <key>, by name, the last that told it standing.
+  const toldIn = (key) => (dir) => Object.fromEntries(endsOf(callOf(held, dir, filter)).filter((line) => line[key] !== undefined).map((line) => [line.name, line[key]]));
   return {
     // What the call takes of the whole, null for all of it: a package a root run starts belongs to one part whole.
     part: process.env[COVERED_VAR] === undefined && held.part ? partHere(held.part) : null,
@@ -279,13 +285,15 @@ export const doneSuites = (file, { root, filter }) => {
     isGreen: (kind, name) => endBefore(kind, name) === 'green',
     // The full names of the cases a suite skipped before, where those alone may run now, else null.
     casesOf: (name) => before.get(keyOf('suite', name))?.cases ?? null,
-    // How many cases of each suite in <dir>, this start folder or a package's, ran before, in a shared file alone.
-    ranIn: (dir) => Object.fromEntries(endsOf(callOf(held, dir, filter)).filter(({ ran }) => ran !== undefined).map(({ name, ran }) => [name, ran])),
+    // How many cases of each suite ran before, in a shared file alone.
+    ranIn: toldIn('ran'),
+    // How long each suite and package takes whole, of those that told it before.
+    msIn: toldIn('ms'),
     // The end of one now, `green`, `red`, or `skips`, which runs again so the skip is named, with the full names of
-    // the <cases> it skipped and how many <ran>; true when it was red before and is not now.
-    note: (kind, name, end, cases, ran) => {
+    // the <cases> it skipped, how many <ran> and the <ms> it takes whole, if known; true when it was red before and is not now.
+    note: (kind, name, end, { cases, ran, ms } = {}) => {
       add(file, {
-        call, kind, name, end, ...(isShared ? { ran, cases: end === 'skips' ? cases : undefined } : {}), at: Date.now(),
+        call, kind, name, end, ms, ...(isShared ? { ran, cases: end === 'skips' ? cases : undefined } : {}), at: Date.now(),
       });
       return end !== 'red' && endBefore(kind, name) === 'red';
     },

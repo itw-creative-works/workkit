@@ -80,7 +80,7 @@ claude
 
 - Ask for more at any time, even mid-build: each ask travels this road on its own, its issues joining a running batch or a later one, each Spec shown to you before it builds.
 - Each piece of work keeps its notes and its batches in its own folder, named in plain words (`harness`), which one chat holds at a time.
-  - Two chats on unrelated work never share them, and a new chat picks up where the last one left off: it takes the one free folder by itself, and otherwise, at its first edit or new issue, takes a free folder that fits the work or starts one, and tells you which in one line. A chat you fork takes the folder of the chat it came from.
+  - Two chats on unrelated work never share them, and a new chat picks up where the last one left off: at its first edit or new issue it takes a free folder that fits the work or starts one, and tells you which in one line. A chat you open again has the folder it held, and one you fork takes the folder of the chat it came from.
 - Hooks guard each step on their own.
   - For example, no code commits until the full test suite has passed on exactly what is being committed.
 - A repo that has not turned workkit on gets none of its hooks.
@@ -102,7 +102,7 @@ claude
 
 | Part | Count | What it does |
 |---|---|---|
-| [Hooks](docs/hooks.md) | 42 | Run by themselves: at session start, before edits, commits and pushes, and when a reply ends. Thirty-two run inside Claude Code as one module; ten guards run in the `gh` shim, the `git` shim, git's own commit and push hooks and npm's script shell |
+| [Hooks](docs/hooks.md) | 42 | Run by themselves: at a chat's first message, before edits, commits and pushes, and when a reply ends. Thirty-two run inside Claude Code as one module; ten guards run in the `gh` shim, the `git` shim, git's own commit and push hooks and npm's script shell |
 | [Agents](docs/agents.md) | 5 | The crew your chat delegates to, each briefed from a role template in [`briefs/`](briefs/) |
 | Skills | 8 | Procedures Claude follows when your words match, or when you type `/workkit:<name>` |
 | [Dashboard](tower/README.md) | 7 pages | `workkit tower` opens a local view of every board, the running agents, token spend, and repo health |
@@ -130,7 +130,7 @@ claude
 - [docs/project-state.md](docs/project-state.md): the rules: labels, capture and triage, specs, the proof, shipping
 - [docs/agents.md](docs/agents.md): the crew, how big a crew each job gets, and how work is handed to it
 - [docs/hooks.md](docs/hooks.md): what each hook does, when it fires, and where it stands down
-- [docs/tests.md](docs/tests.md): what a test must be worth and may cost, the shape every repo's test runner keeps, and test runs in the cloud
+- [docs/tests.md](docs/tests.md): what a test must be worth and may cost, the shape every repo's test runner keeps, and long test runs, in the cloud and on GitHub
 - [workflow/README.md](workflow/README.md): the engine behind the `workkit` command
 - [AGENTS.md](AGENTS.md): the architecture, for agent sessions
 

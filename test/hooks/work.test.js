@@ -1,6 +1,6 @@
 // Tests for the work folder's pure rules in hooks/mods/work.js and the $.workkit noun's answers about it
-// (hooks/mods/noun.js): the name rule (workNameRefusal), who holds a folder by each marker's age (holdersOf), the
-// files that count empty (folderEmpty), the marker's text (workMarkerText) as the noun reads
+// (hooks/mods/noun.js): the name rule (workNameRefusal), who holds a folder by each marker's age (holdersOf), whose
+// it is when two markers name it (workStep), the files that count empty (folderEmpty), the marker's text (workMarkerText) as the noun reads
 // it back (workFolderOf), and the folder's files (planPath, sessionFile). The verbs that apply the name rule:
 // test/scripts/work/verbs.test.js; the take, release and delete: test/scripts/work/feed.test.js.
 
@@ -38,6 +38,18 @@ describe('work: who holds a folder, and when it is empty', () => {
     const marker = (key, folder, ageHours, isHeld = true) => ({ key, text: work().workMarkerText({ folder: `/w/repo/.workkit/state/${folder}`, held: isHeld }), mtimeMs: NOW - ageHours * HOUR });
     const holders = work().holdersOf([marker('live', 'harness', 23), marker('dead', 'docs', 25), marker('gone', 'notes', 1, false)], NOW);
     assert.deepStrictEqual([...holders], [['/w/repo/.workkit/state/harness', 'live']]);
+  });
+
+  test('a take whose two markers were written at one moment, 25 hours ago: a start of the chat that took harness holds it, one of the chat it was taken from holds none', () => {
+    const at = (key, held) => ({ key, text: work().workMarkerText({ folder: FOLDER, held }), mtimeMs: NOW - 25 * HOUR });
+    const states = { '/w/repo': [{ name: 'harness', text: '# Session\n' }] };
+    const [from, taker] = [at('sessA', false), at('sessB', true)];
+    for (const markers of [[from, taker], [taker, from]]) {
+      const startOf = (session) => work().workStep({ op: 'start', session }, {
+        now: NOW, markers, states, entries: null,
+      }).answer.folder;
+      assert.deepStrictEqual([startOf('sessA'), startOf('sessB')], [null, FOLDER], `${markers[0].key}'s marker read first`);
+    }
   });
 
   test('folderEmpty: the seed beside a .DS_Store, a Thumbs.db and a batch.json.tmp.<pid>, each with bytes, is empty; a notes.txt or a batch.json.tmp.<word> with bytes is not', () => {

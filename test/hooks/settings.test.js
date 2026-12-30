@@ -451,7 +451,7 @@ describe('settings: proofHomeFiles over the merged view', () => {
 
 describe('settings: cloudTests over the merged view', () => {
   const DEFAULT_CLOUD = {
-    when: 'never', minutes: 2, load: 2, parts: 8, maxPerHour: 30, provider: 'claude',
+    when: 'never', minutes: 5, load: 2, parts: 8, maxPerHour: 30, provider: 'claude',
   };
 
   test('cloudTests: the six kit defaults; the machine file sets one for a repo that sets none, and a repo value wins over it', async () => {

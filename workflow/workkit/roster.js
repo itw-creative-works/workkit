@@ -50,8 +50,8 @@ const reportGlobals = (kit) => {
   }
   const text = readOrNull(file);
   const count = text === null ? null : rosterCount(text);
-  if (count === null) warn(`roster: ${named} cannot be read as JSON (unreadable or not valid JSON); fix or remove it, then re-run a session in any repo`);
-  else if (count === 0) info(`roster: no repos registered in ${named} yet; it fills as a session opens in each enabled repo`);
+  if (count === null) warn(`roster: ${named} cannot be read as JSON (unreadable or not valid JSON); fix or remove it, then run workkit heal in each repo`);
+  else if (count === 0) info(`roster: no repos registered in ${named} yet; it fills at a chat's first message in each enabled repo`);
   else ok(`roster: ${count} repo(s) registered in ${named}`);
   return 0;
 };

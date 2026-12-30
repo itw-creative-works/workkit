@@ -48,7 +48,7 @@ describe('workkit doctor: a roster that is not JSON', () => {
     cleanup(world.root);
 
     assert.strictEqual(broken.code, 0, `exit 0, got: ${broken.said}`);
-    const line = `⚠ roster: ${gitPath(file)} cannot be read as JSON (unreadable or not valid JSON); fix or remove it, then re-run a session in any repo`;
+    const line = `⚠ roster: ${gitPath(file)} cannot be read as JSON (unreadable or not valid JSON); fix or remove it, then run workkit heal in each repo`;
     assert.strictEqual(lines(broken.err).includes(line), true, `the warning, got: ${broken.said}`);
     // The roster report adds nothing to the doctor's count: the warning is said, never counted.
     assert.strictEqual(attentionCount(broken.said), attentionCount(empty.said), `the same count as an empty roster, got: ${broken.said}`);

@@ -187,8 +187,8 @@ const registerInRoster = async (run) => {
     .map(([key]) => key);
   if (stale.length === 0 && repos[run.rosterKey] === 'enabled') return;
 
-  // The shared mutex, since sessions opening together would otherwise keep
-  // only the last registration; released here, not at the end of the heal.
+  // The shared mutex, since heals going at once in several repos would otherwise
+  // keep only the last registration; released here, not at the end of the heal.
   const locked = await takeLock(stateLockPath(run.userDir));
   editJson(file, (value) => {
     const kept = Object.fromEntries(Object.entries(reposOf(value)).filter(([key]) => !stale.includes(key)));

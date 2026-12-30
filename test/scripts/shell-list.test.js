@@ -35,6 +35,7 @@ const TEST_SHELL = {
   'test/lib/platform.js': 'the shell seams themselves, and stubToolJs\'s sh head for a node path with a space',
   'test/lib/script-shell.js': 'npm\'s script shell, reached from a person\'s shell',
   'test/scripts/ci-watch.test.js': 'the shell that invokes the watch, as the session\'s shell runs a skill line',
+  'test/scripts/ci-workflow-parts.test.js': 'a runner runs a run: line as bash -c, and the line\'s own glob is the shell\'s to read',
   'test/scripts/cloud/session.test.js': 'the saved prompt\'s own Bash call is the subject',
   'test/scripts/detach.test.js': 'a shell child\'s output reaching the log is the subject',
   'test/scripts/githooks.test.js': 'git\'s hooks, reached from a shell',

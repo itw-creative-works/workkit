@@ -2,7 +2,7 @@
  * workflow/workkit/update.js: `update`, the machine's pointers and schedule
  * kept current, a cloud session's git identity set, the secrets and the
  * sign-in reported, the site republished;
- * `--auto`, the daily run the session-start hook makes, quiet and publishing nothing.
+ * `--auto`, the daily run the workflow:standards hook makes, quiet and publishing nothing.
  * Usage: const { update } = require('./update');
  */
 
@@ -37,7 +37,7 @@ const update = async (kit, flag) => {
   title(`🔄 workkit update in ${nativePath(kit.root)}`);
   machineLinks(kit);
   // A cloud session's identity is set before its first commit; elsewhere it reads nothing.
-  // Left unset, the run exits 1 so the session-start hook caches no day and retries.
+  // Left unset, the run exits 1 so the workflow:standards hook caches no day and retries.
   const identity = gitIdentity(kit);
   updateCron(kit);
   if (isCloud(kit.env)) cloudNa(kit, 'secrets');

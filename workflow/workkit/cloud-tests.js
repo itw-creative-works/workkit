@@ -34,7 +34,7 @@ const cloudHere = () => {
 /** Setup's last question: on `never` no run goes there, so whether long ones should, a yes written for this computer; what `when` is then. */
 const askWhen = async (kit, when) => {
   if (!kit.interactive || cloudSettings(null).when !== 'never') return when;
-  if (!await askYes('Send long test runs there by themselves while this computer is busy?', 'y')) return when;
+  if (!await askYes('Send long test runs there by themselves while this computer is busy, and those of over 20 minutes at any time?', 'y')) return when;
   return await writeOption(kit.userDir, ['tests', 'cloud', 'when'], 'busy') ? 'busy' : when;
 };
 

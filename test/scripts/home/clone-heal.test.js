@@ -1,5 +1,5 @@
 // Tests for workflow/home/install.js: the clone's own heal, the labels and issue
-// forms every other repo gets at SessionStart. The shared prologue is ./helpers.js.
+// forms every other repo gets at a chat's first prompt. The shared prologue is ./helpers.js.
 
 const fs = require('fs');
 const path = require('path');

@@ -74,7 +74,7 @@
     - A cloud session is always on its own `claude/<name>` branch, so `workkit ship` takes the branch path: its `push` pushes that branch, and its `merge` stage opens the PR through `pr list` and `pr create`, waits for the PR's run, and merges it with `pr merge --merge --delete-branch`.
     - After the merge the session fast-forwards its own branch to the default branch (`git pull --ff-only origin <default>`), so a second ship pushes there again.
   - `gh api` on a REST route works as it does anywhere.
-    - So the look for issues out of the format at session start, one page of the repo's issues over REST, runs there too ([`hooks.md`](hooks.md) § `docs:state-check`).
+    - So the look for issues out of the format at a chat's first message, one page of the repo's issues over REST, runs there too ([`hooks.md`](hooks.md) § `docs:state-check`).
   - A session's built-in GitHub tools file and edit issues around `gh`, so one that names a repo with workkit is refused and sent back to `gh issue create` or `gh issue edit` ([`hooks.md`](hooks.md) § `safety:spec-guard`).
   - Every verb the shim passes to the real gh gets the clone's repo as `GH_REPO`.
     - So `repos/{owner}/{repo}` placeholders and `gh run list` name the clone's repo, whatever host its proxy origin names.
@@ -122,8 +122,8 @@
   - In a repo whose `commit.attribution` is false, `safety:commit-attribution` refuses every commit that identity authors ([`hooks.md`](hooks.md) § `safety:commit-attribution`).
 - So `workkit setup --cloud` and `workkit update` (`--auto` too) set it from the gh login's account: `gitIdentity` in `workflow/workkit/git-identity.js`.
   - `setup --cloud` runs it right after the gh login check; `update` right after the links.
-  - The session-start daily heal runs `update --auto` in an enabled repo, so a session working in one has its identity set before its first commit.
-  - An identity it leaves Claude or unset makes `update` exit 1, and that day's heal caches nothing, so the next session start tries again the same day ([`hooks.md`](hooks.md) § `workflow:standards`). `setup --cloud` goes on to its next step and exits 0.
+  - The daily heal at a chat's first message runs `update --auto` in an enabled repo, so a session working in one has its identity set before its first commit.
+  - An identity it leaves Claude or unset makes `update` exit 1, and that day's heal caches nothing, so the next chat's first message tries again the same day ([`hooks.md`](hooks.md) § `workflow:standards`). `setup --cloud` goes on to its next step and exits 0.
 - **The read**, in the folder the command runs in, as a commit made there would see it:
   - `git config --get user.name` and `git config --get user.email`, every scope git reads;
   - `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT`, the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` variables included.

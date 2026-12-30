@@ -16,6 +16,9 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#689](../../issues/689) - A long test run can go to Claude's cloud sessions, uncommitted changes included, so your computer stays free. What was not green there runs here. `workkit setup --cloud-tests` leads you through the setup, one step at a time, and `workkit test --cloud` sends one run.
 - [#689](../../issues/689) - Every repo with workkit on can use the cloud, with nothing to set in it, one whose packages are linked from another folder too. A script on another test runner stays on your computer.
 - [#689](../../issues/689) - The cloud is a slot: `tests.cloud.provider` names one, `claude` by default, and another is one more file in `workflow/cloud/providers/`.
+- [#689](../../issues/689) - With `tests.cloud.when` on `busy`, a test run expected to take over 5 minutes goes to the cloud by itself while your computer is busy, and one of over 20 minutes at any time. A file saved while a run gets ready to leave goes along.
+- [#689](../../issues/689) - How long your tests take is kept from a run in the cloud as from one on your computer. So a suite that always went to the cloud and got shorter runs on your computer again.
+- [#704](../../issues/704) - When your tests took over 20 minutes in the last check on GitHub, the next one runs them on several machines at once, so it ends well before its time limit. You set nothing. Every machine runs to its end, so one check shows every red test.
 
 ### Changed
 - [#694](../../issues/694) - Every issue now has one format: the same headings in the same order, and a title of area then problem in 10 words or fewer. Claude cannot file or edit one out of it, and a new chat rewrites up to five it finds in an older shape.
@@ -29,6 +32,7 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#702](../../issues/702) - `workkit test` starts the slowest test files first, so none is left running alone at the end. Each file's results print as it ends, with its time.
 - [#700](../../issues/700) - On a Mac, the copies of your repo that a claim, `workkit proof red` and `workkit prove` make are quicker, and share the disk's space with the repo until a file changes. On every system, none of them waits any more while an old copy is deleted.
 - [#703](../../issues/703) - The daily heal now makes two GitHub rulesets on the default branch, no branch protection: tests must pass before a merge, which an admin may skip, and no force push or deletion, for everyone. An old rule stays until you delete it under Settings, Branches.
+- [#705](../../issues/705) - Opening a chat is faster: workkit starts no program then. Your first message brings what the opening did: the notes, the issue counts, the daily heal and the chat's own work folder. So a chat you only open and close changes nothing. Each open chat needs one `/reload-plugins`.
 
 ### Fixed
 - [#700](../../issues/700) - `workkit proof red` no longer deletes files of your repo through a link. It could where git does not ignore `node_modules`: each changed file there was gone after the proof, with nothing said. A folder replaced by a link to a place outside the repo was emptied the same way.
@@ -58,6 +62,7 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#501](../../issues/501) - Under `workkit test`, a test's `git` starts no clean-up in the background, which cost time in suites that make many repos. A `maintenance.auto` you set yourself stays.
 - [#501](../../issues/501) - The daily cleanup removes the test times of a package that no test ran of for 30 days. Tests that make throwaway folders left hundreds of such small files in `~/.cache/workkit/test-times/`.
 - [#501](../../issues/501) - A Ctrl+C right after `workkit log --follow` prints its first lines ends it cleanly, with exit code 130. In the first moment it was ended by the signal itself.
+- [#501](../../issues/501) - After an editor restart each chat gets back the work folder it held, unless another chat took it. A chat with none took the only free one, often another chat's; now it takes or starts one at its first edit or new issue. Open chats need one `/reload-plugins`.
 - [#701](../../issues/701) - On a Mac, `workkit prove` and `workkit proof red` no longer turn your Touch ID off. The run's own keychain was named `login`, and macOS tried its empty password on your account. It has a name of its own now.
 - [#700](../../issues/700) - Moving an issue to `status:building` copies your repo once, however many chats are open. Each chat busy at that moment used to copy it, which slowed a Mac for a day. Several moves at once share a copy. No chat gets another's clean-up note. Each open chat needs one `/reload-plugins`.
 - [#700](../../issues/700) - The copies of your repo that `workkit proof red` reads no longer pile up. The daily cleanup removes one nobody claimed an issue on for 7 days, unless an issue of it is being built. `"snapshot": { "keepDays": 30 }` changes the days, and `false` turns that off.

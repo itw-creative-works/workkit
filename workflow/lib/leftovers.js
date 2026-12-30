@@ -2,7 +2,7 @@
 // workflow/lib/leftovers.js: the daily cleanup of what the kit left behind on
 // this machine, in every repo at once: the snapshots, the proof
 // runs, the temp folder, the roster repos' runs and temp files, the markers and
-// locks, the session start's day folders, old test times, and the branches killed
+// locks, the day folders of a start's steps, old test times, and the branches killed
 // cloud test runs left on the home repo. `start` runs it in the background once a
 // day, one at a time, its lines in ~/.workkit/logs/leftovers.log, which a run that
 // finished ends on `leftovers: exit <code>`.
@@ -44,7 +44,7 @@ const EXIT = new RegExp(`^${NAME}: exit (\\d+)$`);
 // A seed folder of a workkit-core older than ownedTemp, which names no process: no test run lives a day.
 const OLD_SEED = /^workkit-seed-[A-Za-z0-9]{6}$/;
 
-// The command's own lines, which the session start hands on as they are.
+// The command's own lines, which the workflow:standards hook hands on as they are.
 const tell = sayAs(NAME);
 
 const shellEnv = () => shellEnvOf(process.env, process.platform);
@@ -129,7 +129,7 @@ const sweepMarks = async (say) => {
   for (const lock of await sweepLocks(home())) say(removedLine(lock, 'its run is gone'));
 };
 
-/** The session start's folders of one small file per repo: the heal's days, the inbox counts and the format look's marks. */
+/** The folders a start's steps keep of one small file per repo: the heal's days, the inbox counts and the format look's marks. */
 const sweepDays = (say) => {
   for (const dirIn of [healDayDir, inboxCacheDir, lookDir]) sweepOld(dirIn(shellEnv()), MARKER_KEEP_DAYS, say);
 };
@@ -237,7 +237,7 @@ const start = async () => {
 const MODES = { start, run };
 
 /**
- * The command the session start runs.
+ * The command the workflow:standards hook runs.
  * @param {string[]} argv `start` or `run`
  * @returns {Promise<number>} the mode's code, 64 for any other call
  */

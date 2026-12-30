@@ -1,16 +1,17 @@
-// workflow:crew through the hooks module: classic.SessionStart, classic.UserPromptSubmit and classic.Stop write the
-// session's crew record (markers/claude-crew-record/<session>) in every folder, and session.end ends it.
-// The merge, the record's spelling and its failed write: test/hooks/crew.test.js.
+// workflow:crew through the hooks module: a chat's first prompt, each one after it and classic.Stop write the
+// session's crew record (markers/claude-crew-record/<session>) in every folder, and session.end ends it. A chat
+// opened and not written in has none: session-open.test.ts. The merge, the record's spelling and its failed write: test/hooks/crew.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, hooksLog, contextOf, kitLogs, HOME, REPO, PLAIN, SID, MODELS } from '../lib/mod-world.ts'
+import { mkWorld, firstPrompt, hooksLog, contextOf, kitLogs, HOME, REPO, PLAIN, SID, MODELS } from '../lib/mod-world.ts'
 
 // SID's record in the machine folder; a record's key spells `-` as `_`.
 const CREW_DIR = `${HOME}/.workkit/markers/claude-crew-record`
 const CREW = `${CREW_DIR}/sess_1`
 const TRANSCRIPT = `${HOME}/.claude/projects/-w-repo/sess-1.jsonl`
 
-const start = ($: any, cwd = REPO) => $.classic.SessionStart({ source: 'startup', session_id: SID, cwd, transcript_path: TRANSCRIPT } as any)
+// A chat opened in `cwd` and sent its first prompt there.
+const start = ($: any, cwd = REPO) => firstPrompt($, { cwd, transcript_path: TRANSCRIPT })
 const prompt = ($: any, text = 'go on') => $.classic.UserPromptSubmit({ prompt: text, session_id: SID, cwd: REPO, transcript_path: TRANSCRIPT } as any)
 const stop = ($: any, extra: any = {}) => $.classic.Stop({
   hook_event_name: 'Stop', session_id: SID, cwd: REPO, transcript_path: TRANSCRIPT, stop_hook_active: false, ...extra,
@@ -23,20 +24,20 @@ const crewWrites = (w: any) => w.fsOps.filter((o: any) => o.op === 'write' && o.
 const crewFires = (w: any) => hooksLog(w).filter((l: any) => l.hook === 'workflow:crew')
 const crewLines = (w: any) => kitLogs(w).filter((l: string) => l.includes('workflow:crew'))
 
-describe('classic.SessionStart: workflow:crew', () => {
-  test('a transcript_path in an opted-in repo: the record holds the session id, the project root, the model and that transcript, and the hooks log reads run', async ($, on) => {
+describe('a chat opened and written in: workflow:crew', () => {
+  test('a transcript_path in an opted-in repo: the record holds the session id, the project root, the model and that transcript, and the hooks log reads one run', async ($, on) => {
     const sub = `${REPO}/src`
     const w = mkWorld(on, { cwd: sub, root: REPO })
     await start($, sub)
     expect(record(w)).toEqual({ session: SID, cwd: REPO, transcript: TRANSCRIPT, model: MODELS.opus, effort: null })
-    expect(crewFires(w)).toMatchObject([{ event: 'SessionStart', sid: SID, verdict: 'run' }])
+    expect(crewFires(w)).toMatchObject([{ event: 'UserPromptSubmit', sid: SID, verdict: 'run' }])
   })
 
   test('a folder no opted-in repo holds: the record is written all the same and the verdict is run', async ($, on) => {
     const w = mkWorld(on, { cwd: PLAIN })
     await start($, PLAIN)
     expect(record(w)).toEqual({ session: SID, cwd: PLAIN, transcript: TRANSCRIPT, model: MODELS.opus, effort: null })
-    expect(crewFires(w)).toMatchObject([{ event: 'SessionStart', verdict: 'run' }])
+    expect(crewFires(w)).toMatchObject([{ event: 'UserPromptSubmit', verdict: 'run' }])
   })
 })
 

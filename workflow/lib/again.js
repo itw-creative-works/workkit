@@ -249,7 +249,7 @@ const goOn = async (root, pkg, tree, from, { isAway = false } = {}) => {
     ms: held?.ms ?? 0,
     // The file's head, null for a run handed none.
     head,
-    // Another computer's file taken in: how many test files ended there and how (addRun), or null for one that is not this run's.
+    // Another computer's file taken in: how its test files ended and how long they took (addRun), or null for one that is not this run's.
     take: (text) => addRun(file, text),
     // Why a green end does not stand for what it left out, null where it does.
     doubt: () => {

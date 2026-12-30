@@ -317,7 +317,7 @@ export function ioOf($, env, sid) {
     top: (cwd) => gitTop($, cwd), sessionRoot: () => sessionRoot($), read: (path) => readText($, path), now: () => now($),
     readRange: (path, offset, length) => readRange($, path, offset, length),
     exists: (path) => exists($, path), real: (path) => realPath($, path), run: (argv, init) => run($, argv, init),
-    list: (path) => namesIn($, path),
+    list: (path) => namesIn($, path), entries: (path) => entriesIn($, path),
     write: (path, text) => quiet($.fs.write(path, text)), sha1: sha1Hex, stat: (path) => $.fs.stat(path).catch(() => null),
     config: (cwd) => configOf($, env, cwd), model: () => sessionModel($),
     messages: () => $.session.messages(), log: (text) => $.ui.log(text), debug: (text) => $.ui.log(text, { to: 'debug' }),

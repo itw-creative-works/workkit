@@ -1,7 +1,7 @@
 /**
- * workflow/lib/run-times.js: how long each package's last whole green test run took on this computer, all its script does
- * included, CJS: one file in the kit's cache folder, a package's folder to its milliseconds. By it a run is known to be a
- * long one where its script starts the packages' tests itself (cloud/where.js).
+ * workflow/lib/run-times.js: how long each package's last whole green test run took, all its script does and its parts in
+ * cloud sessions included, CJS: one file in the kit's cache folder, a package's folder to its milliseconds. By it a run is
+ * known to be a long one where its script starts the packages' tests itself (cloud/where.js).
  * Usage: const { runTimeOf, keepRunTime } = require('./lib/run-times');
  */
 
@@ -17,7 +17,7 @@ const timesFile = () => path.join(cacheDirOf(shellEnvOf(process.env, process.pla
 const heldIn = (file) => Object.fromEntries(Object.entries(readJsonOrNull(file) ?? {}).filter(([, ms]) => Number.isFinite(ms)));
 
 /**
- * The milliseconds of a package's last whole green run here.
+ * The milliseconds of a package's last whole green run.
  * @param {string} dir the package's folder, absolute
  * @returns {number|null} null where none is known
  */

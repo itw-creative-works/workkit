@@ -1,8 +1,8 @@
 /**
  * hooks/mods/standards.js: workflow:standards: workkit set up in the repo a
- * session works in, at session start and after a call, and in the plain folder a
+ * session works in, at a chat's first message and after a call, and in the plain folder a
  * chat started in at its first file; the second heal of a repo whose remote comes
- * later; and the session-start report: the setup pester above every gate, then a
+ * later; and the first message's report: the setup pester above every gate, then a
  * broken install, the offer to an undecided repo, the fault of a settings file
  * that cannot be read, or what the daily heal, `workkit update --auto` and the
  * start of the machine's cleanup did (docs/hooks.md § workflow:standards).
@@ -76,7 +76,7 @@ const healReport = (root, heal, update, cleanup) => {
 };
 
 /**
- * The session-start report, or null when there is nothing to say.
+ * The first message's report, or null when there is nothing to say.
  * @param {object} state what the hook found before any heal ran: `isSetUp`,
  *   `cliLink` (the CLI link setup makes), `engine` (its physical path),
  *   `isInCache`, `isCloud` (CLAUDE_CODE_REMOTE is true), `root` (null outside a repo), `broken` (a broken install's
@@ -114,7 +114,7 @@ const announce = async (io, env, root) => (await io.run(['node', `${engineDirOf(
 const told = new Set();
 
 // The line on a repo whose settings file cannot be read, for Claude, and said to the owner too, since with workkit off
-// nothing else would tell him. A session start says it each time, a call once per repo (afterCallStandards).
+// nothing else would tell him. A start's step says it each time, a call once per repo (afterCallStandards).
 async function sayUnreadable(io, env, root) {
   const line = await announce(io, env, root);
   if (line) io.log(`workflow:standards: ${line}`);
@@ -135,7 +135,7 @@ const NO_REMOTE = ' no remote';
 
 const markHealed = async (io, env, root, day) => io.write(await markPath(io, env, root), `${day}${(await hasOrigin(io, root)) ? '' : NO_REMOTE}`);
 
-// Whether a session start owes the heal, by the repo's mark: once a day, and again once a repo marked with no remote
+// Whether a chat's first message owes the heal, by the repo's mark: once a day, and again once a repo marked with no remote
 // has an origin. That mark is emptied first, so a heal that fails is the next session's to retry.
 async function healDue(io, env, root, today) {
   const mark = await markPath(io, env, root);
@@ -166,6 +166,8 @@ async function setUpRun(io, env, at, isFolder = false) {
   const root = isFolder ? await io.top(at) : at;
   const isIn = root !== null && (await rootOptedIn(root, io.read));
   if (isIn) io.log(`workflow:standards: ${isFolder ? `made ${root} a git repo and set workkit up in it` : `workkit set itself up in ${root}`}; its files go in your next commit`);
+  // One his interrupt ended is no answer of the engine's: the next message asks again.
+  else if (io.signal?.aborted) asked.delete(at);
   else if (isUnanswered(heal)) io.debug(`workflow:standards: no answer, so ${at} is not tried again in this session: ${runSaid({ argv: healArgv(io, env, at, isFolder), run: heal })}`);
   else if (heal.exitCode !== 0) asked.delete(at);
   return { heal, root, isIn };
@@ -209,7 +211,7 @@ async function writtenFolder(io, env, file) {
   return isWritten && (await io.top(folder)) === null ? folder : null;
 }
 
-// A setup's answer, null for a failure, which goes to the debug log: it never stops a session start or a call.
+// A setup's answer, null for a failure, which goes to the debug log: it never stops a message or a call.
 const orDebug = (io, work) => work.catch((err) => {
   io.debug(`workflow:standards: ${err?.message ?? err}`);
   return null;
@@ -231,10 +233,10 @@ export async function autoSetup(io, env, root) {
 }
 
 /**
- * The setup at a session start, before any other hook reads the repo, so that
- * start already runs as in an opted-in one; in no repo, the look a later Bash
+ * The setup at a chat's first message, before any other hook reads the repo, so that
+ * message already runs as in an opted-in one; in no repo, the look a later Bash
  * call's new names are told by. A failure goes to the debug log.
- * @param {object} io autoSetup's, with `debug(text)`, `sessionRoot()` and `list(path)`
+ * @param {object} io autoSetup's, with `debug(text)`, `sessionRoot()`, `list(path)` and the event's `signal`, which his interrupt aborts
  * @param {object} env the variables the module read
  * @param {string|undefined} cwd the folder the session starts in
  * @returns {Promise<{opted: boolean, setUp: object|null}>} whether its repo is opted in now, and autoSetup's result
@@ -286,18 +288,18 @@ export async function afterCallStandards(io, env, root, logFires = () => {}, fil
 }
 
 /**
- * The hook: the setup state, the participation the engine reports, then the
- * day's heal, upkeep and start of the machine's cleanup, once per repo per day: only a
- * clean heal, with no failed cloud update, writes the day's mark; the report returned.
- * @param {object} io the engine calls as plain functions: `top(cwd)`, `read(path)`, `exists(path)`,
- *   `real(path)` (the physical path, null when absent), `run(argv, init)`, `write(path, text)`,
- *   `sha1(text)`, `now()`, `log(text)`; and `pluginRoot`, the plugin's folder
+ * The hook: the setup state, the participation the engine reports, then the day's heal, upkeep and start of the machine's
+ * cleanup, once per repo per day: only a clean heal, with no failed cloud update, writes the day's mark.
+ * @param {object} io the engine calls (`ioOf`) as plain functions, `real(path)` null for a path that is not there; and
+ *   startSetup's `signal`, if any
  * @param {object} env the variables the module read
- * @param {object} e the SessionStart input, for its `cwd`
+ * @param {object} e the start's event (waitingStart in start.js), for its `cwd`
  * @param {object|null} setUp autoSetup's result at this start, which stands for the day's heal; null for none
- * @returns {Promise<string|null>}
+ * @param {(name: string, run: () => Promise<*>) => Promise<*>|null} step runs the heal, the upkeep and the cleanup as steps
+ *   of their own, so his interrupt drops only the one it cut off (runStep in start.js)
+ * @returns {Promise<string|null>} the report
  */
-export async function standardsGather(io, env, e, setUp) {
+export async function standardsGather(io, env, e, setUp, step) {
   const engine = engineDirOf(env, io.pluginRoot);
   const cliLink = `${homeOf(env)}/.local/bin/workkit`;
   const isSetUp = await io.exists(cliLink);
@@ -332,17 +334,19 @@ export async function standardsGather(io, env, e, setUp) {
       state.announced = await sayUnreadable(io, env, root);
     }
     if (participation !== 'enabled') return standardsContext(state, null, null);
-    if (!(await healDue(io, env, root, today))) return standardsContext(state, null, null);
   }
-  const heal = setUp ?? (await healRun(io, env, root));
+  // Whether the heal is due is asked in its own step, so one that ended before his interrupt still has its report to
+  // give at the next message, the day's mark written meanwhile or not.
+  const heal = setUp ?? (await step('heal', async () => ((await healDue(io, env, root, today)) ? healRun(io, env, root) : null)));
+  if (heal === null) return standardsContext(state, null, null);
   const cli = `${engine}/workkit.js`;
-  const update = (await io.exists(cli)) ? await io.run(['node', cli, 'update', '--auto'], { timeoutMs: LONG_RUN_MS }) : null;
+  const update = await step('upkeep', async () => ((await io.exists(cli)) ? io.run(['node', cli, 'update', '--auto'], { timeoutMs: LONG_RUN_MS }) : null));
   // The machine's daily cleanup, started in the background and never waited for.
   const leftovers = `${engine}/lib/leftovers.js`;
-  const cleanup = (await io.exists(leftovers)) ? await io.run(['node', leftovers, 'start']) : null;
-  // Only a clean heal caches the day, so a partial one retries next session; in the
-  // cloud so does a failed update, as the exit 1 that left git's identity unset is.
+  const cleanup = await step('cleanup', async () => ((await io.exists(leftovers)) ? io.run(['node', leftovers, 'start']) : null));
+  // Only a clean heal caches the day, so a partial one retries next session, and what his interrupt cut off runs at the
+  // next message; in the cloud a failed update retries too, as the exit 1 that left git's identity unset is.
   const cloudUpdateFailed = state.isCloud && update !== null && update.exitCode !== 0;
-  if (heal.exitCode === 0 && !cloudUpdateFailed) await markHealed(io, env, root, today);
+  if (heal.exitCode === 0 && !cloudUpdateFailed && !io.signal?.aborted) await markHealed(io, env, root, today);
   return standardsContext(state, heal, update, cleanup);
 }

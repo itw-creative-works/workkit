@@ -1,13 +1,13 @@
-// workflow:work through the hooks module: the session start runs the take (workflow/work/feed.js, op start) before
-// any hook reads .workkit/state/, then docs:session injects the held folder's session.md and names it to the owner,
-// or, holding none, lists the repo's work folders and the two verbs; each prompt says the chat holds none, and
-// runs the marker keep when the marker is more than an hour old; session.end runs the release, and a /clear's start
-// hands the take the session this module last started. Every start hands it the chat's transcript, which tells a
-// fork's old chat. A folder held in another repo is held wherever the chat works. The program is the world's stand-in here: each case says what it leaves on disk (the marker), as the
+// workflow:work through the hooks module: a chat's first prompt, or a compaction, runs the take (workflow/work/feed.js, op
+// start) before any hook reads .workkit/state/, and runs none for a chat with no marker to go by; then docs:session injects the held
+// folder's session.md and names it to the owner, or, holding none, lists the repo's work folders and the two verbs; each
+// prompt says the chat holds none, and runs the marker keep when the marker is more than an hour old; session.end runs
+// the release, and a /clear's start hands the take the session this module last served. Every take is handed the chat's transcript, which tells a
+// fork's old chat, and the moment the chat was opened. A folder held in another repo is held wherever the chat works. The program is the world's stand-in here: each case says what it leaves on disk (the marker), as the
 // real one does, else the world plays it (workFeedRun); its own take, release and keep: test/scripts/work/feed.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, contextOf, denyOf, hooksLog, managerStop, HOME, OPTED_IN, REPO, SID, TOOL_SPY } from '../lib/mod-world.ts'
+import { mkWorld, firstPrompt, contextOf, denyOf, hooksLog, managerStop, HOME, OPTED_IN, REPO, SESSION_NOW as NOW, SID, TOOL_SPY } from '../lib/mod-world.ts'
 
 const FEED = '/workflow/work/feed.js'
 const MARKERS = `${HOME}/.workkit/markers/claude-work`
@@ -35,9 +35,11 @@ const TOOLS = { [`${LIB_TOOLS}/session.md`]: sessionDoc('#50: the lib tools') }
 /** A marker's text: the chat at `work`'s folder, holding it or not. */
 const markerText = (work: string, held = true) => `${JSON.stringify({ folder: folderOf(work), held })}\n`
 
-const start = ($: any, source = 'startup', session = SID, extra = {}) => $.classic.SessionStart({ source, session_id: session, cwd: REPO, ...extra } as any)
-const prompt = ($: any) => $.classic.UserPromptSubmit({ prompt: 'go on', session_id: SID, cwd: REPO } as any)
-const end = ($: any, reason = 'other') => $.session.end({ reason, sessionId: SID, resume: {} } as any)
+// A chat's start as it takes effect: its opening, then its first prompt, whose result it answers. `open` is the opening alone.
+const start = ($: any, source = 'startup', session = SID, extra = {}) => firstPrompt($, { source, session_id: session, ...extra })
+const open = ($: any, source = 'startup', session = SID, extra = {}) => $.classic.SessionStart({ source, session_id: session, cwd: REPO, ...extra } as any)
+const prompt = ($: any, session = SID) => $.classic.UserPromptSubmit({ prompt: 'go on', session_id: session, cwd: REPO } as any)
+const end = ($: any, reason = 'other', session = SID) => $.session.end({ reason, sessionId: session, resume: {} } as any)
 
 /**
  * The world, its work program answered here: `act(w, request)` leaves on disk what the case's program run leaves,
@@ -71,10 +73,20 @@ const mkWorkWorld = (on: any, opts: any, act: (w: any, request: any) => void = (
 /** The context's lines that list `work` as `state` (`released` or `held by another chat`). */
 const listed = (ctx: string, work: string, state: string) => ctx.split('\n').filter((l) => l.includes(`${work} [${state}]: `))
 
-describe('workflow:work at a session start', () => {
-  test('one released folder: the take runs before any read of .workkit/state/, the folder\'s session.md is injected, and the owner line names harness', async ($, on) => {
-    const { w, seen, requests } = mkWorkWorld(on, { files: HARNESS }, (world, r) => { if (r.op === 'start') world.files.set(OWN, markerText('harness')) })
+describe('workflow:work at a chat\'s first message', () => {
+  test('a chat with no marker beside one free folder: no program runs, no marker is written, it holds none, and its start lists harness as released with its Active line', async ($, on) => {
+    const w = mkWorld(on, { files: HARNESS })
     const ctx = contextOf(await start($))
+    expect(w.runs(FEED)).toEqual([])
+    expect([...w.files.keys()].filter((p: string) => p.startsWith(`${MARKERS}/`))).toEqual([])
+    expect(ctx).not.toContain('SESSION STATE')
+    expect(listed(ctx, 'harness', 'released').some((l) => l.includes('#12: the harness hooks, mid-build'))).toBe(true)
+    expect(w.logs).toContain(HOLDS_NONE)
+  })
+
+  test('a --resume whose released marker names harness: the take runs before any read of .workkit/state/, the folder\'s session.md is injected, and the owner line names harness', async ($, on) => {
+    const { w, seen, requests } = mkWorkWorld(on, { files: { ...HARNESS, [OWN]: markerText('harness', false) } }, (world, r) => { if (r.op === 'start') world.files.set(OWN, markerText('harness')) })
+    const ctx = contextOf(await start($, 'resume'))
     expect(requests().map((r: any) => r.op)).toEqual(['start'])
     const take = seen.findIndex((s) => s.request)
     const firstRead = seen.findIndex((s) => s.read)
@@ -104,7 +116,7 @@ describe('workflow:work at a session start', () => {
     expect(contextOf(await start($))).not.toContain('The repo has no work folder yet.')
   })
 
-  test('a /clear with docs and notes released: the end runs the release as a /clear\'s, and the next session\'s take is handed the session this module last started, whose harness notes it injects', async ($, on) => {
+  test('a /clear with docs and notes released: the end runs the release as a /clear\'s, and the next session\'s take is handed the session this module last served, whose harness notes it injects', async ($, on) => {
     const { requests } = mkWorkWorld(on, { files: { ...HARNESS, ...DOCS, ...NOTES, [OWN]: markerText('harness') } }, (world, r) => {
       if (r.op === 'end') world.files.set(OWN, markerText('harness', false))
       if (r.op === 'start' && r.previous === SID) world.files.set(NEXT, markerText('harness'))
@@ -127,12 +139,21 @@ describe('workflow:work at a session start', () => {
     expect(w.logs).toContain(HOLDS('harness'))
   })
 
-  test('a /clear start that is the first this module serves: the take is handed no previous session', async ($, on) => {
-    const { requests } = mkWorkWorld(on, { files: { ...HARNESS, [OWN]: markerText('harness', false) } })
+  test('a /clear start that is the first event this module serves, so no cleared session is known: no program runs, and the new session holds none', async ($, on) => {
+    const { w, requests } = mkWorkWorld(on, { files: { ...HARNESS, [OWN]: markerText('harness', false) } })
     await start($, 'clear', 'sess-2')
-    const starts = requests().filter((r: any) => r.op === 'start')
-    expect(starts).toHaveLength(1)
-    expect(starts[0].previous ?? null).toBeNull()
+    expect(requests()).toEqual([])
+    expect(w.logs).toContain(HOLDS_NONE)
+  })
+
+  // A module that served no start of the chat is one loaded by a reload since.
+  test('a chat holding harness, whose prompt is the first event this module serves, docs free beside it: the session after its /clear holds harness', async ($, on) => {
+    const w = mkWorld(on, { files: { ...HARNESS, ...DOCS, [OWN]: markerText('harness') } })
+    await prompt($)
+    await end($, 'clear')
+    await start($, 'clear', 'sess-2')
+    expect(w.files.get(NEXT)).toBe(markerText('harness'))
+    expect(w.logs).toContain(HOLDS('harness'))
   })
 
   test('a chat holding tools of lib starts in the repo beside its one released harness: it keeps tools, its marker as it was, injects tools\'s notes, and the owner line names tools in lib', async ($, on) => {
@@ -145,7 +166,7 @@ describe('workflow:work at a session start', () => {
 
   test('a compaction of the chat holding harness: its notes injected again and the owner line names harness', async ($, on) => {
     const { w, requests } = mkWorkWorld(on, { files: { ...HARNESS, ...DOCS, [OWN]: markerText('harness'), [OTHER]: markerText('docs') } })
-    const ctx = contextOf(await start($, 'compact'))
+    const ctx = contextOf(await open($, 'compact'))
     expect(requests().map((r: any) => r.op)).toEqual(['start'])
     expect(ctx).toContain('#12: the harness hooks, mid-build')
     expect(ctx).not.toContain('#30: the docs pass')
@@ -170,7 +191,7 @@ describe('workflow:work at a session start', () => {
   })
 
   test('a start whose event carries transcript_path: the take is handed it as transcript; one without: null', async ($, on) => {
-    const { requests } = mkWorkWorld(on, { files: HARNESS })
+    const { requests } = mkWorkWorld(on, { files: { ...HARNESS, [OWN]: markerText('harness', false) } })
     const transcript = `${HOME}/.claude/projects/repo/sess-1.jsonl`
     await start($, 'resume', SID, { transcript_path: transcript })
     // Stated, since the testing kit fills a transcript_path left out with an empty one.
@@ -179,11 +200,59 @@ describe('workflow:work at a session start', () => {
   })
 })
 
+describe('workflow:work between a chat\'s opening and its first prompt (the Contract cases)', () => {
+  test('case 7: a /clear of the chat holding harness, compacted before any prompt: the new session holds harness, and the prompt after takes nothing', async ($, on) => {
+    const w = mkWorld(on, { files: { ...HARNESS, ...DOCS, [OWN]: markerText('harness') } })
+    await start($)
+    await end($, 'clear')
+    await open($, 'clear', 'sess-2')
+    await open($, 'compact', 'sess-2')
+    expect(w.files.get(NEXT)).toBe(markerText('harness'))
+    const takes = w.runs(FEED).length
+    await prompt($, 'sess-2')
+    expect(w.runs(FEED)).toHaveLength(takes)
+  })
+
+  test('case 7: a chat restarted at harness and cleared twice with no prompt in between: the session after holds harness', async ($, on) => {
+    const w = mkWorld(on, { files: { ...HARNESS, ...DOCS, [OWN]: markerText('harness', false) } })
+    await open($, 'resume')
+    await end($, 'clear')
+    await open($, 'clear', 'sess-2')
+    await end($, 'clear', 'sess-2')
+    await start($, 'clear', 'sess-3')
+    expect(w.files.get(`${MARKERS}/sess_3`)).toBe(markerText('harness'))
+    expect(w.logs).toContain(HOLDS('harness'))
+  })
+
+  // The chat of docs runs in a Claude Code of its own, so here its marker says whether it was written in yet.
+  for (const [turn, written] of [['first', false], ['second', true]] as const) {
+    test(`case 8: the chats of harness and docs restarted together, harness's written in ${turn}: it holds harness, and docs is as its own chat left it`, async ($, on) => {
+      const w = mkWorld(on, { files: { ...HARNESS, ...DOCS, [OWN]: markerText('harness', false), [OTHER]: markerText('docs', false) } })
+      await open($, 'resume')
+      expect(w.files.get(OWN)).toBe(markerText('harness', false))
+      w.files.set(OTHER, markerText('docs', written))
+      await prompt($)
+      expect([w.files.get(OWN), w.files.get(OTHER)]).toEqual([markerText('harness'), markerText('docs', written)])
+    })
+  }
+
+  test('case 9: a fork first written in two hours after it was opened: the take is handed its transcript and the moment of the opening', async ($, on) => {
+    const { w, requests } = mkWorkWorld(on, { now: NOW, files: HARNESS })
+    const transcript = `${HOME}/.claude/projects/repo/sess-1.jsonl`
+    await open($, 'fork', SID, { transcript_path: transcript })
+    w.passes(2 * HOUR)
+    await prompt($)
+    expect(requests()).toMatchObject([{ op: 'start', session: SID, transcript, at: NOW }])
+  })
+})
+
 describe('workflow:work: the order a chat holding none gets', () => {
   test('the start\'s block, the prompt\'s line and a refused edit each say to take a folder or start one, asking the owner nothing', { plugins: [TOOL_SPY] }, async ($, on) => {
     const w = mkWorld(on, { files: { ...HARNESS, ...DOCS } })
-    const block = contextOf(await start($))
-    const line = contextOf(await prompt($))
+    // The first prompt brings both, the start's block and its own line.
+    const said = (await start($)).additionalContext as string[]
+    const block = said.find((c) => c.startsWith('WORK FOLDER: '))
+    const line = said.find((c) => c.startsWith('workkit work: '))
     await $.tool.call({ tool: 'Edit', file_path: `${REPO}/src/a.js`, old_string: 'a', new_string: 'b' } as any)
     for (const [where, text] of [['the start', block], ['the prompt', line], ['the edit', denyOf(w, 0)]]) {
       expect(text, where).toContain('else start one (workkit work new <work>), asking the owner nothing, then tell the owner')
@@ -249,12 +318,13 @@ describe('workflow:work at a prompt', () => {
   })
 })
 
-describe('workflow:work at a start whose project has not opted in', () => {
-  test('the start takes nothing, yet is remembered: a /clear\'s start after the repo opts in hands the take that session', async ($, on) => {
+describe('workflow:work at a first message whose project has not opted in', () => {
+  test('the start takes nothing, yet is remembered: a /clear\'s start after the repo opts in and the chat takes harness hands the take that session', async ($, on) => {
     const { w, requests } = mkWorkWorld(on, { repos: { [REPO]: null }, files: { ...HARNESS } })
     await start($)
     expect(requests()).toEqual([])
     w.files.set(`${REPO}/.workkit/settings.json`, OPTED_IN)
+    w.files.set(OWN, markerText('harness'))
     await start($, 'clear', 'sess-2')
     expect(requests()).toMatchObject([{ op: 'start', previous: SID }])
   })
@@ -265,7 +335,8 @@ describe('workflow:work at a start whose project has not opted in', () => {
     expect(requests()).toEqual([])
     await start($, 'resume', 'sess-2')
     await start($, 'fork', 'sess-3')
-    expect(requests()).toMatchObject([{ op: 'start', root: null, session: 'sess-2' }, { op: 'start', root: null, session: 'sess-3' }])
+    expect(requests()).toMatchObject([{ op: 'start', session: 'sess-2' }, { op: 'start', session: 'sess-3' }])
+    expect(requests().map((r: any) => r.root)).toEqual([undefined, undefined])
   })
 
   test('a /clear of the chat holding tools of lib: the new session holds tools, the cleared marker reads held: false, and tools\'s notes are injected with the owner line naming tools in lib', async ($, on) => {

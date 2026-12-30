@@ -11,8 +11,9 @@ const {
 } = require('./lib/harness');
 const { listsOf, marksOf } = require('./lib/run-lists');
 const {
-  SUITE, MEET, WORKERS, computer, onAccount, timesIn, mkWorld, runWith,
+  SUITE, MEET, WORKERS, HARNESS, computer, onAccount, timesIn, keptIn, accountKeeping, mkWorld, runWith,
 } = require('./lib/runner-world');
+const { STAYS } = require('./lib/supervise');
 
 /** A suite whose one case writes `name` down as it starts, then runs `body` on its context `t`. */
 const starts = (name, body = '') => SUITE(`${MEET}
@@ -122,6 +123,24 @@ describe('suite-times.js: the file a run keeps its suites\' times in', () => {
     const { code, output } = runWith(PASSES, ['--filter=a'], { env: onAccount(account) });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     assert.deepStrictEqual(fs.readdirSync(account), [], 'nothing in the account\'s home');
+  });
+
+  // Each ends where it breaks, so none says how long the whole of it takes.
+  test('a red suite keeps the time it had before: one with a red case, one that dies as it loads and one ended at its limit; the green one beside them has a new one', () => {
+    const before = Object.fromEntries(['a', 'breaks', 'dies', 'hangs'].map((name) => [`test/${name}.test.js`, 900000]));
+    const account = accountKeeping(before);
+    const { code, output } = runWith({
+      'package.json': { name: 'timed', private: true },
+      'test/a.test.js': PASSES['test/a.test.js'],
+      'test/breaks.test.js': SUITE("test('breaks', () => { assert.fail('broken'); });"),
+      'test/dies.test.js': SUITE("throw new Error('dies as it loads');"),
+      'test/hangs.test.js': SUITE(`const { suiteTimeout } = require(${JSON.stringify(HARNESS)});\nsuiteTimeout(1000);\ntest('hangs', () => new Promise(() => { ${STAYS}; }));`),
+    }, [], { env: onAccount(account) });
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.match(output, /timed out after 1000ms/, `the last one is ended, got: ${output}`);
+    const { 'test/a.test.js': own, ...red } = keptIn(account, 'timed');
+    assert.deepStrictEqual({ 'test/a.test.js': 900000, ...red }, before);
+    assert.ok(own > 0 && own !== 900000, `a: ${own}`);
   });
 
   test('a times file that cannot be read counts as none: over half a JSON, null and a folder in its place the run passes, and it writes a readable one where it can', () => {

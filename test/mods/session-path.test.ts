@@ -17,9 +17,9 @@ const pathSets = (w: any) => w.envSets.filter((s: any) => s.name === 'PATH').map
 describe('classic.SessionStart: the session PATH', () => {
   test('a session start with the shim folder absent from PATH: PATH starts with the folder, on every source', async ($, on) => {
     const w = mkWorld(on, { env: { PATH: BASE } })
-    for (const source of ['startup', 'resume', 'compact', 'clear']) await start($, source)
+    for (const source of ['startup', 'resume', 'compact', 'clear', 'fork']) await start($, source)
     const sets = pathSets(w)
-    expect(sets).toHaveLength(4)
+    expect(sets).toHaveLength(5)
     for (const value of sets) expect(value).toBe(`${SHIM}:${BASE}`)
   })
 

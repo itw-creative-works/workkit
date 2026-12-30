@@ -76,7 +76,7 @@ describe("standards.js: the engine's address", () => {
     cleanup(repo); cleanup(claude);
   });
 
-  // The address is one path for the machine, so sessions opening at once all
+  // The address is one path for the machine, so heals going at once all
   // write it, and it must never be missing: a maker that unlinks and then creates
   // leaves a gap a reading session falls into. Only repetition sees that, and
   // three is the smallest race with a loser reading while another one writes.

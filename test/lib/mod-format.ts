@@ -1,5 +1,5 @@
-// The issue format in the wiring world (./mod-world.ts), for the test/mods/*.test.ts suites: the session start's look
-// for open issues out of it, told apart from the inbox count's read and answered from `world.gh.changed`, the line that
+// The issue format in the wiring world (./mod-world.ts), for the test/mods/*.test.ts suites: the look at a chat's
+// first message for open issues out of it, told apart from the inbox count's read and answered from `world.gh.changed`, the line that
 // look says, and the form a prompt hands the agent.
 
 import { ok } from './mod-git.ts'
@@ -30,7 +30,7 @@ export const changedIssue = (number: number, { status = 'inbox', title = 'deskto
   labels: [{ name: `status:${status}` }, { name: 'type:bug' }],
 })
 
-/** The line a session start's context hands the look's issues over in; undefined for none. */
+/** The line a context hands the look's issues over in; undefined for none. */
 export const lookLine = (context: string) => context.split('\n').find((l) => l.includes('FORMAT:'))
 
 /** An issue form due at filing as formIn reads it: its title's and its labels' line, then its headings. */

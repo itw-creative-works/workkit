@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { run } from './spawn.js';
-import { SUITE_NAME, packageFolders, skipsName } from './suite-rule.js';
+import {
+  GIT_FAILED, SUITE_NAME, packageFolders, skipsName,
+} from './suite-rule.js';
 
 // The width a run takes with no `--pool`, the most suites, or packages at a workspace root, it runs
 // at once, and the workers all runs on the computer share (share.js): a core left for everything else.
@@ -14,6 +16,9 @@ export const POOL = Math.max(1, os.availableParallelism() - 1);
 
 // What git says, under LC_ALL=C, when the folder is in no work tree.
 const NO_WORK_TREE = /^fatal: (not a git repository|this operation must be run in a work tree)/m;
+
+// The error of a git call that gave no answer, which stops the run.
+const gitError = (reason) => Object.assign(new Error(`findSuites: git ${reason}`), { code: GIT_FAILED, reason });
 
 // One git call in <root> under LC_ALL=C; null with no git on the PATH.
 const gitIn = (root, verb, args) => {
@@ -24,12 +29,11 @@ const gitIn = (root, verb, args) => {
     if (err.code === 'ENOENT') return null;
     throw err;
   }
-  if (res.timedOut) throw new Error(`findSuites: git ${verb} timed out in ${root}`);
+  if (res.timedOut) throw gitError(`${verb} timed out in ${root}`);
   return res;
 };
 
-// A git call's failure, which stops the run.
-const gitFailed = (root, verb, res) => new Error(`findSuites: git ${verb} failed in ${root}: ${res.stderr.trim() || `exit ${res.status}`}`);
+const gitFailed = (root, verb, res) => gitError(`${verb} failed in ${root}: ${res.stderr.trim() || `exit ${res.status}`}`);
 
 // Git's answer on <rel>, a path from <root>: exit 0 when git ignores it or a
 // folder it sits in, 1 when not; null with no git on the PATH.

@@ -9,7 +9,7 @@
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
-  mkWorld, hooksLog, contextOf, GH_JOURNAL as JOURNAL, REPO, REPO_SHA1, HOME, SID, OPTED_IN, OPTED_OUT, heals, starts, SET_UP, SWITCH_ON, setUpLine, madeLine,
+  mkWorld, firstPrompt, hooksLog, contextOf, GH_JOURNAL as JOURNAL, REPO, REPO_SHA1, HOME, SID, OPTED_IN, OPTED_OUT, heals, starts, SET_UP, SWITCH_ON, setUpLine, madeLine,
   HEAL, BROKEN, faultLine,
 } from '../lib/mod-world.ts'
 import { ghEntry, journalText } from '../lib/mod-fixtures.mjs'
@@ -439,10 +439,10 @@ describe('classic.PostToolUse Bash: workkit sets itself up in the owner\'s repo 
     expect(w.calls.filter((c: any) => c.argv.includes(OTHER) && c.argv.some((a: string) => a.endsWith('standards.js'))).map((c: any) => c.argv.at(-2))).toEqual(['--state'])
   })
 
-  test('case 37: a session start in that repo said the line: the first call there adds none', async ($, on) => {
+  test('case 37: the first prompt of a chat opened in that repo said the line: the first call there adds none', async ($, on) => {
     const w = brokenOther(on, SWITCH_ON)
     w.cwd = OTHER
-    const started = await $.classic.SessionStart({ source: 'startup', session_id: SID, cwd: OTHER } as any)
+    const started = await firstPrompt($, { cwd: OTHER })
     expect(reports(started, 'settings.json')).toEqual([faultLine(OTHER)])
     expect(reports(await inOther($), 'settings.json')).toEqual([])
     expect(onScreen(w)).toHaveLength(1)
@@ -507,7 +507,7 @@ describe('classic.PostToolUse Bash: a plain folder the chat started in (the Cont
     const w = world(on, {
       repos: { [REPO]: OPTED_IN }, cwd: NEW, root: NEW, dirs: [NEW, ELSEWHERE], files: { ...files, [HELD]: 'x\n' }, standards: { state: 'nogit' },
     })
-    await $.classic.SessionStart({ source: 'startup', session_id: SID, cwd: NEW })
+    await firstPrompt($, { cwd: NEW })
     return w
   }
 

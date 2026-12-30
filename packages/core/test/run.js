@@ -17,7 +17,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { suiteName } from './lib/suites.js';
 import { readFilter, readPool, writtenPaths } from './lib/suite-path.js';
 import { pickSuites } from './lib/pick.js';
-import { packagesOf, runPackage, packageOutcome, PlanError } from './lib/workspace-packages.js';
+import { packagesOf, runPackage, packageOutcome } from './lib/workspace-packages.js';
 import {
   runNodeTest, endedMessage, howEnded, lastOutput,
 } from './lib/node-test.js';
@@ -102,17 +102,11 @@ const memoryLimit = () => {
   return limit;
 };
 
-// The workspace packages of <root>; a pattern the expansion refuses ends the
-// run with the publish plan's own line, a package.json that does not parse by its path.
-const packagesIn = (root) => {
-  try {
-    return packagesOf(root);
-  } catch (err) {
-    if (!(err instanceof PlanError)) throw err;
-    console.error(err.message);
-    process.exit(1);
-  }
-};
+// The workspace packages of <root>; a list that does not read ends the run with the line that says why.
+const packagesIn = (root) => packagesOf(root, (message) => {
+  console.error(message);
+  process.exit(1);
+});
 
 // What one run covers, or the line that ends it before any suite: the suites
 // lib/pick.js picks, and the workspace packages with a `test` script that a run
@@ -371,9 +365,18 @@ export const main = async (argv) => {
   // The folder the run's suites and packages share what they need in (lib/run-folder.js).
   openRunFolder();
   const times = suiteTimes(root, done.part?.times);
-  // What to keep of each suite that ran whole: its ms, as of each package, and how many cases it had.
-  const wholeMs = new Map();
+  // What to keep of each suite that ran whole: its ms, as of each package, over what the runs before told, and how many cases it had.
+  const msBefore = (dir) => new Map(Object.entries(done.msIn(dir)));
+  const wholeMs = msBefore(root);
   const wholeCases = new Map();
+  // What a suite or a package takes whole, kept: where only its rest ran now, with what it took before. None of one with
+  // cases left out by a filter, nor of a red one, which may have ended before its last case.
+  const wholeTime = (name, ended, ms, isRest) => {
+    const before = isRest ? wholeMs.get(name) : 0;
+    if (filter !== null || ended === 'red' || before === undefined) return undefined;
+    wholeMs.set(name, before + ms);
+    return before + ms;
+  };
 
   const suiteFailures = [];
   const skippedCases = [];
@@ -392,12 +395,10 @@ export const main = async (argv) => {
     if (filter !== null && res && res.passed + res.failed + res.skips.length === 0) return;
     reported++;
     timings.push({ rel, ms: outcome.ms });
-    if (outcome.ran === undefined) {
-      wholeMs.set(rel, outcome.ms);
-      // A red one may have ended before its last case, or a case before the ones inside it.
-      if (res?.failed === 0) wholeCases.set(rel, res.passed + res.failed + res.skips.length);
-    }
-    if (done.note('suite', rel, endOf(res?.failed !== 0, res?.skips.length > 0), res?.skips.map((s) => s.cases), outcome.ran ?? res?.passed)) turned.suite.push(rel);
+    const ended = endOf(res?.failed !== 0, res?.skips.length > 0);
+    const ms = wholeTime(rel, ended, outcome.ms, outcome.ran !== undefined);
+    if (ms !== undefined && outcome.ran === undefined) wholeCases.set(rel, res.passed + res.skips.length);
+    if (done.note('suite', rel, ended, { cases: res?.skips.map((s) => s.cases), ran: outcome.ran ?? res?.passed, ms })) turned.suite.push(rel);
     show(`\n▶ ${rel} (${secondsOf(outcome.ms)})\n${outcome.output}`);
     if (!res) {
       failed++;
@@ -473,12 +474,13 @@ export const main = async (argv) => {
     if (stopping) await new Promise(() => {});
     const began = Date.now();
     const end = await runPackage(pkg, filter, { spawn, live, doneFile: done.isShared ? doneFile : null });
-    // By a shared file the package may have left something out itself.
-    if (!done.isShared) wholeMs.set(pkg.rel, Date.now() - began);
+    const took = Date.now() - began;
     const outcome = packageOutcome(pkg.name, end);
     const ended = endOf(outcome.failure !== null, SKIP_LINE.test(stripVTControlCharacters(end.output)));
     if (ended === 'skips') skippingPackages++;
-    if (!stopping && !end.noMatch && done.note('package', pkg.rel, ended)) turned.package.push(pkg.name);
+    // By a shared file it leaves out what of it ran there.
+    const ms = wholeTime(pkg.rel, ended, took, Object.keys(done.ranIn(pkg.dir)).length > 0);
+    if (!stopping && !end.noMatch && done.note('package', pkg.rel, ended, { ms })) turned.package.push(pkg.name);
     return { ...end, outcome };
   };
   await inPool(packages, pool, startPackage, inOrder(packages, reportPackage), share);
@@ -486,8 +488,9 @@ export const main = async (argv) => {
   if (!stopping) await endPrograms();
   if (stopping) return;
 
-  // A filtered suite's time and its cases are not its own, so they are not kept.
-  if (filter === null && wholeMs.size > 0) times.keep(wholeMs, wholeCases);
+  times.keep(wholeMs, wholeCases);
+  // A package left out starts no runner here that keeps what its suites took there.
+  for (const { dir } of picked.packages.filter((pkg) => !packages.includes(pkg))) suiteTimes(dir).keep(msBefore(dir), new Map());
   const elapsed = secondsOf(Date.now() - start);
   const caseNote = skippedCases.length ? `, ${skippedCases.length} case${skippedCases.length === 1 ? '' : 's'} skipped` : '';
   const packageNote = rows.length ? `, ${rows.length} package${rows.length === 1 ? '' : 's'}` : '';

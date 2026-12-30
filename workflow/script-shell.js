@@ -158,23 +158,26 @@ const { spawnSync } = require('./lib/run');
 const {
   repoRoot, gitIn, statusEntries, dropRepoVars,
 } = require('./lib/git');
-const { unreadPathStop } = require('./lib/platform');
+const { nativePath, unreadPathStop } = require('./lib/platform');
 const { run } = require('./lib/runs');
 const { bodyEnd, endTraps } = require('./lib/body');
+const { readJsonOrNull } = require('./lib/read');
 const { startFailed, isSupervised } = require('./lib/detach');
 const { samePath, runHere } = require('./lib/attach');
 const { runPaths, removeSlot, LogsDirError } = require('./lib/run-paths');
 const { launchSaved, markStart, clearLeftSlots } = require('./lib/saved-runs');
 const { ROOT_PACKAGE } = require('./lib/expand-workspaces');
-const { treeId } = require('./lib/tree-hash');
+const { treeId, diskTree, codeId } = require('./lib/tree-hash');
 const { relIn } = require('./lib/tree-copy');
 const { writeSuiteRecord, writePkgRecord } = require('./lib/records');
 const { narrowedTo, startOf, filtered } = require('./lib/narrowed');
 const {
   dropHanded, inRootRun, answered, watched, takeBack, goOn,
 } = require('./lib/again');
-const { watchCode } = require('./lib/code-watch');
+const { watchCode, lookInterval } = require('./lib/code-watch');
 const { keepRunTime } = require('./lib/run-times');
+const { giveBack } = require('./cloud/starts');
+const { stay } = require('./cloud/stay');
 const { typedWay, planOf, isTimed } = require('./cloud/where');
 const { lockTimeout } = require('./lib/lock');
 const { suiteHold } = require('./lib/hold');
@@ -245,15 +248,23 @@ const packageOf = (env, cwd) => {
   return rel === null ? null : { root, rel };
 };
 
-/** The tree id of <pkg> in <root>, the whole tree for '' or '.'; null when it cannot be taken. */
-const hashOf = (root, pkg) => {
+/**
+ * The code of a run as it stands now: `before`, the tree id of <pkg>, the whole tree for '' or '.'; and for one that is to go to
+ * cloud sessions `sent`, the whole tree it sends, the id read from it, so no edit comes between the two. Null for what cannot be taken.
+ */
+const codeNow = (root, pkg, isToGo = false) => {
   try {
-    return treeId(root, pkg);
+    const sent = isToGo ? diskTree(root) : null;
+    const before = sent === null ? treeId(root, pkg) : codeId(root, pkg, sent);
+    return { sent: before && sent, before };
   } catch (err) {
     console.error(err.message);
-    return null;
+    return { sent: null, before: null };
   }
 };
+
+/** The test script in the package.json of <pkg> as it stands now; undefined for none that can be read. */
+const testScript = (root, pkg) => readJsonOrNull(path.join(root, pkg, 'package.json'))?.scripts?.test;
 
 /**
  * A test run recorded: hash, run, hash, record, the whole root suite when <pkg> is '', which goes on from the runs
@@ -272,26 +283,40 @@ const recordedRun = async (root, pkg, args, stop, script = sh) => {
   const words = pkg === '' ? WORDS.suite : WORDS.run;
   const passed = (text) => say(`the ${words.what} passed, but ${text}`);
   const text = args[1] ?? '';
-  // Read here for its refusal alone: the record's lock would ask it only once the whole run is over.
+  // Both read here for their refusal alone: the watch would ask the one only once the run's starts are taken, and the
+  // record's lock the other once the whole run is over.
+  lookInterval(process.env);
   lockTimeout(process.env);
-  const from = Date.now();
   // Asked first, since a root run tells what it starts from here on.
   const isInside = inRootRun(root);
-  const before = hashOf(root, pkg);
-  if (halted()) return 1;
+  // The file is held against itself, never against npm's text, which npm may have changed on the way.
+  const was = testScript(root, pkg);
+  // Whether the run goes to cloud sessions first. That asks the network, so the code is taken after it: an edit made
+  // meanwhile is part of the run.
+  const plan = await planOf(root, pkg, text);
+  if (halted()) {
+    if (plan !== null) await giveBack(plan.of);
+    return 1;
+  }
+  const from = Date.now();
+  const { sent, before } = codeNow(root, pkg, plan !== null);
+  // The one edit that is no part of the run: npm handed over the script's old text, so what runs is not the code taken.
+  const isOldScript = testScript(root, pkg) !== was;
   // Next to the id, so little can be edited between the two; a tree with none is never recorded.
   const code = before === null ? null : watchCode(root, pkg, before);
-  // Whether the run goes to cloud sessions first.
-  const plan = await planOf(root, pkg, text, before);
-  const isAway = plan !== null;
+  const isAway = sent !== null;
+  if (plan !== null && !isAway) {
+    await giveBack(plan.of);
+    stay(`git cannot take the code of ${nativePath(root)}`);
+  }
   // A root run's own needs, and any run's that goes; what a run but the root's needs beside it is `watch`.
   const rest = pkg === '' || isAway ? await goOn(root, pkg, before, from, { isAway }) : null;
   const watch = pkg === '' ? null : watched(root, pkg, text, from);
   const started = Date.now();
   // What ended green there is in the file the script's runner goes by, so all the rest runs here.
-  const back = isAway && rest.head !== null ? await require('./cloud/send').sendRun({
-    root, pkg, script: text, tree: before, plan, rest, stop,
-  }) : 0;
+  const back = isAway ? await require('./cloud/send').sendRun({
+    root, pkg, script: text, code: sent, tree: before, plan, rest, stop,
+  }) : { parts: 0, ms: 0 };
   const isStarted = !halted();
   const began = Date.now();
   const rc = isStarted ? await script(args) : 1;
@@ -311,7 +336,7 @@ const recordedRun = async (root, pkg, args, stop, script = sh) => {
     // What ended green in it stands for the next root run only under the same seal and on a code nobody was seen to edit; what
     // was written on disk meanwhile, that run asks. One stopped on its way to the cloud with nothing back has nothing to leave.
     if (pkg === '' && edited !== null) say(`${edited} held another text for a while during the run, so the next one runs everything`);
-    if (edited === null && (!isAway || isStarted || back > 0) && rest?.isSealed()) rest.keep(ms);
+    if (edited === null && !isOldScript && (!isAway || isStarted || back.parts > 0) && rest?.isSealed()) rest.keep(ms);
     else rest?.drop();
     return isStopped ? 1 : rc;
   }
@@ -335,20 +360,20 @@ const recordedRun = async (root, pkg, args, stop, script = sh) => {
       : `${unread} is no file or folder of this package and no flag the kit knows, so no record was written; run it again with files or folders alone`);
     return 0;
   }
-  // One that left something out took less than a whole one does, and inside a root run nobody can tell. A script that started no
-  // runner of the kit's has nothing to send, so an older time of it goes.
-  if (paths.length === 0 && back === 0 && !rest?.ms && !isInside) keepRunTime(path.join(root, pkg), isTimed(root, pkg, text, began) ? own : null);
+  // One that went on from an earlier one took less than a whole one does, inside a root run nobody can tell, and with no time
+  // from there the older one stands. A script that started no runner of the kit's has nothing to send, so an older time of it goes.
+  if (paths.length === 0 && back.ms !== null && !rest?.ms && !isInside) keepRunTime(path.join(root, pkg), isTimed(root, pkg, text, began) ? own + back.ms : null);
   // CI set records nothing whatever the hashes say, so its line comes first.
   if (process.env.CI) {
     passed(words.ci);
     return 0;
   }
-  const after = before === null ? null : hashOf(root, pkg);
+  const after = before === null ? null : codeNow(root, pkg).before;
   if (after === null) {
     passed(`the tree of ${root} could not be hashed, so no record was written`);
     return 1;
   }
-  if (before !== after) {
+  if (before !== after || isOldScript) {
     passed(words.changed);
     return 0;
   }

@@ -70,15 +70,20 @@ const norm = (raw: string, cwd: string): string => {
   return `${drive}/${parts.join('/')}`
 }
 
+// The time inside a `HEAD@{<time>}` in ms, to git's whole seconds: seconds since the epoch, or a date with its zone.
+// NaN for any other, a date with no zone among them, since git reads that one in the machine's own.
+const gitTime = (text: string) => 1000 * Number(/^@?(\d{9,10})(?:\.\d+)?(?: \+0000)?$/.exec(text)?.[1]
+  ?? (/(?:Z|[+-]\d\d:?\d\d)$/.test(text) ? Math.floor(Date.parse(text) / 1000) : NaN))
+
 /**
  * Registers the world on `on` and hands back its state: `files` (path to text), `mtimes`, `store`, `calls` (each process.run
  * argv and init), `fsOps` (each fs read and write, in order, with `runs`, the count of `calls` before it), `logs`
  * ($.ui.log lines), `spawned` (what reached the spawn), `reached` (each classic event past the module), `messages`
  * ($.session.messages(), `opts.messages`: `row` rows). `opts.links`: link to target, every read goes through it, a resolving
  * stat answers `realPath`. `opts.origins`: a root's origin url, null for none; `opts.remotes`: its other `remote.` config lines;
- * `opts.npm`: `{ taken, known }` or `offline`; `opts.releases`: `{ tags }` or `offline`; `opts.treeId`. `opts.status`, `opts.diff`: a root's `git status --porcelain` and
- * `git diff HEAD` text; `opts.ignored`: the paths `git check-ignore` answers for, one ending in `/` a whole folder. `opts.git`,
- * `opts.scriptShell`, `opts.rewrite`: the commit reads (`commitGit`, the npm branch). `opts.dirs`: folders that exist with
+ * `opts.tags`: the release tag its checkout is on. `opts.status`, `opts.diff`: a root's `git status --porcelain` and
+ * `git diff HEAD` text; `opts.ignored`: the paths `git check-ignore` answers for, one ending in `/` a whole folder. `opts.git`:
+ * the commit reads (`commitGit`). `opts.dirs`: folders that exist with
  * nothing in them; a run whose `cwd` is no folder the world holds (PLAIN and the session folder always are) does not start,
  * nor does one of `opts.absent`'s tools (by name, as PATH would miss it). A link to a folder carries every path beneath it.
  */
@@ -109,9 +114,10 @@ export const mkWorld = (on: any, opts: any = {}) => {
   if (opts.setup !== false) files.set(`${HOME}/.local/bin/workkit`, '#!/usr/bin/env node\n')
   const world: any = {
     env, files, mtimes, kit, kitMtimes, unreadable, repos, now,
-    // `elapsed()`: the ms gone on the world's clock; `takes(request, ms, said)`: what a model call that needs `ms`
-    // answers, `said`, or the time limit's no answer once the request's own limit is over.
+    // `elapsed()`: the ms gone on the world's clock, `passes(ms)` moving it on; `takes(request, ms, said)`: what a model
+    // call that needs `ms` answers, `said`, or the time limit's no answer once the request's own limit is over.
     elapsed,
+    passes: (ms: number) => { isWithin(ms) },
     takes: (request: any, ms: number, said: any) => (isWithin(ms, request.timeoutMs) ? said : UNANSWERED.timeLimit),
     store: new Map<string, unknown>(Object.entries(opts.store || {})),
     calls: [] as any[], logs: [] as string[], spawned: [] as any[], reached: [] as string[], fsOps: [] as any[],
@@ -119,22 +125,29 @@ export const mkWorld = (on: any, opts: any = {}) => {
     cwd: opts.cwd ? norm(opts.cwd, '/') : REPO,
     model: opts.model ?? MODELS.opus,
     gh: opts.gh ?? { issues: [] },
-    releases: opts.releases ?? { tags: [] },
-    npm: opts.npm ?? { taken: [], known: [] },
-    treeId: opts.treeId ?? 'a'.repeat(40),
     status: Object.fromEntries(Object.entries(opts.status || {}).map(([r, t]) => [norm(r, '/'), t])),
     diffs: Object.fromEntries(Object.entries(opts.diff || {}).map(([r, t]) => [norm(r, '/'), t])),
     ignored: (opts.ignored || []).map((p: string) => ({ path: norm(p, '/'), folder: p.endsWith('/') })),
     origins: Object.fromEntries(Object.keys(repos).map((root) => [root, `https://github.com/acme/${root.split('/').pop()}.git`])),
     remotes: Object.fromEntries(Object.entries(opts.remotes || {}).map(([r, t]) => [norm(r, '/'), t])),
     lint: opts.lint ?? { exitCode: 0, stdout: '', stderr: '' },
-    git: { staged: [], changed: [], added: [], deleted: [], headTime: Math.floor(now / 1000) - 60, blobs: {}, indexTree: opts.treeId ?? 'a'.repeat(40), ...(opts.git || {}) },
+    git: { staged: [], changed: [], added: [], deleted: [], headTime: Math.floor(now / 1000) - 60, blobs: {}, ...(opts.git || {}) },
     standards: { state: 'enabled', inCache: { exitCode: 0, stdout: 'no\n', stderr: '' }, heal: { exitCode: 0, stdout: '', stderr: '' }, update: { exitCode: 0, stdout: '', stderr: '' }, ...(opts.standards || {}) },
     // The roots a heal opted in (`standards.heal.optsIn`).
     healed: new Set<string>(),
   }
 
   for (const [root, url] of Object.entries(opts.origins || {})) world.origins[norm(root, '/')] = url
+
+  // The release tag each checkout is on, and since when: `opts.tags` from the first, then each `release(root, tag)` as it comes.
+  const releases = Object.entries(opts.tags || {}).map(([root, tag]) => ({ root: norm(root, '/'), tag, at: -Infinity }))
+  world.release = (root: string, tag: string) => { releases.push({ root: norm(root, '/'), tag, at: now + elapsed() }) }
+  // `git describe` in `root`: the tag it was on at `rev`, a `HEAD@{<time>}`, or is on now with none given.
+  const describeIn = (root: string, rev?: string) => {
+    const at = rev === undefined ? Infinity : gitTime(rev.slice('HEAD@{'.length, -1))
+    const on = releases.filter((r) => r.root === root && r.at <= at).at(-1)
+    return on ? ok(`${on.tag}\n`) : ok('', 'fatal: No names found, cannot describe anything.\n', 128)
+  }
 
   const inWorld = (p: string) => p.startsWith('/w/') || DRIVE.test(p)
   const kitRel = (p: string) => {
@@ -197,9 +210,11 @@ export const mkWorld = (on: any, opts: any = {}) => {
     return { value: ranged ? new TextDecoder().decode(cut) : text }
   })
   // A write makes its missing folders, as the engine's does: a folder is any path a file sits under.
-  on('fs.write', ($: any, e: any) => {
+  // `opts.holds(what)`: a promise the write of a path, or the run of an argv, is answered after; none answers it at once.
+  on('fs.write', async ($: any, e: any) => {
     const p = norm(e.path, world.cwd)
     world.fsOps.push({ op: 'write', path: p, runs: world.calls.length })
+    await opts.holds?.(p)
     if (unwritable.some((d: string) => p.startsWith(`${d}/`))) return { deny: `EACCES: permission denied, open '${p}'` }
     files.set(p, e.text)
     mtimes.set(p, Date.now())
@@ -229,10 +244,11 @@ export const mkWorld = (on: any, opts: any = {}) => {
     .filter((r) => dir === r || dir.startsWith(`${r}/`))
     .sort((a, b) => b.length - a.length)[0]
 
-  on('process.run', ($: any, e: any) => {
+  on('process.run', async ($: any, e: any) => {
     const argv: string[] = [...e.argv]
     const init = e.init || {}
     world.calls.push({ argv, init })
+    await opts.holds?.(argv)
     // `opts.runTakes(argv)`: how long a program runs, in ms, none unless given; one past its own limit gives no answer.
     const pause = pauseOf(argv)
     if (!isWithin(pause ?? opts.runTakes?.(argv) ?? 0, init.timeoutMs)) return { deny: 'process.run: timed out' }
@@ -279,8 +295,7 @@ export const mkWorld = (on: any, opts: any = {}) => {
       }
       if (rest[0] === 'status' && rest.some((a) => a.startsWith('--porcelain'))) return ok(world.status[root] ?? '')
       if (rest[0] === 'diff' && rest.includes('HEAD') && !rest.some((a) => /^--(cached|staged|name-only|name-status|stat)$/.test(a))) return ok(world.diffs[root] ?? '')
-      // `opts.tags`: a root's release tag, `git describe`'s answer; a case moves it by setting the entry.
-      if (rest[0] === 'describe') return opts.tags?.[root] ? ok(`${opts.tags[root]}\n`) : ok('', 'fatal: No names found, cannot describe anything.\n', 128)
+      if (rest[0] === 'describe') return describeIn(root, rest.find((a) => a.startsWith('HEAD@{')))
       if (rest[0] === 'check-ignore') {
         const isIgnored = (p: string) => world.ignored.some((i: any) => p === i.path || (i.folder && p.startsWith(`${i.path}/`)))
         const hits = rest.slice(1).filter((a) => !a.startsWith('-') && isIgnored(norm(a, dir)))
@@ -315,27 +330,6 @@ export const mkWorld = (on: any, opts: any = {}) => {
         return rest.includes('-z') ? ok(list.map((f) => `${f}\0`).join('')) : ok(list.map((f) => `${f}\n`).join(''))
       }
       return ok('', '', 1)
-    }
-    if (cmd === 'gh' && argv[1] === 'release' && argv[2] === 'view') {
-      if (world.releases === 'offline') return ok('', 'gh: To get started with GitHub CLI, please run: gh auth login\n', 1)
-      return world.releases.tags.includes(argv[3]) ? ok(`${argv[3]}\n`) : ok('', 'release not found\n', 1)
-    }
-    // `npm view <name>@<version> version`, the registry answering as npm does:
-    // the version when taken, nothing for a known package without it, E404 else.
-    if (cmd === 'npm' && argv[1] === 'view') {
-      if (world.npm === 'offline') return ok('', 'npm error code ENOTFOUND request to https://registry.npmjs.org failed\n', 1)
-      const spec = argv.slice(2).filter((a) => !a.startsWith('-') && a !== 'version').pop() || ''
-      if (world.npm.taken.includes(spec)) return ok(`${spec.slice(spec.lastIndexOf('@') + 1)}\n`)
-      if (world.npm.known.includes(spec.slice(0, spec.lastIndexOf('@')))) return ok()
-      return ok('', 'npm error code E404\n', 1)
-    }
-    // `node tree-hash.js <root> -i` is the index's tree, any other form the working tree's.
-    const hash = argv.findIndex((a) => a.endsWith('tree-hash.js'))
-    if (hash >= 0) return ok(`${argv[hash + 2] === '-i' ? world.git.indexTree : world.treeId}\n`)
-    // `opts.rewrite`: the rewrite entry's stdout; `opts.scriptShell`: npm's value, npm missing when unset.
-    if (argv.some((a) => a.endsWith('/changelog/job.js'))) return ok(opts.rewrite ?? '')
-    if (cmd === 'npm' && argv.slice(1, 4).join(' ') === 'config get script-shell') {
-      return typeof opts.scriptShell === 'string' ? ok(`${opts.scriptShell}\n`) : ok('', 'npm: command not found\n', 127)
     }
     // `gh issue view <n>`: the number's view from `gh.views`, gh's not-found error else.
     if (cmd === 'gh' && argv[1] === 'issue' && argv[2] === 'view' && world.gh?.views) {
@@ -447,10 +441,14 @@ export const mkWorld = (on: any, opts: any = {}) => {
   world.envSets = [] as any[]
   on('env.set', ($: any, e: any) => { world.envSets.push({ name: e.name, value: e.value }); env[e.name] = e.value; return { value: undefined } })
   on('store.get', ($: any, e: any) => ({ value: world.store.get(e.key) }))
+  // `stored(key)`: resolves at that key's next write, for one a hook makes with nothing waiting for it.
+  const awaited = new Map<string, () => void>()
+  world.stored = (key: string) => new Promise<void>((done) => { awaited.set(key, done) })
   // `opts.storeFails`: every store write refused, as the engine answers when it cannot keep a key.
   on('store.set', ($: any, e: any) => {
     if (opts.storeFails) return { deny: `store.set: the store cannot keep '${e.key}'` }
     world.store.set(e.key, e.value)
+    awaited.get(e.key)?.()
     return { value: undefined }
   })
   on('store.delete', ($: any, e: any) => { world.store.delete(e.key); return { value: undefined } })
@@ -481,10 +479,10 @@ export const mkWorld = (on: any, opts: any = {}) => {
     return { value: typeof said === 'string' ? { isAnswered: true, text: said, usage: NO_USAGE } : said }
   })
 
-  // The engine beneath every event the module hooks: it answers as given, and
-  // `reached` names each event that got this far.
+  // The engine beneath every event the module hooks: it answers `opts.answers`' entry
+  // by that name, `{}` for none, and `reached` names each event that got this far.
   for (const ev of ['UserPromptSubmit', 'SessionStart', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'PreToolUse', 'Stop']) {
-    on(`classic.${ev}`, () => { world.reached.push(`classic.${ev}`); return {} })
+    on(`classic.${ev}`, () => { world.reached.push(`classic.${ev}`); return opts.answers?.[ev] ?? {} })
   }
   // `bashResults`: by tool use id, the Bash result's own fields that call answers with (a `backgroundTaskId`).
   world.bashResults = {} as Record<string, any>
@@ -574,6 +572,16 @@ export const TOOL_SPY = {
 
 /** What the kit's tool.call handler answered, as the TOOL_SPY relayed it. */
 export const toolSpied = (world: any) => world.logs.filter((l: string) => l.startsWith('toolspy:')).map((l: string) => JSON.parse(l.slice(8)))
+
+/**
+ * Opens a chat and sends its first prompt, `text`, as Claude Code does: SID's startup in REPO unless `chat` says else
+ * (`source`, `session_id`, `cwd`, `transcript_path`). Resolves the prompt's result, which leads with what the opening left for it.
+ */
+export const firstPrompt = async ($: any, { source = 'startup', ...chat }: any = {}, text = 'hello') => {
+  const fields = { session_id: SID, cwd: REPO, ...chat }
+  await $.classic.SessionStart({ source, ...fields })
+  return $.classic.UserPromptSubmit({ prompt: text, ...fields })
+}
 
 /** A Bash tool.call through the module, as Claude Code makes one. */
 export const bash = ($: any, command: string) => $.tool.call({ tool: 'Bash', command, description: 'x' } as any)

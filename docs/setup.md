@@ -221,7 +221,7 @@ claude plugin install workkit@workkit
 
 ## Keeping current
 
-- Once a day per repo, the session-start heal runs `workkit update --auto`.
+- Once a day per repo, the heal at a chat's first message runs `workkit update --auto`.
 - It re-renders the 9am schedule when the job template changed.
   - Both machines' jobs run through the engine's address, so a moved kit changes nothing on either.
   - On a Mac the job names the folder of the Node that installed it, so a new Node rewrites the job file at the next update.
@@ -299,7 +299,7 @@ claude plugin install workkit@workkit
 - `workkit decline <repo>` writes the no in the same file, `"enabled": false`. Commit it, and every clone keeps the no and is never asked again.
 - A repo that has answered neither hears one offer per session and is not written to, unless `autoEnable` is on (below).
 - **Every repo at once.** With `"autoEnable": true` in `~/.workkit/settings.json`, workkit sets itself up in every repo you work in, unless its settings say `"enabled": false`. It is off until you set it.
-  - It happens at the session start in the repo, or after the first call that makes it or works in it. You get one line on screen, and its files go in your next commit.
+  - It happens at a chat's first message in the repo, or after the first call that makes it or works in it. You get one line on screen, and its files go in your next commit.
   - Another person's repo is left alone and keeps the offer: one your `gh` login is no admin of, or a fork. Workkit still works there once you run `workkit enable` in it.
     - With no answer from GitHub nothing is set up, and the next session asks again. A repo with no remote is never another person's.
   - A plain folder works too: start Claude in it, and at the first file written there it becomes a git repo with workkit in it.

@@ -1,6 +1,6 @@
 /**
  * hooks/mods/engine-floor.js: the oldest Claude Code build the hooks are proved
- * on, and the line an older one gets at session start; the twin of floorLine
+ * on, and the line an older one gets at a chat's first message; the twin of floorLine
  * in workflow/lib/floor.js.
  */
 

@@ -29,7 +29,7 @@ const WHERE = path.join(__dirname, '..', '..', '..', 'workflow', 'cloud', 'where
 const HOUR_MS = 60 * MINUTE_MS;
 const STAYS = /^cloud: .+, so this run stays here$/;
 
-const [A, B, C] = ['a', 'b', 'c'].map((name) => `test/${name}.test.js`);
+const [A, B, C, D] = ['a', 'b', 'c', 'd'].map((name) => `test/${name}.test.js`);
 const TWENTY = Array.from({ length: 20 }, (_, i) => `test/s${String(i + 1).padStart(2, '0')}.test.js`);
 const SETTINGS = '.workkit/settings.json';
 const DECLINED = '{ "enabled": false }\n';
@@ -88,16 +88,20 @@ describe('where a test run goes', { skip: skipWithoutWrapper() }, () => {
   describe('a run asked about, by its kept times', () => {
     let w;
     let machines;
+    /** The ask <more> under `busy`, at <load> per core. */
+    const busyAt = (load, more = {}) => ({ ...more, vars: { ...machines.busy.vars, WORKKIT_CASE_LOAD: load } });
     before(async () => {
       w = await cloudWorld({
         suites: {
           [A]: ['a'], ...inPackage('three', [A, B, C]), ...inPackage('pair', [A, B]), ...inPackage('untimed', [A]),
-          ...inPackage('two', TWENTY), ...inPackage('nine', TWENTY), ...inPackage('sixty', TWENTY),
+          ...inPackage('two', TWENTY), ...inPackage('nine', TWENTY), ...inPackage('sixty', TWENTY), ...inPackage('edges', [A, B, C, D]),
         },
         times: {
           // On the three workers of this computer twenty files of a time take twenty thirds of it.
           fixture: { [A]: 9 }, three: { [A]: 1.5, [B]: 1.5, [C]: 1 }, pair: each([A, B, 'test/gone.test.js'], 60),
           two: each(TWENTY, 0.3), nine: each(TWENTY, 1.35), sixty: each(TWENTY, 9),
+          // Each run of one of these is on its own side of 5 minutes or of 20.
+          edges: { [A]: 4, [B]: 6, [C]: 20, [D]: 21 },
         },
         cloud: { maxPerHour: 1000 },
       });
@@ -105,35 +109,37 @@ describe('where a test run goes', { skip: skipWithoutWrapper() }, () => {
         busy: machineOf(w, { cloud: { when: 'busy' } }),
         never: machineOf(w, { cloud: { when: 'never' } }),
         patient: machineOf(w, { cloud: { minutes: 20 } }),
+        eager: machineOf(w, { cloud: { minutes: 2 } }),
         sparing: machineOf(w, { cloud: { maxPerHour: 2 } }),
       };
     });
     after(() => w.end());
 
-    test('case 12: a script\'s own `--pool=1` counts: files of 90, 90 and 60 seconds stay on three workers, and go one at a time', () => {
-      const dir = 'packages/three';
-      assert.deepStrictEqual(roadsOf(w, [{ dir }, { dir, flags: '--pool=1' }]).map(({ goes }) => goes), [false, true]);
+    test('case 12: a script\'s own `--pool=1` counts: with `minutes` at 2, files of 90, 90 and 60 seconds stay on three workers, and go one at a time', () => {
+      const ask = { dir: 'packages/three', vars: machines.eager.vars };
+      assert.deepStrictEqual(roadsOf(w, [ask, { ...ask, flags: '--pool=1' }]).map(({ goes }) => goes), [false, true]);
     });
 
-    test('case 13: 2, 9 and 60 minutes in 20 files are 1, 3 and 8 parts; two files are never over 2, and neither is `maxPerHour` at 2; a result has at most an hour', () => {
+    test('case 13: 2, 9 and 60 minutes in 20 files are 1, 3 and 8 parts; two files are never over 2, and neither is `maxPerHour` at 2; a result has 8 minutes and three times what its longest part takes, an hour at most', () => {
       // The first one takes from an hour with no start in it.
       fs.rmSync(startsFile(w), { force: true });
       const plans = plansOf(w, [
         { dir: 'packages/sixty', vars: machines.sparing.vars },
-        ...['two', 'nine', 'sixty', 'pair'].map((name) => ({ dir: `packages/${name}` })),
+        { dir: 'packages/two', vars: machines.eager.vars },
+        ...['nine', 'sixty', 'pair'].map((name) => ({ dir: `packages/${name}` })),
         { dir: 'packages/untimed', vars: { WORKKIT_TEST_CLOUD: 'cloud' } },
       ]).map(({ plan }) => plan);
       assert.deepStrictEqual(plans.map((plan) => plan?.of), [2, 1, 3, 8, 2, 1]);
       const [, two, , sixty, pair, untimed] = plans.map((plan) => plan.limit / MINUTE_MS);
-      assert.strictEqual(Math.floor(two), 14, 'a run of 2 minutes has about 14');
-      assert.ok(sixty > two && sixty < 60, `a part of the biggest has more, under the hour: ${sixty}`);
+      // The longest part of the biggest holds three of its files, 9 minutes on three workers.
+      assert.deepStrictEqual([two, sixty], [14, 35], 'of one part of 2 minutes, and of eight parts');
       assert.deepStrictEqual([pair, untimed], [60, 60], 'never over it, and all of it with no time to go by');
     });
 
-    test('case 14: with `always` a full run and a narrowed one in a package\'s folder go when over `minutes`, and stay with no line under it or with no kept times', () => {
+    test('case 14: with `always` a full run and a narrowed one in a package\'s folder go when over `minutes`, 5 where none are set, so one of 6 does, and one of 4, one under a set number and one with no kept times stay with no line', () => {
       const roads = roadsOf(w, [
-        {}, { dir: 'packages/pair', words: B },
-        { vars: machines.patient.vars }, { dir: 'packages/three', words: C }, { dir: 'packages/untimed' },
+        {}, { dir: 'packages/edges', words: B },
+        { dir: 'packages/edges', words: A }, { vars: machines.patient.vars }, { dir: 'packages/untimed' },
       ]);
       assert.deepStrictEqual(roads.map(({ goes }) => goes), [true, true, false, false, false]);
       assert.deepStrictEqual(roads.slice(2).flatMap(({ lines }) => lines), [], 'nothing is said of one that never was to go');
@@ -150,17 +156,26 @@ describe('where a test run goes', { skip: skipWithoutWrapper() }, () => {
       const [{ plan }] = plansOf(w, [{}]);
       fs.rmSync(file);
       const folders = Object.keys(plan.times).map((name) => name.split('/').slice(0, -2).join('/'));
-      assert.deepStrictEqual(folders.filter((folder, i) => folder !== folders[i - 1]), ['', ...['nine', 'pair', 'sixty', 'three', 'two'].map((name) => `packages/${name}`)]);
+      assert.deepStrictEqual(folders.filter((folder, i) => folder !== folders[i - 1]), ['', ...['edges', 'nine', 'pair', 'sixty', 'three', 'two'].map((name) => `packages/${name}`)]);
     });
 
-    test('case 15: with `busy` a long run goes at a load of 2 per core and stays under it, each with its line; a short one says none', { skip: IS_WINDOWS && 'Windows has no load average: its look has a case of its own below' }, () => {
-      const at = (load, more = {}) => ({ ...more, vars: { ...machines.busy.vars, WORKKIT_CASE_LOAD: load } });
-      const roads = roadsOf(w, [at('9.2'), at('0.8'), at('2'), at('1.9'), at('9.2', { dir: 'packages/three', words: C })]);
-      assert.deepStrictEqual(roads.map(({ goes }) => goes), [true, false, true, false, false]);
-      assert.deepStrictEqual(roads.map(({ lines }) => lines.length), [1, 1, 1, 1, 0], JSON.stringify(roads));
-      assert.deepStrictEqual(roads.slice(0, 2).flatMap(({ lines }) => lines), [
+    test('case 15: with `busy` a long run of up to 20 minutes goes at a load of 2 per core and stays under it, each with its line; a short one says none', { skip: IS_WINDOWS && 'Windows has no load average: its look has a case of its own below' }, () => {
+      const roads = roadsOf(w, [
+        busyAt('9.2'), busyAt('0.8'), busyAt('0.8', { dir: 'packages/edges', words: C }),
+        busyAt('2'), busyAt('1.9'), busyAt('9.2', { dir: 'packages/edges', words: A }),
+      ]);
+      assert.deepStrictEqual(roads.map(({ goes }) => goes), [true, false, false, true, false, false]);
+      assert.deepStrictEqual(roads.map(({ lines }) => lines.length), [1, 1, 1, 1, 1, 0], JSON.stringify(roads));
+      assert.deepStrictEqual(roads.slice(0, 3).flatMap(({ lines }) => lines), [
         'cloud: about 9 min expected at a load of 9.2 per core, so this run goes to the cloud',
         'cloud: about 9 min expected at a load of 0.8 per core, so this run stays here',
+        'cloud: about 20 min expected at a load of 0.8 per core, so this run stays here',
+      ]);
+    });
+
+    test('case 15: with `busy` a run of 21 minutes goes at a load of 0.8 per core too, and its line names no load', () => {
+      assert.deepStrictEqual(roadsOf(w, [busyAt('0.8', { dir: 'packages/edges', words: D })]), [
+        { goes: true, lines: ['cloud: about 21 min expected, so this run goes to the cloud'] },
       ]);
     });
 
@@ -380,6 +395,7 @@ describe('where a test run goes', { skip: skipWithoutWrapper() }, () => {
       suites: { [A]: ['a'], [B]: ['b'], ...inPackage('three', [A]) },
       files: { 'packages/bare/package.json': '{ "name": "bare", "private": true }\n' },
       times: { fixture: each([A, B], 4.5) },
+      cloud: { minutes: 2 },
     });
     t.after(w.end);
     const limitOf = () => plansOf(w, [{}])[0].plan.limit / MINUTE_MS;
@@ -391,8 +407,7 @@ describe('where a test run goes', { skip: skipWithoutWrapper() }, () => {
   test('case 44: the time of a run is kept where it ran whole and green by itself: not of a red one, a narrowed one, one that goes on from another, or a package\'s inside a root run', async (t) => {
     const w = await cloudWorld({ suites: { [A]: ['a'], [B]: ['b'], ...inPackage('three', [A]) }, cloud: { when: 'never' } });
     t.after(w.end);
-    const file = path.join(cacheBase(w.home), 'run-times.json');
-    const kept = () => (fs.existsSync(file) ? Object.keys(JSON.parse(fs.readFileSync(file, 'utf8'))).map((dir) => path.relative(w.repo, dir)) : []);
+    const kept = () => Object.keys(w.keptRuns());
     const three = { dir: 'packages/three' };
     w.red('b here');
     const codes = [(await w.test()).code];

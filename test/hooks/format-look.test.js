@@ -1,4 +1,4 @@
-// Tests for the look at session start for open issues out of the issue format, hooks/mods/format-look.js:
+// Tests for the look at a chat's first prompt for open issues out of the issue format, hooks/mods/format-look.js:
 // rewriteDue(issue), whether a rewrite is due and can land now, and lookLine(issues), the one line that hands a chat
 // the five changed last. An issue is `{ number, title, body, labels: [{ name }] }`, as changedIssuesArgv answers one
 // (./gh.test.js). The read, its marks and the wiring: test/mods/session-start.test.ts.

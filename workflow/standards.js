@@ -27,7 +27,7 @@ const { nativePath, claudeHome, unreadPathStop, inPluginCache } = require('./lib
 const { info, skip, warn } = require('./lib/voice');
 
 // A step file is loaded only when the mode in hand calls it, as --state runs on
-// every session start. A kit that is a workflow/ folder alone answers
+// every chat's first message. A kit that is a workflow/ folder alone answers
 // --engine-link, --in-cache and --git-hooks; --command-link and each mode
 // that reads a repo's or a folder's answer load hooks/mods/ beside it.
 
@@ -237,7 +237,7 @@ const main = async (argv) => {
     return linkCommand(kitOf());
   }
 
-  // Whether this kit is the plugin cache's copy, for the session-start hook: no repo, no run.
+  // Whether this kit is the plugin cache's copy, for the workflow:standards hook: no repo, no run.
   if (mode === 'in-cache') {
     process.stdout.write(`${inPluginCache(kitDir()) ? 'yes' : 'no'}\n`);
     return 0;

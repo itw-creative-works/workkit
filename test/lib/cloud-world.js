@@ -20,9 +20,11 @@ const {
 const { copyPackedCore } = require('./core-repo');
 const { mkWorld: mkMachine, linesOfBoth, recorded, packaged } = require('./script-shell');
 const { makeGhStub, ghCalls } = require('./gh-stub');
-const { onAccount, timesIn } = require('./runner-world');
+const {
+  computer, onAccount, timesIn, keptIn,
+} = require('./runner-world');
 const { mkPluginCopy } = require('./plugin-copy');
-const { STAYS, ended: hasEnded } = require('./supervise');
+const { SPINS, ended: hasEnded } = require('./supervise');
 
 const KIT = path.join(__dirname, '..', '..');
 const WHERE = path.join(KIT, 'workflow', 'cloud', 'where.js');
@@ -123,7 +125,7 @@ const gitEnv = () => nodeHomeEnv(mkTmp('cloud-git-home-'), { PATH: process.env.P
 /**
  * A preload for each program of the world's computer: the load it reads (`WORKKIT_CASE_LOAD`, per core), as many
  * processors as it says it has, nodejs.org's list of versions, the running Node its newest (none where
- * `WORKKIT_CASE_NODES` is `none`), a disk that is full for a temp folder whose name starts with `WORKKIT_CASE_FULL`, and in <out>:
+ * `WORKKIT_CASE_NODES` is `none`), a disk that is full for a temp folder or a file whose name starts with `WORKKIT_CASE_FULL`, and in <out>:
  * `clock`, how the clock goes on from the moment written there; `nap`, the same once the next look at the home repo is answered,
  * and the way there, <remote>, gone with it; `halt`, a TERM at the first run that reads what an earlier one left; and `heard`, a
  * line for each signal a program took itself. A request to any other host throws.
@@ -150,13 +152,15 @@ const preloadFor = (dir, out, remote) => {
     "const https = require('https');",
     "https.request = (to) => refuse(String(to.hostname ?? to));",
     'https.get = https.request;',
-    'const { mkdtempSync } = fs;',
-    'fs.mkdtempSync = (prefix, ...rest) => {',
-    "  if (process.env.WORKKIT_CASE_FULL && require('path').basename(prefix).startsWith(process.env.WORKKIT_CASE_FULL)) {",
-    "    throw Object.assign(new Error('ENOSPC: no space left on device, mkdtemp'), { code: 'ENOSPC', syscall: 'mkdtemp' });",
-    '  }',
-    '  return mkdtempSync(prefix, ...rest);',
-    '};',
+    "for (const [name, syscall] of [['mkdtempSync', 'mkdtemp'], ['writeFileSync', 'write']]) {",
+    '  const own = fs[name];',
+    '  fs[name] = (at, ...rest) => {',
+    "    if (process.env.WORKKIT_CASE_FULL && require('path').basename(String(at)).startsWith(process.env.WORKKIT_CASE_FULL)) {",
+    "      throw Object.assign(new Error(`ENOSPC: no space left on device, ${syscall}`), { code: 'ENOSPC', syscall });",
+    '    }',
+    '    return own(at, ...rest);',
+    '  };',
+    '}',
     'const { readFileSync } = fs;',
     'fs.readFileSync = (file, ...rest) => {',
     `  if (String(file).endsWith('.done') && process.listenerCount('SIGTERM') > 0 && fs.existsSync(${jsPath(halt)})) {`,
@@ -199,6 +203,23 @@ const preloadFor = (dir, out, remote) => {
     '',
   ].join('\n'));
   return `--require ${jsPath(file)}`;
+};
+
+/**
+ * The repo's .npmrc, by which an install in a session asks no registry, and npm starts each script there on a computer of the
+ * case's own, since a session hands on no variable: its account is not that of the person who runs the suite, and its clock
+ * goes <faster> times as fast. <dir> holds the preload.
+ */
+const npmrcFor = (dir, faster) => {
+  const clock = path.join(dir, 'session-clock.js');
+  fs.writeFileSync(clock, [
+    'for (const [of, now] of [[Date, Date.now], [performance, performance.now.bind(performance)]]) {',
+    '  const from = now();',
+    `  of.now = () => from + (now() - from) * ${faster};`,
+    '}',
+    '',
+  ].join('\n'));
+  return `offline=true\npackage-lock=false\nupdate-notifier=false\nnode-options=${computer().NODE_OPTIONS} --require ${jsPath(clock)}\n`;
 };
 
 /** The settings of an `afterCloudTest` that runs <command>. */
@@ -260,14 +281,14 @@ const said = (res) => `got: ${res.code} ${res.out} ${res.err}\nthe sessions: ${r
  * `packages/<name>/`, to its cases (suiteOf); `files` more of the repo's one commit; `times` each package's kept times by its
  * name, `fixture` the root, in minutes; `cloud` and `hooks` this computer's settings; `answers(part)` what the task answers it,
  * RUNS unless given, and `onStart` is called before each answer; `hasTask` whether this computer holds the task file; `isPrivate` what `gh`
- * says of the home repo; `kit` the kit that runs here and is sent, smallKit's unless given.
- * @param {{suites: object, files?: object, times?: object, cloud?: object, hooks?: object, answers?: function(number): object, onStart?: function({run: string, index: number}): void, hasTask?: boolean, isPrivate?: boolean, kit?: string}} opts
+ * says of the home repo; `kit` the kit that runs here and is sent, smallKit's unless given; `fasterThere` how fast a session's clock is.
+ * @param {{suites: object, files?: object, times?: object, cloud?: object, hooks?: object, answers?: function(number): object, onStart?: function({run: string, index: number}): void, hasTask?: boolean, isPrivate?: boolean, kit?: string, fasterThere?: number}} opts
  * @returns {Promise<object>} `call` starts a run and `test` runs one to its end; `red(...)` sets which cases fail, `<name> <there|here>`;
- *   `branches()` the home repo's; `starts` the parts started; `asks()` what `gh` was asked about it; `hourStarts()`; `hurry()` the clock; `vanish()` the
+ *   `kept(name)` the times kept here of a package's suites, `keptRuns()` those of whole runs by the package's folder; `endsThere()` the runner's file each session sent back; `branches()` the home repo's; `starts` the parts started; `asks()` what `gh` was asked about it; `hourStarts()`; `hurry()` the clock; `vanish()` the
  *   way to the home repo, `reach()` it back, `isReached()`; `nap(ms)`, `haltNext()` and `hasHeard(signal)` (preloadFor); `sessionsEnd()`; `end()` once the case is over
  */
 const cloudWorld = async ({
-  suites, files = {}, times = {}, cloud = {}, hooks = {}, answers = () => RUNS, onStart = () => {}, hasTask = true, isPrivate = true, kit = smallKit(),
+  suites, files = {}, times = {}, cloud = {}, hooks = {}, answers = () => RUNS, onStart = () => {}, hasTask = true, isPrivate = true, kit = smallKit(), fasterThere = 1,
 }) => {
   const machine = mkMachine();
   const home = path.join(machine.root, 'home');
@@ -290,8 +311,6 @@ const cloudWorld = async ({
   seedRepo(repo, {
     'package.json': manifest('fixture', '', { devDependencies: { 'workkit-core': 'file:core' }, ...(packages.length > 0 ? { workspaces: ['packages/*'] } : {}) }),
     ...Object.fromEntries(packages.map((name) => [`packages/${name}/package.json`, manifest(name, `packages/${name}`)])),
-    // The install in a session asks no registry.
-    '.npmrc': 'offline=true\npackage-lock=false\nupdate-notifier=false\n',
     '.gitignore': 'node_modules/\n.env\n',
     '.workkit/settings.json': OPT_IN_SHAPES.current,
     'app.js': 'one\n',
@@ -303,12 +322,14 @@ const cloudWorld = async ({
   fs.symlinkSync(path.join(repo, 'core'), path.join(repo, 'node_modules', 'workkit-core'), 'junction');
   // New and not committed, so a suite there finds the folder only where a new file goes up as well.
   writeAt(repo, 'world.json', JSON.stringify({ out }));
+  writeAt(repo, '.npmrc', npmrcFor(machine.root, fasterThere));
   const setRed = (...cases) => fs.writeFileSync(path.join(out, 'red'), cases.join('\n'));
   setRed();
   for (const [name, minutes] of Object.entries(times)) {
     const kept = Object.fromEntries(Object.entries(minutes).map(([suite, taken]) => [suite, taken * MINUTE_MS]));
     writeAt(timesIn(home), `${name}.json`, JSON.stringify(kept));
   }
+  const runTimes = path.join(path.dirname(timesIn(home)), 'run-times.json');
 
   const starts = [];
   const sessions = [];
@@ -373,13 +394,16 @@ const cloudWorld = async ({
   const hook = path.join(out, 'hook.js');
   fs.writeFileSync(hook, HOOK_PROGRAM);
   const account = onAccount(home, PROCESSORS);
+  const options = `${account.NODE_OPTIONS} ${preloadFor(machine.root, out, remote)}`;
   const env = nodeTempEnv(machine.tmp, {
     ...machine.env,
     ...account,
     HOME: home,
     WORKKIT_USER_DIR: machine.workflowHome,
     PATH: joinPath(gh.binDir, NODE_DIR, SYSTEM_PATH),
-    NODE_OPTIONS: `${account.NODE_OPTIONS} ${preloadFor(machine.root, out, remote)}`,
+    NODE_OPTIONS: options,
+    // An npm started here reads the sessions' .npmrc too, and takes this before what that says.
+    npm_config_node_options: options,
     WORKKIT_HOME_REMOTE: remote,
     // Each look at the home repo starts two gits, so they are not put closer than a wait is long.
     WORKKIT_CLOUD_POLL_INTERVAL: '200',
@@ -437,9 +461,21 @@ const cloudWorld = async ({
     write: (rel, text) => writeAt(repo, rel, text),
     // How many minutes the last whole green run of each package folder took here; the file that says so.
     lastTook: (minutes) => {
-      const at = path.dirname(timesIn(home));
-      writeAt(at, 'run-times.json', JSON.stringify(Object.fromEntries(Object.entries(minutes).map(([dir, taken]) => [path.join(repo, dir), taken * MINUTE_MS]))));
-      return path.join(at, 'run-times.json');
+      writeAt(path.dirname(runTimes), path.basename(runTimes), JSON.stringify(Object.fromEntries(Object.entries(minutes).map(([dir, taken]) => [path.join(repo, dir), taken * MINUTE_MS]))));
+      return runTimes;
+    },
+    kept: (name = 'fixture') => keptIn(home, name),
+    keptRuns: () => {
+      const runs = fs.existsSync(runTimes) ? JSON.parse(fs.readFileSync(runTimes, 'utf8')) : {};
+      return Object.fromEntries(Object.entries(runs).map(([dir, ms]) => [path.relative(repo, dir), ms]));
+    },
+    // Read from the home repo's commits, which stand there once their branches are gone.
+    endsThere: () => {
+      const git = (...args) => gitIn(bare, gitEnv(), ...args);
+      return git('cat-file', '--batch-all-objects', '--batch-check=%(objecttype) %(objectname)').split('\n')
+        .flatMap((line) => line.match(/^commit (\S+)/)?.[1] ?? [])
+        .filter((commit) => git('ls-tree', '--name-only', commit).split('\n').includes('ends'))
+        .map((commit) => git('show', `${commit}:ends`));
     },
     // How many starts of the last hour are counted here; none where the file is not there.
     hourStarts: () => {
@@ -464,47 +500,65 @@ const cloudWorld = async ({
   };
 };
 
-/** A push to <w>'s home repo held there, as a slow network holds one: `isGoing()` once it came, until `release()`. */
-const holdPush = (w) => {
-  const [came, goes] = ['push-came', 'push-goes'].map((name) => path.join(w.out, name));
-  stubToolJs(path.join(w.bare, 'hooks'), 'pre-receive', [
-    "const fs = require('fs');",
-    `fs.writeFileSync(${jsPath(came)}, '');`,
-    `setInterval(() => { if (fs.existsSync(${jsPath(goes)})) process.exit(0); }, 20);`,
-    `${STAYS};`,
-  ].join('\n'));
-  return { isGoing: () => fs.existsSync(came), release: () => fs.writeFileSync(goes, '') };
+/** The JS of a stand-in in <w> that waits, and what the case holds of it: `isGoing()` once it came there, until `release()`. */
+const heldIn = (w, name) => {
+  const [came, goes] = ['came', 'goes'].map((at) => path.join(w.out, `${name}-${at}`));
+  const waits = [
+    `require('fs').writeFileSync(${jsPath(came)}, '');`,
+    `${SPINS} { if (require('fs').existsSync(${jsPath(goes)})) break; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); }`,
+  ].join('\n');
+  return { waits, isGoing: () => fs.existsSync(came), release: () => fs.writeFileSync(goes, '') };
 };
 
-/** A `gh` ahead of <w>'s own that writes <text> to the repo's file <rel> when it is asked about the home repo, then answers as that one: an edit made once the run began and before anything is sent. */
-const editingGh = (w, rel, text) => {
+/** A push to <w>'s home repo held there, as a slow network holds one (heldIn). */
+const holdPush = (w) => {
+  const push = heldIn(w, 'push');
+  stubToolJs(path.join(w.bare, 'hooks'), 'pre-receive', push.waits);
+  return push;
+};
+
+/** The PATH of a `gh` ahead of <w>'s own that runs <source> when it is asked about the home repo, then answers as that one: something that happens once the run began and before its code is taken. */
+const ghDoing = (w, source) => {
   const bin = mkTmp('cloud-gh-');
   stubToolJs(bin, 'gh', [
-    `if (process.argv.some((word) => word.includes(${JSON.stringify(HOME_REPO)}))) require('fs').writeFileSync(${jsPath(path.join(w.repo, rel))}, ${JSON.stringify(text)});`,
+    `if (process.argv.some((word) => word.includes(${JSON.stringify(HOME_REPO)}))) {\n${source}\n}`,
     handOverJs(path.join(w.gh.binDir, 'gh')),
   ].join('\n'));
   return joinPath(bin, w.env.PATH);
 };
 
+/** One that writes <text> to the repo's file <rel> then. */
+const editingGh = (w, rel, text) => ghDoing(w, `require('fs').writeFileSync(${jsPath(path.join(w.repo, rel))}, ${JSON.stringify(text)});`);
+
+/** One that is held then (heldIn), and its `PATH`. */
+const holdAsk = (w) => {
+  const ask = heldIn(w, 'ask');
+  return { ...ask, PATH: ghDoing(w, ask.waits) };
+};
+
 /**
  * A full run of <w>'s repo sent off by sendRun itself, in one part, under <limits> of the case's own, so no limit is waited for:
- * how many parts were taken in, and the lines it said.
+ * how many parts were taken in, and the lines it said. <edits>, each path's text, are written once the code is taken and before it is sent.
  * @param {object} w cloudWorld's
  * @param {{push?: number, start?: number, hook?: number}} limits milliseconds
+ * @param {object} [edits]
  * @returns {Promise<{taken: number, lines: string[]}>}
  */
-const sentAlone = async (w, limits) => {
+const sentAlone = async (w, limits, edits = {}) => {
   const program = [
     `const { sendRun } = require(${jsPath(path.join(w.kit, 'workflow', 'cloud', 'send.js'))});`,
-    `const { treeId } = require(${jsPath(path.join(w.kit, 'workflow', 'lib', 'tree-hash.js'))});`,
-    'const [root, script, limits] = JSON.parse(process.argv[1]);',
+    `const { codeId, diskTree } = require(${jsPath(path.join(w.kit, 'workflow', 'lib', 'tree-hash.js'))});`,
+    'const [root, script, limits, edits] = JSON.parse(process.argv[1]);',
+    'const code = diskTree(root);',
+    "const tree = codeId(root, '', code);",
+    "for (const [rel, text] of Object.entries(edits)) require('fs').writeFileSync(require('path').join(root, rel), text);",
     `const plan = { of: 1, times: null, limit: ${MINUTE_MS}, node: process.version, provider: 'claude' };`,
     "const rest = { head: { id: 'an-id' }, take: () => null };",
     'const { signal: stop } = new AbortController();',
-    "sendRun({ root, pkg: '', script, tree: treeId(root), plan, rest, stop, limits }).then((back) => process.stdout.write('\\ntaken ' + back + '\\n'));",
+    "sendRun({ root, pkg: '', script, code, tree, plan, rest, stop, limits }).then(({ parts }) => process.stdout.write('\\ntaken ' + parts + '\\n'));",
   ].join('\n');
   const script = scriptIn('');
-  const sent = start(process.execPath, ['-e', program, JSON.stringify([w.repo, script, limits])], { cwd: w.repo, env: { ...w.env, npm_lifecycle_script: script } });
+  const sent = start(process.execPath, ['-e', program, JSON.stringify([w.repo, script, limits, edits])], { cwd: w.repo, env: { ...w.env, npm_lifecycle_script: script } });
   await sent.done;
   const lines = sent.output().split('\n').filter(Boolean);
   return { taken: Number(lines.find((line) => line.startsWith('taken '))?.slice('taken '.length)), lines };
@@ -530,7 +584,7 @@ const PLANS = [
   '    ];',
   `    if (ago > 0) mock.timers.enable({ apis: ['Date'], now: Date.now() - ago * ${MINUTE_MS} });`,
   '    try {',
-  '      answers.push({ plan: await planOf(root, pkg, script, "an id of the tree"), lines: null });',
+  '      answers.push({ plan: await planOf(root, pkg, script), lines: null });',
   '    } finally {',
   '      for (const one of heard) one.mock.restore();',
   '      mock.timers.reset();',
@@ -566,6 +620,6 @@ const plansOf = (w, asks) => {
 };
 
 module.exports = {
-  cloudWorld, each, plansOf, sentAlone, said, hooksOf, TELLING_HOOK, editingGh, holdPush, gitEnv,
+  cloudWorld, each, plansOf, sentAlone, said, hooksOf, TELLING_HOOK, editingGh, holdAsk, holdPush, gitEnv,
   RUNS, NEVER_STARTS, NEVER_ENDS, GARBLES, HANGS, refuses, smallKit, kitWith, kitWithOther, HOME_ROUTE, MINUTE_MS,
 };

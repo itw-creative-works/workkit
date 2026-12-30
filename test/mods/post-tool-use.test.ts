@@ -4,7 +4,7 @@
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
-  mkWorld, contextOf, hooksLog, HOME, REPO, PLAIN, SID, OPTED_IN, heals, starts, SET_UP, SWITCH_ON, setUpLine, madeLine,
+  mkWorld, firstPrompt, contextOf, hooksLog, HOME, REPO, PLAIN, SID, OPTED_IN, heals, starts, SET_UP, SWITCH_ON, setUpLine, madeLine,
 } from '../lib/mod-world.ts'
 import { heldFolder } from '../lib/mod-batch.ts'
 
@@ -319,7 +319,7 @@ describe('classic.PostToolUse: a plain folder the chat started in (the Contract 
   // whether that folder may become one.
   const chatInPlain = async ($: any, on: any, { standards = {}, files = {}, on: switched = true }: any = {}) => {
     const w = mkWorld(on, { cwd: PLAIN, root: PLAIN, repos: { [REPO]: OPTED_IN }, standards: { state: 'nogit', ...standards }, files: { ...(switched ? SWITCH_ON : {}), ...files } })
-    await $.classic.SessionStart({ source: 'startup', session_id: SID, cwd: PLAIN })
+    await firstPrompt($, { cwd: PLAIN })
     return w
   }
   const wrote = ($: any, w: any, file: string, tool = 'Write') => {

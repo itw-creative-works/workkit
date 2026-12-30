@@ -2,13 +2,16 @@
 // workflow/work/take.js (`workkit work take <work>`): this chat holds the work folder <work> (workRequest's `take`), the
 // folder it held released first, and deleted when it holds nothing. A folder another chat holds moves here: that chat's
 // marker turns `held: false`, and its next prompt says it holds none. Run on the manager's own match of a released
-// folder, or on the owner's naming; a folder another chat holds is taken on the owner's naming alone.
+// folder, or on the owner's naming; a folder another chat holds is taken on the owner's naming alone. Its last line
+// names the folder's session.md as the file to read first, where it holds text, since no start hands that file over.
 
 const { sayAs, writeOut } = require('../lib/say');
 const { nativePath, unreadPathStop } = require('../lib/platform');
+const { readOrNull } = require('../lib/read');
 const { lockBusy } = require('../batch/lib');
 const { chatCall, releasedLines, workRequest } = require('./lib');
-const { workNameRefusal } = require('../../hooks/mods/work.js');
+const { contentLineCount } = require('../../hooks/mods/text.js');
+const { sessionFileOf, workNameRefusal } = require('../../hooks/mods/work.js');
 
 const USAGE = 'usage: workkit work take <work>';
 
@@ -48,7 +51,9 @@ const main = async (argv) => {
     return 0;
   }
   const moved = taken.from ? [`took ${work} from the chat ${taken.from}, which now holds none`] : [];
-  for (const line of [...releasedLines(taken.released), ...moved, `this chat holds the work folder ${work}: ${nativePath(taken.folder)}`]) writeOut(`${line}\n`);
+  const notes = sessionFileOf(taken.folder);
+  const read = contentLineCount(readOrNull(notes) ?? '') > 0 ? [`read ${nativePath(notes)} first: it says where this work stands`] : [];
+  for (const line of [...releasedLines(taken.released), ...moved, `this chat holds the work folder ${work}: ${nativePath(taken.folder)}`, ...read]) writeOut(`${line}\n`);
   return 0;
 };
 

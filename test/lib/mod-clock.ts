@@ -16,6 +16,12 @@ export const worldClock = (on: any, now: number) => {
   }
 }
 
+/** `n` turns of the event loop, in which whatever the module started and nothing holds goes on. */
+export const turns = async (n: number) => { for (let i = 0; i < n; i++) await new Promise((done) => setTimeout(done, 0)) }
+
+/** Resolves once `isSo()` holds, looked at each turn of the event loop. */
+export const until = async (isSo: () => boolean) => { while (!isSo()) await turns(1) }
+
 /** How long a node that only waits runs, in ms, by its argv; null for any other program. */
 export const pauseOf = (argv: string[]) => {
   const wait = argv[1] === '-e' && /^setTimeout\(\(\) => \{\}, (\d+)\)$/.exec(argv[2])

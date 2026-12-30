@@ -22,9 +22,9 @@ describe('jobs/morning (cloud): the steps a runner skips', () => {
     assert.match(res.stdout, /summaries: a GitHub Actions runner has no session transcripts/, `the summaries step names its skip: ${res.stdout}`);
     assert.ok(!fs.existsSync(world.nightlyLog), 'and never started: there is no day here to write up');
     assert.match(res.stdout, /publish: the site is built from the home clone/, `the publish names its skip: ${res.stdout}`);
-    // The stale-brief marker is read at session start on a machine, and a
+    // The stale-brief marker is read at a chat's first message on a machine, and a
     // runner's home dies with the job, so a marker there would go unread.
-    assert.match(res.stdout, /marker: the brief marker is read at session start on a machine/, `the marker step names its skip: ${res.stdout}`);
+    assert.match(res.stdout, /marker: the brief marker is read at a chat's first message on a machine/, `the marker step names its skip: ${res.stdout}`);
     assert.ok(!fs.existsSync(path.join(world.workflowHome, 'brief-status.json')), 'and nothing was written into the runner’s home');
     assert.strictEqual(world.notifs().length, 0, 'and nothing was notified: there is no desktop');
     cleanup(world.root);

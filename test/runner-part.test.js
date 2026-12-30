@@ -18,7 +18,7 @@ const { jsPath, spawnSync } = require('./lib/platform');
 const { olderNode } = require('./lib/node-fakes');
 const { coreBin } = require('./lib/workkit-bin');
 const {
-  HARNESS, SUITE, MEET, WATCH_MS, stamped, runEnv, onAccount, timesIn, mkWorld, begun, ranMark, says, packageOf, runUnder, leftOut, greenNow,
+  HARNESS, SUITE, MEET, WATCH_MS, stamped, runEnv, onAccount, keptIn, accountKeeping, mkWorld, begun, ranMark, says, packageOf, runUnder, leftOut, greenNow,
 } = require('./lib/runner-world');
 const {
   addRun, readHead, doneSuites, calledAlike,
@@ -79,6 +79,15 @@ const takenIn = ({ root }, ...texts) => {
   for (const text of texts) assert.notStrictEqual(addRun(file, text), null, `the other computer's run is taken, got: ${text}`);
   return file;
 };
+
+/** `text`, another computer's done file, with each of its lines that is not empty changed by `change`. */
+const changed = (text, change) => text.split('\n').map((line) => line && JSON.stringify(change(JSON.parse(line)))).join('\n');
+
+/** `text` as if each suite and package had taken there the milliseconds `took` gives it, where its end line tells how long it took. */
+const asTook = (text, took) => changed(text, (line) => (line.ms > 0 && line.name in took ? { ...line, ms: took[line.name] } : line));
+
+/** Whether `ms` is the time `there` and, on top, one a run here can have taken: it has SPAWN_TIMEOUT to end. */
+const isAddedTo = (ms, there) => ms > there && ms <= there + SPAWN_TIMEOUT;
 
 /** The run of this computer that is under way in `file`. */
 const runHere = (here, file, opts) => runUnder(here, file, { isNext: true, ...opts });
@@ -243,7 +252,7 @@ describe('run.js: what ended on another computer', () => {
   });
 
   // Read as a pattern, `reads a[0].b` would match the third case and not itself; matched as a part, it would match the second.
-  test('case 5: of a file of five cases one and a describe of two were skipped there: those three alone run here, a case skipped here too is named, and no kept time changes', () => {
+  test('cases 5 and 60: of a file of five cases one and a describe of two were skipped there: those three alone run here, a case skipped here too is named, and each file\'s kept time is the one from there, with that of its cases here added', () => {
     const { here, there } = twoComputers({
       'package.json': { name: 'timed', private: true },
       'test/a.test.js': suiteOf(
@@ -261,18 +270,17 @@ describe('run.js: what ended on another computer', () => {
     const { text, ran: ranThere } = runThere(there);
     assert.deepStrictEqual(ranThere, ['alike', 'b', 'c', 'longer'], 'what ran there');
 
-    const account = mkTmp('runner-account-');
-    const kept = path.join(timesIn(account), 'timed.json');
+    const account = accountKeeping({ 'test/a.test.js': 900000, 'test/b.test.js': 900000, 'test/c.test.js': 900000 });
     const took = { 'test/a.test.js': 123456, 'test/b.test.js': 234567, 'test/c.test.js': 345678 };
-    fs.mkdirSync(path.dirname(kept), { recursive: true });
-    fs.writeFileSync(kept, JSON.stringify(took));
-    const { code, output, ran, said } = runHere(here, takenIn(here, text), { env: onAccount(account) });
+    const { code, output, ran, said } = runHere(here, takenIn(here, asTook(text, took)), { env: onAccount(account) });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     assert.deepStrictEqual([ran, said], [['first', 'second', 'skipped'], leftOut(1, 0)], `the three alone, got: ${output}`);
     const lines = linesOf(output);
     assert.strictEqual(lines[lines.indexOf(said) + 1], '2 suites run only the cases that were skipped there', `the line after what is left out, got: ${output}`);
     assert.deepStrictEqual(listsOf(output).filter((line) => line.includes('⊘')), ['  ⊘ test/c.test.js › parks: no board anywhere'], `the skips named, got: ${output}`);
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(kept, 'utf8')), took, 'the kept times');
+    const kept = keptIn(account, 'timed');
+    assert.strictEqual(kept['test/b.test.js'], took['test/b.test.js'], 'b, which did not run here');
+    for (const name of ['test/a.test.js', 'test/c.test.js']) assert.ok(isAddedTo(kept[name], took[name]), `${name}: ${kept[name]} ms are kept, ${took[name]} of them from there`);
   });
 
   test('case 6: a case skipped there is red alone and green after the one before it: the whole file runs once, after its line, and is green; red both times, it is red once in the totals', () => {
@@ -322,7 +330,7 @@ describe('run.js: what ended on another computer', () => {
     assert.deepStrictEqual(['test/a.test.js', 'test/b.test.js'].map((suite) => times(output, wholeAgain(suite))), [1, 1], `each file's line, once, got: ${output}`);
   });
 
-  test('case 8: the package p skipped one case there and never registered another, and q, green there, never registered one either: both run here, the skipped case alone and the two files whole, and the root keeps no time of them', { skip: skipWithoutNpm() }, () => {
+  test('case 8: the package p skipped one case there and never registered another, and q, green there, never registered one either: both run here, the skipped case alone and the two files whole; the times from there are kept, that case\'s added to its file\'s, and of the two files their own', { skip: skipWithoutNpm() }, () => {
     const { here, there } = twoComputers({
       ...ROOT,
       'test/r.test.js': says('r'),
@@ -342,11 +350,19 @@ describe('run.js: what ended on another computer', () => {
       const known = here.run([], { cwd, env });
       assert.strictEqual(known.code, 0, `${cwd}: its own run, which counts its cases, got: ${known.output}`);
     }
-    const { code, output, ran, said } = runHere(here, takenIn(here, text), { bins, env });
+    const took = {
+      'test/r.test.js': 100000, 'test/x.test.js': 200000, 'test/y.test.js': 300000, 'test/z.test.js': 400000, 'test/q.test.js': 500000, 'packages/p': 600000, 'packages/q': 700000,
+    };
+    const { code, output, ran, said } = runHere(here, takenIn(here, asTook(text, took)), { bins, env });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     assert.deepStrictEqual([ran, said], [['five', 'four', 'seven', 'six', 'two'], leftOut(1, 0)], `the one case and the two files, got: ${output}`);
     assert.deepStrictEqual(['p', 'q'].map((name) => times(output, `▶ ${name}: npm test`)), [1, 1], `both packages ran, got: ${output}`);
-    assert.deepStrictEqual(fs.readdirSync(timesIn(account)).sort(), ['p.json', 'q.json'], 'the packages\' own times alone');
+    const kept = { ...keptIn(account, 'root'), ...keptIn(account, 'p'), ...keptIn(account, 'q') };
+    const got = `got: ${JSON.stringify(kept)}`;
+    assert.deepStrictEqual(['test/r.test.js', 'test/y.test.js'].filter((name) => kept[name] !== took[name]), [], `the two that did not run here, ${got}`);
+    assert.ok(isAddedTo(kept['test/x.test.js'], took['test/x.test.js']), `the one whose skipped case did, ${got}`);
+    assert.deepStrictEqual(['test/z.test.js', 'test/q.test.js'].filter((name) => !(kept[name] > 0 && kept[name] <= SPAWN_TIMEOUT)), [], `the two that ran here whole, ${got}`);
+    assert.deepStrictEqual(['packages/p', 'packages/q'].filter((name) => kept[name] < took[name]), [], `no package has the time of the few cases it ran here, ${got}`);
   });
 
   // What the session's machine never registers it cannot name either: this computer sees it by the count its last whole run of the file left.
@@ -395,8 +411,8 @@ describe('run.js: what ended on another computer', () => {
     const red = here.run(['test/a.test.js', 'test/f.test.js'], { env });
     assert.match(totalsOf(red.output), /^1 passed, 2 failed \(/, `a dies and f is red, got: ${red.output}`);
     fs.rmSync(path.join(here.root, 'dies'));
-    const kept = JSON.parse(fs.readFileSync(path.join(timesIn(account), 'timed.json'), 'utf8'));
-    assert.deepStrictEqual(['a', 'b', 'c', 'e', 'f', 'g'].filter((name) => !Number.isFinite(kept[`test/${name}.test.js`])), [], 'each time stays a number of its own, as an older runner reads it');
+    const kept = keptIn(account, 'timed');
+    assert.deepStrictEqual(['a', 'b', 'c', 'e', 'f', 'g'].filter((name) => !(`test/${name}.test.js` in kept)), [], 'each time stays a number of its own, as an older runner reads it');
 
     const file = takenIn(here, text);
     const { code, output, ran, said } = runHere(here, file, { env });
@@ -424,7 +440,7 @@ describe('run.js: what ended on another computer', () => {
     const file = 'test/a.test.js';
     const [here, there] = [mkTmp('runner-here-'), mkTmp('runner-there-')].map((root) => ({ root, filter: null }));
     const theirs = begun({ id: ID, root: there.root, part: WHOLE });
-    doneSuites(theirs, there).note('suite', file, 'skips', ['parks']);
+    doneSuites(theirs, there).note('suite', file, 'skips', { cases: ['parks'] });
     const ours = takenIn(here, fs.readFileSync(theirs, 'utf8'));
     assert.deepStrictEqual([1, 2].map(() => doneSuites(ours, here).casesOf(file)), [['parks'], null], 'the two calls');
     assert.strictEqual(calledAlike(ours), true);
@@ -440,6 +456,120 @@ describe('run.js: what ended on another computer', () => {
       assert.strictEqual(readHead(file).id, id, `${what}: the head's id`);
       assert.strictEqual(addRun(file, given), null, what);
       assert.strictEqual(fs.readFileSync(file, 'utf8'), before, `${what}: the file`);
+    }
+  });
+});
+
+describe('run.js: the times a run keeps of what ended on another computer', () => {
+  const [A, B, C] = ['a', 'b', 'c'].map((name) => `test/${name}.test.js`);
+  const TIMED = { 'package.json': { name: 'timed', private: true } };
+
+  // What this computer kept of each before.
+  const BEFORE = 900000;
+
+  describe('a and b are green there and c is red, so c alone runs here, whole', () => {
+    let here;
+    let text;
+    before(() => {
+      const computers = twoComputers({
+        ...TIMED, [A]: says('a'), [B]: says('b'), [C]: says('c', "assert.ok(!seen('there') && !process.env.WORKKIT_CASE_RED, 'breaks');"),
+      });
+      here = computers.here;
+      text = runThere(computers.there).text;
+    });
+    /** The times kept once this computer went on from what `from` tells, c green here unless `isRed`. */
+    const keptAfter = (from, { isRed = false } = {}) => {
+      const account = accountKeeping({ [A]: BEFORE, [B]: BEFORE, [C]: BEFORE });
+      const { code, output, ran, said } = runHere(here, takenIn(here, from), { env: { ...onAccount(account), ...(isRed ? { WORKKIT_CASE_RED: '1' } : {}) } });
+      assert.deepStrictEqual([code, ran, said], [isRed ? 1 : 0, ['c'], leftOut(2, 0)], `c alone, got: ${output}`);
+      return keptIn(account, 'timed');
+    };
+
+    test('case 59: of a and b the times from there are kept, and of c its own', () => {
+      const { [C]: own, ...others } = keptAfter(asTook(text, { [A]: 200000, [B]: 300000, [C]: 400000 }));
+      assert.deepStrictEqual(others, { [A]: 200000, [B]: 300000 });
+      assert.ok(own > 0 && ![BEFORE, 400000].includes(own), `c: ${own}`);
+    });
+
+    test('c is red here too: it keeps the time it had before, neither that of there nor that of here', () => {
+      const kept = keptAfter(asTook(text, { [A]: 200000, [B]: 300000, [C]: 400000 }), { isRed: true });
+      assert.deepStrictEqual(kept, { [A]: 200000, [B]: 300000, [C]: BEFORE });
+    });
+
+    test('case 63: from an older runner, whose lines tell no time, the run ends the same, and the kept times of a and b stand', () => {
+      const { [C]: own, ...others } = keptAfter(changed(text, ({ ms, ...line }) => line));
+      assert.deepStrictEqual(others, { [A]: BEFORE, [B]: BEFORE });
+      assert.ok(own > 0 && own !== BEFORE, `c: ${own}`);
+    });
+  });
+
+  test('case 59: a workspace package that was green there does not start here, and its time from there is kept beside the root\'s own suite\'s, and that of its suite in its own file', { skip: skipWithoutNpm() }, () => {
+    const X = 'test/x.test.js';
+    const { here, there } = twoComputers({
+      'package.json': { ...ROOT['package.json'], ...TIMED['package.json'] }, [A]: says('a'), ...packageOf('p', { x: says('x', '', UP) }),
+    });
+    const bins = [coreBin()];
+    const text = asTook(runThere(there, { calls: [{ bins }] }).text, { [A]: 200000, 'packages/p': 300000, [X]: 400000 });
+    const account = accountKeeping({ [A]: BEFORE, 'packages/p': BEFORE });
+    const { code, output, ran, said } = runHere(here, takenIn(here, text), { bins, env: onAccount(account) });
+    assert.deepStrictEqual([code, ran, said], [0, [], leftOut(1, 1)], `nothing runs here, got: ${output}`);
+    assert.deepStrictEqual([keptIn(account, 'timed'), keptIn(account, 'p')], [{ [A]: 200000, 'packages/p': 300000 }, { [X]: 400000 }]);
+  });
+
+  test('case 60: a workspace package that ends red keeps the time it had before, and the green one beside it takes the new one: in a run of this computer alone, and after one there where they ended the same', { skip: skipWithoutNpm() }, () => {
+    const [P, Q] = ['packages/p', 'packages/q'];
+    const { here, there } = twoComputers({
+      'package.json': { ...ROOT['package.json'], ...TIMED['package.json'] },
+      ...packageOf('p', { x: says('x', "assert.fail('breaks');", UP) }),
+      ...packageOf('q', { y: says('y', '', UP) }),
+    });
+    const bins = [coreBin()];
+    const accounts = [1, 2].map(() => accountKeeping({ [P]: BEFORE, [Q]: BEFORE }));
+
+    const alone = here.run([], { bins, env: onAccount(accounts[0]) });
+    assert.strictEqual(alone.code, 1, `p is red here, got: ${alone.output}`);
+    const { [Q]: own, ...red } = keptIn(accounts[0], 'timed');
+    assert.deepStrictEqual(red, { [P]: BEFORE }, 'the red one, in the run here alone');
+    assert.ok(own > 0 && own <= SPAWN_TIMEOUT, `the green one: ${own}`);
+
+    const text = asTook(runThere(there, { calls: [{ bins }] }).text, { [P]: 300000, [Q]: 400000 });
+    const { code, output, ran, said } = runHere(here, takenIn(here, text), { bins, env: onAccount(accounts[1]) });
+    assert.deepStrictEqual([code, ran, said], [1, ['x'], leftOut(0, 1)], `p alone runs again, got: ${output}`);
+    assert.deepStrictEqual(keptIn(accounts[1], 'timed'), { [P]: BEFORE, [Q]: 400000 }, 'both, after the run there');
+  });
+
+  // Each start and end there is a minute after the one before it, and the session began long before the first.
+  test('case 61: the time addRun answers of a run there goes from its runner\'s first start to its last end, so what the session did before its tests does not count', () => {
+    const { here, there } = twoComputers({ ...TIMED, [A]: says('a'), 'inner/package.json': { name: 'inner', private: true }, [`inner/${B}`]: says('b', '', '../') });
+    const { text } = runThere(there, { calls: [{}, { cwd: 'inner' }] });
+    let minutes = 1000;
+    const dated = changed(text, (line) => {
+      if (line.run) return { ...line, run: 1 };
+      return line.at ? { ...line, at: ++minutes * 60000 } : line;
+    });
+    assert.strictEqual(minutes, 1004, `two starts and two ends, got: ${text}`);
+    const { green, ms } = addRun(begun({ id: ID, root: here.root }), dated);
+    assert.deepStrictEqual([green, ms], [2, 180000]);
+  });
+
+  // A count taken from there would hide the case only this computer has from the second run, or start b whole.
+  test('case 64: a has a case fewer there than its last whole run here counted, and b a skipped one: a runs whole here and b\'s skipped case alone, and the same again when the next run comes back the same', () => {
+    const { here, there } = twoComputers({
+      ...TIMED,
+      [A]: suiteOf(caseOf('a1'), notThere(caseOf('a2'))),
+      [B]: suiteOf(caseOf('b1'), caseOf('b2', { skip: skippedThere() })),
+    });
+    const text = asTook(runThere(there).text, { [A]: 200000, [B]: 300000 });
+    const account = mkTmp('runner-account-');
+    const env = onAccount(account);
+    const counted = here.run([], { env });
+    assert.strictEqual(counted.code, 0, `the run that counts them: exit 0, got: ${counted.output}`);
+    for (const which of ['the first run', 'the second']) {
+      const { code, output, ran } = runHere(here, takenIn(here, text), { env });
+      assert.deepStrictEqual([code, ran], [0, ['a1', 'a2', 'b2']], `${which}, got: ${output}`);
+      assert.deepStrictEqual(linesOf(output).filter((line) => line.endsWith('so the whole file runs')), [unevenThere(A, 1, 2)], `${which}: a's line alone, got: ${output}`);
+      const kept = keptIn(account, 'timed');
+      assert.ok(kept[A] > 0 && kept[A] <= SPAWN_TIMEOUT && isAddedTo(kept[B], 300000), `${which}: a's own time, and b's from there with that of its case here, got: ${JSON.stringify(kept)}`);
     }
   });
 });

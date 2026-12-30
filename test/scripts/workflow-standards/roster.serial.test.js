@@ -54,7 +54,7 @@ describe('standards.js: the roster', () => {
     cleanup(repo); cleanup(home); cleanup(stub.dir);
   });
 
-  test('sessions opening at once in several repos all end registered', async () => {
+  test('heals going at once in several repos all end registered', async () => {
     // The roster edit is a whole-file read-modify-write, so without the mutex the
     // last writer wins. Three heals race on one user settings file alongside
     // home.js's `set-slug`, its other writer, and the claude home below exists so

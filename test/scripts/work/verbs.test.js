@@ -1,7 +1,7 @@
 // Tests for `workkit work show`, `workkit work new <work>` and `workkit work take <work>`, run whole from the repo with the chat's
 // session id: `show` lists each work folder with its holder and first Active line, a hold over a day old released; `new` seeds the
 // folder's session.md from the template and the chat holds it, refusing a folder whose session.md is there or a name off the rule;
-// `take` moves a folder another chat holds to this one; either releases the chat's own folder first, deleting it when empty. A repo
+// `take` moves a folder another chat holds to this one, and names the notes to read first; either releases the chat's own folder first, deleting it when empty. A repo
 // whose settings file does not parse is refused with its fault. A batch verb of a chat holding none says how to hold one, and that
 // way works. The rule's own table: test/hooks/work.test.js.
 
@@ -129,6 +129,20 @@ describe('workkit work take', () => {
     assert.deepStrictEqual([stateTree(w), w.marker(A)], [tree, null], 'nothing made, no marker');
   });
 
+  test('take harness, its session.md holding text: the last line names that file as the one to read first; taken again, or docs holding only the seed: no such line', () => {
+    const w = mkWorkWorld({ folders: { harness: { session: sessionDoc('#12: the harness hooks, mid-build') }, docs: {} } });
+    const took = w.work(['take', 'harness'], { session: A });
+    assert.strictEqual(took.code, 0, `take harness exits 0 (${said(took)})`);
+    const last = took.out.trim().split('\n').pop();
+    assert.ok(last.includes(`${w.kitFolder('harness')}/session.md`), `the last line names the file (${said(took)})`);
+    assert.match(last, /\bfirst\b/, `as the one to read first (${said(took)})`);
+    for (const [what, work] of [['a folder it holds already', 'harness'], ['a folder holding only the seed', 'docs']]) {
+      const res = w.work(['take', work], { session: A });
+      assert.strictEqual(res.code, 0, `${what}: take exits 0 (${said(res)})`);
+      assert.doesNotMatch(res.out, /session\.md/, `${what}: no file to read (${said(res)})`);
+    }
+  });
+
   test('take harness while another chat holds it: this chat holds it, and the other chat\'s marker reads held: false', () => {
     const w = mkWorkWorld({ folders: { harness: { session: sessionDoc('#12: the harness hooks, mid-build') } } });
     w.mark(B, 'harness', true);
@@ -165,13 +179,14 @@ describe('workkit work take', () => {
 });
 
 describe('workkit batch by a chat holding no work folder', () => {
-  test('batch show refuses with the no-folder line; after the take it names, workkit work take docs, batch show runs', () => {
+  test('batch show refuses with the no-folder line; after the take it names, workkit work take docs, the chat holds docs and batch show runs', () => {
     const w = mkWorkWorld({ folders: { docs: { session: sessionDoc('#30: the docs pass') } } });
     const refused = w.batch(['show'], { session: A });
     assert.notStrictEqual(refused.code, 0, `show is refused (${said(refused)})`);
     assert.ok(`${refused.out}\n${refused.err}`.includes(mods('work').NO_FOLDER), `the no-folder line (${said(refused)})`);
     const took = w.work(['take', 'docs'], { session: A });
     assert.strictEqual(took.code, 0, `take docs exits 0 (${said(took)})`);
+    assert.strictEqual(heldBy(w, A), 'docs', 'the chat holds docs');
     const shown = w.batch(['show'], { session: A });
     assert.strictEqual(shown.code, 0, `show exits 0 holding docs (${said(shown)})`);
   });

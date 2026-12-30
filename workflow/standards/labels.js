@@ -249,7 +249,7 @@ const syncPublicLabels = (run) => {
 };
 
 /**
- * The session-start sweep: every open linked issue's status mirrored onto its
+ * The heal's sweep: every open linked issue's status mirrored onto its
  * public issue (public/mirror.js --all). A failed mirror is a warning, never a
  * failed heal.
  * @param {{root: string, publicRepo?: string, labels?: object[]|null}} run

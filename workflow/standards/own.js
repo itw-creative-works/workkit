@@ -154,7 +154,7 @@ const goingIn = async (root) => {
 
 const yoursOnce = (when) => `this repo is yours, and workkit sets itself up here once ${when}; there is nothing to run or ask.`;
 
-/** The session-start line in place of the offer, for his repo while <going> (goingIn's answer) is going in it. */
+/** The first message's line in place of the offer, for his repo while <going> (goingIn's answer) is going in it. */
 const waitLine = (going) => yoursOnce(`${going} in it ends`);
 
 // What a setup waits for in the repo: its first file, else what is going in it.

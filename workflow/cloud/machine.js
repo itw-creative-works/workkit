@@ -2,9 +2,9 @@
  * workflow/cloud/machine.js: the machine a part of a test run is tested on, a
  * cloud session's, made to work as the kit's CI does: ci.yml's own steps, the
  * Node version, the ordinary user, and the environment the steps run in
- * (docs/tests.md § A run in the cloud). session.js uses it there, and the
- * sender asks `nodeFor` which Node to name.
- * Usage: const { stepsOf, gitSetupOf, nodeFor, envAfter, ordinaryUser, handTo, emptyFile, nodeBin, stepEnv } = require('./machine');
+ * (docs/tests.md § A run in the cloud). session.js uses it there, the sender
+ * asks `nodeFor` which Node to name, and CI's test step reads its part by `partIn`.
+ * Usage: const { stepsOf, partIn, gitSetupOf, nodeFor, envAfter, ordinaryUser, handTo, emptyFile, nodeBin, stepEnv } = require('./machine');
  */
 
 const fs = require('fs');
@@ -39,8 +39,9 @@ const hasNodeProxy = (version) => compareVersions(version, version.startsWith('2
 // npm's registry holds each Node release as this package; nodejs.org is closed to such a machine.
 const NODE_PACKAGE = 'node-linux-x64';
 
-// ci.yml's step that picks the Node, after which every kit script is a step of the session's too.
+// ci.yml's step that picks the Node and its tests: every kit script after the first, up to the second, is a step of the session's too.
 const NODE_STEP = 'ci-node-version.js';
+const TEST_STEP = 'ci-test.js';
 
 // One start of a kit script in a `run:` line: its file, then its plain words.
 const KIT_CALL = /"\$RUNNER_TEMP\/workkit-kit\/\.github\/scripts\/([\w-]+\.js)"((?: [\w-]+)*)/g;
@@ -51,16 +52,26 @@ const suiteRuns = (ciText) => checksLeaves(ciText).map(splitLeaf)
   .map(({ value }) => value);
 
 /**
- * The steps a session runs: every kit script ci.yml's `suite` job starts after the Node is picked, in its order.
+ * The steps a session runs: every kit script ci.yml's `suite` job starts after the Node is picked, in its order, the tests the last.
  * @param {string} ciText ci.yml's text
  * @returns {string[]} each a script under .github/scripts/ and its words, `ci-hooks.js beforeInstall`
- * @throws {Error} a ci.yml with no such step, so a changed one is never read as nothing to run
+ * @throws {Error} a ci.yml with no tests after that step, so a changed one is never read as nothing to run
  */
 const stepsOf = (ciText) => {
   const calls = suiteRuns(ciText).flatMap((run) => [...run.matchAll(KIT_CALL)].map(([, script, words]) => `${script}${words}`));
-  const at = calls.indexOf(NODE_STEP);
-  if (at === -1 || at === calls.length - 1) throw new Error(`ci.yml's suite job starts no kit script after ${NODE_STEP}`);
-  return calls.slice(at + 1);
+  const [node, tests] = [NODE_STEP, TEST_STEP].map((step) => calls.indexOf(step));
+  if (node === -1 || tests < node) throw new Error(`ci.yml's suite job starts no ${TEST_STEP} after ${NODE_STEP}`);
+  return calls.slice(node + 1, tests + 1);
+};
+
+/**
+ * The part of a test run two numbers name, as a session and a leg of ci.yml's `suite` job are handed theirs.
+ * @param {string|undefined} words `2/3`, the first part 1
+ * @returns {{index: number, of: number}|null} null for words of another shape
+ */
+const partIn = (words) => {
+  const [, index, of] = (/^([1-9]\d*)\/([1-9]\d*)$/.exec(words ?? '') ?? []).map(Number);
+  return index <= of ? { index, of } : null;
 };
 
 /**
@@ -235,5 +246,5 @@ const stepEnv = (user, version, bin, temp) => ({
 });
 
 module.exports = {
-  stepsOf, gitSetupOf, nodeFor, envAfter, ordinaryUser, handTo, emptyFile, nodeBin, javaHomes, stepEnv,
+  stepsOf, partIn, gitSetupOf, nodeFor, envAfter, ordinaryUser, handTo, emptyFile, nodeBin, javaHomes, stepEnv,
 };

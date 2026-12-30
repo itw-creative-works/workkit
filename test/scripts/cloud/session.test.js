@@ -147,14 +147,21 @@ const notHere = () => {
 const NO_SESSION = notHere() || skipWithoutNpm();
 
 describe('cloud session: its steps', () => {
+  const ci = fs.readFileSync(path.join(KIT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const today = ['ci-hooks.js beforeInstall', 'ci-install.js', 'ci-hooks.js afterInstall', 'ci-test.js'];
+  const ONE_MORE = '      - name: One more\n        run: |\n          sfw "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-more.js" one two\n';
+
   test('they are the kit scripts the suite job of ci.yml starts after ci-node-version.js, in its order, one put between them included', () => {
     const { stepsOf } = machine();
-    const ci = fs.readFileSync(path.join(KIT, '.github', 'workflows', 'ci.yml'), 'utf8');
-    const today = ['ci-hooks.js beforeInstall', 'ci-install.js', 'ci-hooks.js afterInstall', 'ci-test.js'];
     assert.deepStrictEqual(stepsOf(ci), today, 'the steps of today');
     const install = '      - name: Install dependencies\n';
-    const more = ci.split(install).join(`      - name: One more\n        run: |\n          sfw "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-more.js" one two\n${install}`);
-    assert.deepStrictEqual(stepsOf(more), [today[0], 'ci-more.js one two', ...today.slice(1)], 'a step the workflow gained');
+    assert.deepStrictEqual(stepsOf(ci.split(install).join(`${ONE_MORE}${install}`)), [today[0], 'ci-more.js one two', ...today.slice(1)], 'a step the workflow gained');
+  });
+
+  test('case 15: they end with the tests, so a kit script the suite job starts after them is GitHub\'s alone', () => {
+    const tests = '/.github/scripts/ci-test.js"\n';
+    assert.strictEqual(ci.split(tests).length, 2, 'ci.yml starts the tests once');
+    assert.deepStrictEqual(machine().stepsOf(ci.split(tests).join(`${tests}${ONE_MORE}`)), today);
   });
 });
 

@@ -1,6 +1,6 @@
 /**
  * hooks/mods/state-check.js: docs:state-check's announcement of the upkeep a
- * repo owes at session start: open status:inbox issues, open issues out of
+ * repo owes at a chat's first message: open status:inbox issues, open issues out of
  * the issue format, a non-empty capture file, a repo CLAUDE.md, an AGENTS.md
  * past its budget (docs/hooks.md § docs:state-check).
  */
@@ -17,11 +17,11 @@ import { plural, rowsOf } from './text.js';
 /** The close of every nudge whose fix is mechanical: the agent makes it, never asks. */
 export const FIX_NOW = "Make this fix now, in this session, without asking; it rides the session's next commit like any small fix found on the way.";
 
-// How long what the session start read of GitHub stands for its folder, in ms.
+// How long what a chat's first message read of GitHub stands for its folder, in ms.
 const CACHE_MS = 30 * 60 * 1000;
 
 /**
- * The folder the session start's inbox counts are cached in, one file per session folder:
+ * The folder the inbox counts are cached in, one file per session folder:
  * WORKKIT_STATE_CHECK_CACHE, else <home>/.claude/logs/state-check.
  * @param {object} env the variables the module read
  * @returns {string}
@@ -46,7 +46,7 @@ const changesInbox = (line) => onIssue(line)
 
 /**
  * docs:state-check on the chain after a Bash call: a gh journal line that changes an inbox
- * count (changesInbox) empties every cached count, so the next session start asks GitHub again
+ * count (changesInbox) empties every cached count, so the next chat's first message asks GitHub again
  * rather than say a count triage drained. It never blocks and adds no context.
  * @param {object} facts the chain's facts after a Bash call (bashFacts in facts.js): `lines`, `env`, `list`, `write`
  * @returns {Promise<null>}
@@ -72,7 +72,7 @@ export function inboxCount(stdout) {
 
 /**
  * The announcement, or null when all is current.
- * @param {object} facts what the session start found in its directory
+ * @param {object} facts what stateCheckGather found in the session's directory
  * @param {string} facts.cwd the session's directory
  * @param {number} [facts.inbox] open status:inbox issues
  * @param {string|null} [facts.format] the line of the open issues out of the issue format (lookLine in format-look.js)
@@ -138,20 +138,22 @@ async function inboxOf(io, env, cwd) {
 }
 
 // The look's line on the open issues changed last (`lookLine`), read once per folder in CACHE_MS. The mark goes down before
-// the read, so a chat started meanwhile is told nothing; a read with no answer empties it, so the next start asks again.
-async function lookOf(io, env, cwd, lookLine) {
+// the read, so a chat first written in meanwhile is told nothing. A read with no answer empties it, so the next chat asks
+// again, and so does his interrupt, one during the count beside it (`inbox`) too, since that drops the step's whole answer.
+async function lookOf(io, env, cwd, lookLine, inbox) {
   const mark = `${lookDir(env)}/${await io.sha1(cwd)}`;
   if (await freshText(io, mark)) return null;
   await io.write(mark, 'looked');
   const ran = await io.run(changedIssuesArgv(await repoSlug(cwd, io.run)), { cwd, timeoutMs: GH_TIMEOUT_MS });
   const issues = ran.exitCode === 0 ? parseJson(ran.stdout) : null;
-  if (Array.isArray(issues)) return lookLine(issues);
+  await inbox;
+  if (Array.isArray(issues) && !io.signal?.aborted) return lookLine(issues);
   await io.write(mark, '');
   return null;
 }
 
 /**
- * The session start's step: the announcement's facts gathered, asked only for an opted-in folder, so a repo holds it.
+ * The start's step: the announcement's facts gathered, asked only for an opted-in folder, so a repo holds it.
  * @param {object} io the engine calls register.js hands over (`ioOf`)
  * @param {object} env the variables the module read
  * @param {string|undefined} cwd the session's directory
@@ -161,12 +163,13 @@ async function lookOf(io, env, cwd, lookLine) {
  */
 export async function stateCheckGather(io, env, cwd, lookLine) {
   if (!cwd) return null;
-  const look = lookOf(io, env, cwd, lookLine).catch((err) => {
+  const count = inboxOf(io, env, cwd);
+  const look = lookOf(io, env, cwd, lookLine, count).catch((err) => {
     io.debug(`docs:state-check: the look for issues out of the format failed: ${err.message}`);
     return null;
   });
   const [inbox, format, capture, claude, agents] = await Promise.all([
-    inboxOf(io, env, cwd), look, io.read(`${cwd}/.workkit/capture.md`), io.read(`${cwd}/CLAUDE.md`), io.read(`${cwd}/AGENTS.md`),
+    count, look, io.read(`${cwd}/.workkit/capture.md`), io.read(`${cwd}/CLAUDE.md`), io.read(`${cwd}/AGENTS.md`),
   ]);
   const here = claude === null ? null : await io.real(cwd);
   const isUserClaude = here !== null && here === (await io.real(`${homeOf(env)}/.claude`));

@@ -61,12 +61,12 @@ export function captureGuardVerdict({ tool, input, cwd, markerAgeS, route }) {
   if (!target) return null;
   if (triageGoing(markerAgeS)) return null;
   if (target.mode === 'bash') {
-    return { deny: `capture-guard: BLOCKED this command: it names ${CAPTURE_PATH}, the owner's capture surface, and no triage run is going. A read, a count and a write of it are the triage drain's alone; the session-start line already says whether it has entries.\nRun the workkit:triage skill, which records the marker this guard checks. Adding entries is never the agent's at all: ${route.charAt(0).toLowerCase()}${route.slice(1)}` };
+    return { deny: `capture-guard: BLOCKED this command: it names ${CAPTURE_PATH}, the owner's capture surface, and no triage run is going. A read, a count and a write of it are the triage drain's alone; the line at the chat's first message already says whether it has entries.\nRun the workkit:triage skill, which records the marker this guard checks. Adding entries is never the agent's at all: ${route.charAt(0).toLowerCase()}${route.slice(1)}` };
   }
   if (target.mode === 'write') {
     return { deny: `capture-guard: BLOCKED rewriting ${CAPTURE_PATH}: its entries are cleared only by the triage drain, and no drain is running.\nRun the workkit:triage skill, which records the marker this guard checks, and clear it there. Adding entries is never the agent's at all: ${route.charAt(0).toLowerCase()}${route.slice(1)}` };
   }
-  return { deny: `capture-guard: BLOCKED reading ${CAPTURE_PATH}: it is the owner's capture surface, and its contents are read only during a triage run.\nRun the workkit:triage skill, which records the marker this guard checks, and read it there; the session-start line already says whether it has entries.` };
+  return { deny: `capture-guard: BLOCKED reading ${CAPTURE_PATH}: it is the owner's capture surface, and its contents are read only during a triage run.\nRun the workkit:triage skill, which records the marker this guard checks, and read it there; the line at the chat's first message already says whether it has entries.` };
 }
 
 // The path made absolute: the tilde and HOME forms through HOME, a relative

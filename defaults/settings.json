@@ -12,7 +12,7 @@
     "cloud": {
       "provider": "claude",
       "when": "never",
-      "minutes": 2,
+      "minutes": 5,
       "load": 2,
       "parts": 8,
       "maxPerHour": 30

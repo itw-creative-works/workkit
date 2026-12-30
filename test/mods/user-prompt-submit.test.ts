@@ -6,6 +6,7 @@
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, contextOf, passRequests, kitLogs, managerStop, readerReply, row, HOME, REPO, SID, MODELS, OPTED_IN, OPTED_OUT, UNANSWERED, stopNotesKey } from '../lib/mod-world.ts'
 import { heldFolder } from '../lib/mod-batch.ts'
+import { turns } from '../lib/mod-clock.ts'
 import { PASS_FILES, heldLines } from '../lib/mod-passes.ts'
 import { FORM, formIn } from '../lib/mod-format.ts'
 import { HEARD_RULE } from '../../hooks/mods/owner-reader.js'
@@ -14,6 +15,9 @@ const prompt = ($: any, text: string | undefined, extra: any = {}) => $.classic.
   ...(text === undefined ? {} : { prompt: text }), session_id: SID, cwd: REPO, ...extra,
 })
 const sessionStart = ($: any, extra: any = {}) => $.classic.SessionStart({ source: 'startup', session_id: SID, cwd: REPO, ...extra })
+// SID's opening, over once its stamp of the loaded files is kept, which the start itself does not wait for.
+const STAMP = `workkit:${SID}:reload-guard`
+const opened = async ($: any, w: any) => (await Promise.all([sessionStart($), w.stored(STAMP)]))[0]
 const GATED = ['manager:profile', 'docs:checkpoint', 'workflow:feature', 'workflow:pass']
 const REMINDERS = 'compact the chat, then work on #12\npass'
 const LINE = '[Issue work detected: load the workkit:feature skill before working the issue.]'
@@ -54,7 +58,7 @@ describe('classic.UserPromptSubmit: the Contract cases', () => {
 
   test('an opted-in repo: the contexts arrive in the order profile, reload-guard, checkpoint, feature, pass, each line reading run', async ($, on) => {
     const w = mkWorld(on, { model: MODELS.fable })
-    await sessionStart($)
+    await opened($, w)
     w.touchKit('agents/scout.md', '# scout\n')
     const text = contextOf(await prompt($, REMINDERS))
     const at = [
@@ -542,8 +546,9 @@ describe('classic.UserPromptSubmit: a repo by the name he says', () => {
     })
 
     test('case 31: a chat whose project is one repo and whose shell stands in acme-web: "81 fix" on a finding in its own repo changes no pass, and on one in acme-web opens one there', async ($, on) => {
-      const w = mkNamed(on, yesToEach, { [REPO]: 'acme/repo' }, { repos: { [REPO]: OPTED_IN, '/w/acme-web': OPTED_IN } })
-      // The start whose crew record holds the chat's project.
+      // The chat's project is read from its crew record, which the first prompt's own steps write, here slowly.
+      const holds = (what: any) => (String(what).endsWith('/claude-crew-record/sess_1') ? turns(20) : undefined)
+      const w = mkNamed(on, yesToEach, { [REPO]: 'acme/repo' }, { repos: { [REPO]: OPTED_IN, '/w/acme-web': OPTED_IN }, holds })
       const transcript = { transcript_path: `${HOME}/transcripts/sess-1.jsonl` }
       await sessionStart($, transcript)
       const there = async (repo: string) => {
@@ -984,14 +989,14 @@ describe('classic.UserPromptSubmit: workflow:feature markers (workflow-feature s
 describe('classic.SessionStart + UserPromptSubmit: workflow:reload-guard (reload-guard suite)', () => {
   const stamped = async ($: any, on: any, opts: any = {}) => {
     const w = mkWorld(on, opts)
-    await sessionStart($)
+    await opened($, w)
     return w
   }
 
-  test('SessionStart writes the stamp and says nothing', async ($, on) => {
-    const w = mkWorld(on, { files: heldFolder(REPO) })
-    expect(contextOf(await sessionStart($))).toBe('')
-    expect(w.sessionKeys(SID).length).toBeGreaterThan(0)
+  test('SessionStart writes the stamp, the plugins\' texts left for the first prompt, and says nothing', async ($, on) => {
+    const w = mkWorld(on)
+    expect(contextOf(await opened($, w))).toBe('')
+    expect(w.store.get(STAMP)).toEqual({ stamp: expect.any(String) })
   })
 
   test('a second SessionStart re-stamps the current state', async ($, on) => {
@@ -1092,17 +1097,18 @@ describe('classic.SessionStart + UserPromptSubmit: workflow:reload-guard\'s plug
   const manifest = (name: string, version: string) => JSON.stringify({ name, version })
   const RESTART = 'restart to load it'
   const restartLogs = (w: any) => kitLogs(w).filter((l: string) => l.includes(RESTART))
+  // Each git describe run in `folder`, by what it asked for: the release at the opening (`HEAD@{...}`) or the one now.
   const describedIn = (w: any, folder: string) => w.calls.filter((c: any) => c.argv[0].split('/').pop() === 'git' && c.argv.includes('describe')
-    && (c.init.cwd === folder || c.argv[c.argv.indexOf('-C') + 1] === folder)).length
+    && (c.init.cwd === folder || c.argv[c.argv.indexOf('-C') + 1] === folder)).map((c: any) => (c.argv.some((a: string) => a.startsWith('HEAD@{')) ? 'opening' : 'now')).sort()
 
   test('a plugin folder whose checkout moves from v1.0.0 to v1.1.0: the next prompt tells it in its context and one owner line, the prompt after says nothing', async ($, on) => {
-    const tags = { [HARNESS]: 'v1.0.0' }
     const w = mkWorld(on, {
-      env: { CLAUDE_CODE_PLUGIN_DIRS: HARNESS }, repos: { [REPO]: OPTED_IN, [HARNESS]: null }, tags,
+      env: { CLAUDE_CODE_PLUGIN_DIRS: HARNESS }, repos: { [REPO]: OPTED_IN, [HARNESS]: null }, tags: { [HARNESS]: 'v1.0.0' },
       files: { [`${HARNESS}/.claude-plugin/plugin.json`]: manifest('harness', '1.0.0') },
     })
-    await sessionStart($)
-    tags[HARNESS] = 'v1.1.0'
+    await opened($, w)
+    w.passes(60_000)
+    w.release(HARNESS, 'v1.1.0')
     const line = 'harness updated from 1.0.0, v1.0.0 to 1.0.0, v1.1.0 since this session started: restart to load it.'
     expect(contextOf(await prompt($, 'hello'))).toContain(line)
     expect(restartLogs(w)).toHaveLength(1)
@@ -1113,7 +1119,7 @@ describe('classic.SessionStart + UserPromptSubmit: workflow:reload-guard\'s plug
 
   test('an installed plugin with no checkout whose recorded version moves: the next prompt tells it', async ($, on) => {
     const w = mkWorld(on, { dirs: [MARKET], files: { [INSTALLED]: installed({ omega: '1.0.0' }), [MARKETS]: markets } })
-    await sessionStart($)
+    await opened($, w)
     w.files.set(INSTALLED, installed({ omega: '1.1.0' }))
     expect(contextOf(await prompt($, 'hello'))).toContain('omega updated from 1.0.0 to 1.1.0 since this session started: restart to load it.')
   })
@@ -1124,23 +1130,22 @@ describe('classic.SessionStart + UserPromptSubmit: workflow:reload-guard\'s plug
       env: { CLAUDE_CODE_PLUGIN_DIRS: dev }, dirs: [MARKET, dev],
       files: { [INSTALLED]: installed({ omega: '1.0.0' }), [MARKETS]: markets },
     })
-    await sessionStart($)
+    await opened($, w)
     w.files.set(INSTALLED, installed({}))
     w.files.set(`${dev}/.claude-plugin/plugin.json`, manifest('omega', '2.0.0'))
     expect(contextOf(await prompt($, 'hello'))).toContain('omega updated from 1.0.0 to 2.0.0 since this session started: restart to load it.')
   })
 
-  test('two plugins from one marketplace folder: each prompt runs one git describe there', async ($, on) => {
+  test('two plugins from one marketplace folder: the first prompt runs one git describe there for the opening and one for now, the next prompt one', async ($, on) => {
     const w = mkWorld(on, {
       repos: { [REPO]: OPTED_IN, [MARKET]: null }, tags: { [MARKET]: 'v1.0.0' },
       files: { [INSTALLED]: installed({ omega: '1.0.0', atlas: '2.0.0' }), [MARKETS]: markets },
     })
     await sessionStart($)
-    for (const _ of [1, 2]) {
-      const before = describedIn(w, MARKET)
-      await prompt($, 'hello')
-      expect(describedIn(w, MARKET) - before).toBe(1)
-    }
+    await prompt($, 'hello')
+    expect(describedIn(w, MARKET)).toEqual(['now', 'opening'])
+    await prompt($, 'hello')
+    expect(describedIn(w, MARKET)).toEqual(['now', 'now', 'opening'])
   })
 
   test('nothing changed: no plugin line in the context or the owner\'s log', async ($, on) => {

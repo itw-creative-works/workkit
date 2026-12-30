@@ -532,7 +532,7 @@ describe('goOn: a root run after one that ended red', () => {
         tree, seal: null, id: rest.head.id, root: w.repo, part: { index: 1, of: 1, times: {} },
       });
       const done = doneSuites(there, { root: w.repo, filter: null });
-      for (const [end, names] of Object.entries({ green, red })) for (const name of names) done.note('suite', name, end, []);
+      for (const [end, names] of Object.entries({ green, red })) for (const name of names) done.note('suite', name, end);
       assert.notStrictEqual(rest.take(fs.readFileSync(there, 'utf8')), null, 'the session\'s end is taken in');
       return then(rest, process.env.WORKKIT_TEST_DONE);
     });

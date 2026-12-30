@@ -30,7 +30,7 @@
       - it holds that work's `session.md` (§ Capture), its batch plan `batch.json` (written by `workkit batch` and the program the `workflow:batch` hook runs alone, under one lock), and any file a plugin beside the kit keeps per piece of work;
       - it also holds any scratch an agent makes for one job of that work, and each set-aside folder (a backup, a patch, the scripts that park and restore files) that work made, `.workkit/state/<work>/aside/<number>/`, the issue number alone; an agent whose chat holds no work folder takes one before it makes either;
       - a chat finds its folder through its work marker, in whichever repo the folder lives, and releases it when it ends; a hold its chat has not written for a day is released too, that chat gone;
-      - a `/clear` takes back the folder the cleared session named, a forked chat takes that of the chat it came from, and a new chat takes over the only released folder of its repo; a released folder holding nothing is deleted;
+      - a `/clear` takes back the folder the cleared session named, a forked chat takes that of the chat it came from, and a new chat holds none until its first edit or new issue; a released folder holding nothing is deleted;
       - no `session.md` or `batch.json` sits directly in `state/`;
     - the ship's progress `ship.json`.
     - The top of `state/` holds those two kinds alone: the work folders and `ship.json`.
@@ -98,7 +98,7 @@
     - `workkit state` in that folder then says `disabled`, and `workkit enable` writes `true` over the no and makes no repo; a chat's first file there may make one again (below). In a plain folder nobody declined, `state` says `nogit` and `enable` gets the "not a git repo" line.
 - **With `autoEnable` on, workkit sets itself up in every repo, unless its settings say `"enabled": false`.** It is `false` by default, and then nobody but those commands joins a repo.
   - The heal of a repo that has not answered writes the same committed yes `workkit enable` writes, then heals.
-    - `workflow:standards` runs that heal at session start and after a call that worked in the repo ([`hooks.md`](hooks.md) § `workflow:standards`); `workkit heal` and `workkit setup` in the repo do the same, with or without a terminal.
+    - `workflow:standards` runs that heal at a chat's first message and after a call that worked in the repo ([`hooks.md`](hooks.md) § `workflow:standards`); `workkit heal` and `workkit setup` in the repo do the same, with or without a terminal.
     - It commits nothing: the new files wait for the next commit.
   - It is read from the kit's defaults and `~/.workkit/settings.json` alone (`autoEnableOn` in `hooks/mods/settings.js`), so no repo's own file turns it on.
   - **Another person's repo is an early return from this setup alone** (`setUpAnswer` in `workflow/standards/own.js`): it keeps the offer, and workkit works there as anywhere once somebody runs `workkit enable` in it, or where it already carries the yes.
@@ -147,7 +147,7 @@
   - An array replaces rather than appends.
   - A layer that is absent or cannot be read adds nothing to the view. The standards heal warns while either file has a fault, naming it: not valid JSON, not a JSON object, or a file that does not open. A blank file, or one that holds `null`, has none.
   - Most readers then skip the broken layer; five do not:
-    - the session start names every fault, one `settings:` line each, so the manager tells the owner;
+    - a chat's first message brings every fault, one `settings:` line each, so the manager tells the owner;
     - the qa flip names every fault in the repo's own file and under `proof`;
     - the token client refuses a machine file that has a fault, or whose `identity` is set aside, rather than fall back to the hosted service;
     - the hooks run nothing from a repo file that is no JSON object, and a `hooks` set aside in any layer fails the event;
@@ -226,7 +226,7 @@
 - The user-level `~/.claude/CLAUDE.md` is out of scope: it is no repo file, and Claude Code documents no global `AGENTS.md`, so that pointer stays.
   - Claude Code reads that file in every folder, and in a repo below the home folder it reads `~/.claude/AGENTS.md` by itself too, so a pointer between the two loads the rules twice there.
   - The user's `claudeMdExcludes` setting leaves the second load out, with a pattern that fits that `AGENTS.md` by its full path: `**/<homes>/*/.claude/AGENTS.md`, where `<homes>` is `Users` on a Mac and on Windows, and `home` on Linux. `~` in it is not read.
-- `docs:state-check` names the fix at session start; making it stays the agent's.
+- `docs:state-check` names the fix at a chat's first message; making it stays the agent's.
 
 - A line lives in one of three homes, by how far it reaches: a work folder's `.workkit/state/<work>/session.md` holds that piece of work only; the repo's `AGENTS.md` and its `docs/<topic>.md` hold this repo, in every chat; the user's `~/.claude/AGENTS.md` holds every repo of that user.
   - Each write to one of them gets `docs:session-guard`'s reminder of what that file holds and where the other two kinds of line go; it never blocks.
@@ -235,7 +235,7 @@
   - It is the architectural overview; deep references live in `docs/<topic>.md` and AGENTS.md points at them.
   - The DENSITY half is the second budget: a markdown paragraph is one source line, so a line count alone passes a file carrying a book.
   - The unit is bytes, pinned there (`LC_ALL=C`) so one measurement holds on every machine.
-  - Both halves are enforced at write time by the `docs:board-guard` hook and announced at session start by `docs:state-check`, which read one set of limits.
+  - Both halves are enforced at write time by the `docs:board-guard` hook and announced at a chat's first message by `docs:state-check`, which read one set of limits.
 
 ## Labels: the universal state machine
 
@@ -614,7 +614,7 @@ flowchart TB
      - During a triage run its contents are read and the entries that landed somewhere are deleted.
    - The `safety:capture-guard` hook holds both directions:
      - the marker the `workkit:triage` skill records opens a Read, an Edit or Write, and a Bash command naming the file's path;
-     - outside a triage run a Bash command naming the path is refused, a count included, since the session-start line already says whether it has entries;
+     - outside a triage run a Bash command naming the path is refused, a count included, since the line at the chat's first message already says whether it has entries;
      - outside a triage run every write a Bash call makes there, `workkit note` included, is reported after the call (`safety:script-write`), since adding to it is never the agent's.
    - A finding an agent cannot file as an issue goes in chat, never here.
    - The engine's capture CLI (`workkit note "the thought"`) appends here from any shell.
@@ -661,8 +661,8 @@ flowchart TB
   - One file per piece of work, not per task and not per chat, so it is found and updated instead of rotting, and outlives the chat that wrote it.
 
 - Its one job is keeping the chat that holds the work on task across a compaction, a resume, a restart or a new chat.
-  - That is why it is READ BACK at every session start: the `docs:session` hook injects the file of the folder the chat holds on every source, silent when the file holds only its header.
-  - A chat holding no folder gets the repo's work folders instead; at its first edit or new issue it runs `workkit work show`, takes a released folder that fits or starts one, asking the owner nothing, and says which in one line (`safety:work-guard`).
+  - That is why it is READ BACK at a chat's first message, and at once after a compaction: the `docs:session` hook injects the file of the folder the chat holds on every source, silent when the file holds only its header.
+  - A chat holding no folder gets the repo's work folders instead; at its first edit or new issue it runs `workkit work show`, takes a released folder that fits or starts one, asking the owner nothing, and says which in one line (`safety:work-guard`). `workkit work take` then names this file as the one to read first.
   - It is a queue, not a journal, and not long-term storage.
   - Past 40 content lines the injection says so.
   - The `docs:session-guard` hook bounces the write itself: the same 40-line bar, plus a 350-character cap per bullet, each folder's file on its own.
@@ -706,7 +706,7 @@ flowchart TB
   - It is asked on this repo, on every repo this machine's roster knows as opted in and on the home repo. An issue on any other repo keeps that repo's own shape.
   - Every issue on the public repo paired with this one (§ Capture), linked to a private issue or not, takes its status, its close and an edit with no question asked: a stranger wrote its text, and the proof is on the private side.
   - The tower Board holds its own moves of a card to the same table, on the machine and in a published copy alike.
-  - An issue filed or changed outside a session, on GitHub's own page above all, always lands. The look at the next session start in that repo finds it (`docs:state-check`), and its next edit or flip asks.
+  - An issue filed or changed outside a session, on GitHub's own page above all, always lands. The look at the next chat's first message in that repo finds it (`docs:state-check`), and its next edit or flip asks.
 
 - **The fixed forms**, the same words every time:
   - nothing to reproduce: `Nothing to reproduce.`;
@@ -722,7 +722,7 @@ flowchart TB
   - Two titles have fixed first words, which the kit searches by: `polish: <surface>` (§ How big is one issue) and the ship's `review notes from the <version-or-commit> ship: findings not fixed` (`skills/ship/SKILL.md` step 3.2b).
 
 - **The rewrite**: an issue in another shape, a person's or an old one, is rewritten by a model before work on it starts.
-  - The triggers: the refused flip and the refused edit, whose message names what is missing, and the look at session start, which hands the chat at most five issues to rewrite at once, with no word of the owner's.
+  - The triggers: the refused flip and the refused edit, whose message names what is missing, and the look at a chat's first message, which hands the chat at most five issues to rewrite at once, with no word of the owner's.
   - The model already at work on the issue does it, so no code calls one:
     - an issue that needs a Spec: the spec pass's worker, whose draft is the whole issue (`skills/feature/SKILL.md` § 0a);
     - a small item: the agent making the flip, in triage or in the feature flow;
@@ -934,7 +934,7 @@ flowchart TB
   - An entry naming a kit skill, hook, agent or engine file reads the plugin's own checkout the same way.
   - An entry no checkout here owns stays local, with the skip named.
     - The reason: the home repo takes only what no repo on this machine owns.
-- Detection is automatic (the `docs:state-check` hook announces open `status:inbox` issues and a non-empty `.workkit/capture.md` at session start); filing stays deliberate. Full playbook: the `workkit:triage` skill.
+- Detection is automatic (the `docs:state-check` hook announces open `status:inbox` issues and a non-empty `.workkit/capture.md` at a chat's first message); filing stays deliberate. Full playbook: the `workkit:triage` skill.
   - The same hook hands the chat the open issues out of the issue format. Rewriting one is no triage: it moves no label and waits for no word (§ Issue anatomy, the rewrite).
 - **Every FULL drain includes the HQ pass** (a scoped run reads only its named issues).
   - After the local sources, triage lists the home repo's open `status:inbox` issues and routes them with the same table.
@@ -942,7 +942,7 @@ flowchart TB
   - No `site.repo`, or HQ unreachable: the pass names the skip; it is never silent.
   - There is no separate HQ command and no HQ session: this pass is how the nursery drains.
     - It needs only the network, never the clone.
-  - HQ's backlog has no session-start announcer either (the `docs:state-check` hook speaks for the cwd repo alone).
+  - HQ's backlog has no announcer in a chat either (the `docs:state-check` hook speaks for the cwd repo alone).
     - The tower Board and this pass are its two surfaces.
 
 ## Queue semantics
@@ -1211,11 +1211,11 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - There is no assumed folder layout anywhere, and no path outside them but one.
   - The one is the kit's cache folder, `~/.cache/workkit`: scratch, the run folders of `workkit prove`, `workkit proof red` and the ship's publish (when the folder differs from HEAD) under `proof/`, and the red-proof snapshots under `snapshot/` (`workflow/README.md`, `cacheDirOf` in `hooks/mods/log.js`).
     - And under `test-runs/` one small file per test run going on, by which they share the computer's workers ([`tests.md`](tests.md) § The kit's runner).
-    - And under `test-times/` one file per package with how long each of its suites and workspace packages last took, by which its next run starts the longest first (the same section).
-    - And `run-times.json`, how long each package's last whole green run took here, and `cloud-starts.json`, the times of the last hour's cloud sessions ([`tests.md`](tests.md) § A run in the cloud).
+    - And under `test-times/` one file per package with how long each of its suites and workspace packages last took, here or in the cloud, by which its next run starts the longest first (the same section).
+    - And `run-times.json`, how long each package's last whole green run took, its parts in the cloud included, and `cloud-starts.json`, the times of the last hour's cloud sessions ([`tests.md`](tests.md) § A run in the cloud).
 - **The kit clears its own leftovers**, with no command to type.
   - A snapshot goes at the flip to `status:complete` or the close that ends the last issue it was taken for ([`hooks.md`](hooks.md) § `workflow:snapshot`).
-  - Once a day, the first session start in any opted-in repo starts a cleanup of the whole machine in the background ([`hooks.md`](hooks.md) § `workflow:standards`).
+  - Once a day, the first message of a chat in any opted-in repo starts a cleanup of the whole machine in the background ([`hooks.md`](hooks.md) § `workflow:standards`).
     - It takes what a killed or finished run left: snapshots and their half-made copies, proof run folders, temp folders, old markers, lock folders, test run logs, old test times, cut-off writes, and a cloud test run's branches on the home repo.
     - A snapshot nobody claimed for `snapshot.keepDays` days goes too (§ The model), unless an issue it was taken for is at `status:building`.
   - It never takes what a running process uses, nor a thing it cannot be sure about: that stays for another day.
@@ -1384,12 +1384,13 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
     - `checks`, `uses: itw-creative-works/workkit/.github/workflows/ci.yml@main` (the kit's own repo: by path) with `secrets: inherit`;
     - and `release`, on a push only with `contents: write` and `actions: write`, calling the kit's `release.yml@main` (the kit's own repo: by path).
       - That makes the GitHub release of each `chore(release): <x.y.z>` commit the push brought, then a dispatch of each workflow on `release`.
-- That reusable workflow's `scope` job first decides, before the repo's own setup, whether the suite runs, and on which runners.
+- That reusable workflow's `scope` job first decides, before the repo's own setup, whether the suite runs, and in which legs.
   - A release push, every change the CHANGELOG or a version stamp, runs no suite, with one line.
     - The kit's `.github/scripts/release-push.js` judges it.
-  - The runners are `ubuntu-latest`, and `windows-latest` beside it when the repo's own `.workkit/settings.json` says `"ci": { "windows": true }` (`.github/scripts/ci-os.js`).
+  - The runners are `ubuntu-latest`, and `windows-latest` beside it when the repo's own `.workkit/settings.json` says `"ci": { "windows": true }` (`.github/scripts/ci-legs.js`).
     - A `ci.windows` that is not `true`, `false` or absent fails the scope job with one line naming it, so the required check fails rather than quietly dropping the Windows leg.
-  - Otherwise its `suite` job runs one leg per runner, each in bash, with git's line endings left as committed. Each sets up Node from the repo's root `.nvmrc`, else its root `.node-version`, else `lts/*`.
+  - Otherwise its `suite` job runs one leg per runner, or several at once, each with its part of the tests, after a check that took long there ([`tests.md`](tests.md) § A long run on GitHub).
+    - Each runs in bash, with git's line endings left as committed. It sets up Node from the repo's root `.nvmrc`, else its root `.node-version`, else `lts/*`.
     - It reads the file as nvm reads it: blank and comment lines skipped, `v22/*` and `v22` as `22`.
   - Every npm install before the tests goes through Socket Firewall, which blocks known bad packages: the dependency install, and one a `beforeInstall` or `afterInstall` command starts (`workflow/README.md`, the `Socket Firewall` step).
     - A blocked package fails the install, and the step's log names the package and why.
@@ -1412,7 +1413,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 - The repo's own `npm test` script is the one test command CI runs.
   - A repo that wants a narrower run in CI reads `$CI` (set on every runner) in that script.
 - No job setting a copy carried (`env`, `timeout-minutes`, `services`, a matrix) is carried into the caller.
-- A newer push to the same pull request cancels the older run's legs; the legs of one run never cancel each other.
+- A newer push to the same pull request cancels each of the older run's legs that has the same runner and part; the legs of one run never cancel each other.
 - A heal that replaces a customized copy warns once per customization, so nothing is dropped unnamed. It names:
   - a step of the repo's own, its inputs said: a `run:` step to move into `hooks.beforeInstall`, or `hooks.afterInstall` when it needs the installed packages, and a `uses:` step whose work becomes a command in either;
   - a trigger;
@@ -1472,7 +1473,8 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 - Corollary, **a pointer may carry reference detail, never sole enforcement**: every rule that must bind every session gets a hook.
 - This spec is where detail lives, not where obedience comes from.
 
-- **`workflow:standards`** (SessionStart, once per repo per day): runs the engine's heal, `node <engine>/standards.js`.
+- **The start's steps**, named in the hooks below, run at a chat's first message, and at once after a compaction, so opening a chat starts no program ([`hooks.md`](hooks.md) § The hooks module).
+- **`workflow:standards`** (the start's steps, once per repo per day): runs the engine's heal, `node <engine>/standards.js`.
   - The script:
     - creates every label from `labels.json` and corrects description/color drift;
     - builds the kit's four issue templates, rewritten whenever they differ (§ Capture);
@@ -1485,18 +1487,18 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
     - and names any open issue missing a required `status:`/`type:` label or carrying two from an exclusive group.
       - Exactly one status, always: a violation flags the run, so the heal re-reports it every session until triage routes them.
   - **Participation gate**: the engine owns the tri-state above and the hook only routes it: heal, stay silent, offer once, or name an unreadable settings file's fault.
-    - Joining is a deliberate `--enable`, or the machine's own setup while `autoEnable` is on (§ The model). With the switch off, opening a session never joins a repo.
+    - Joining is a deliberate `--enable`, or the machine's own setup while `autoEnable` is on (§ The model). With the switch off, a chat never joins a repo.
     - A repo that has not answered is never written to, but for that setup.
   - Safe idempotent heals are silent; only real fixes are announced.
   - Remote-less = clean skip. Offline or unauthenticated = the local steps, and the GitHub ones again next session (§ The model).
-- **`docs:state-check`** (SessionStart): announces open `status:inbox` issues and a non-empty `.workkit/capture.md`.
+- **`docs:state-check`** (the start's steps): announces open `status:inbox` issues and a non-empty `.workkit/capture.md`.
   - It also looks at the 100 open issues changed last, once in 30 minutes for each folder, and tells the chat to rewrite at most five that are out of the issue format (§ Issue anatomy, the rewrite).
   - It also announces a repo `CLAUDE.md`, with the one fix its shape calls for (delete, rename, or merge by hand; § Repo docs).
   - It also announces an `AGENTS.md` past either half of its budget (over 250 lines, or any line over 400 bytes).
   - Heal-on-contact, no manual sweeps.
   - Standing rule: every new doctrine gets its detection added here (or to the guard) the same turn it is adopted.
-- **`workflow:work`** (SessionStart, UserPromptSubmit, session end): gives each chat one work folder, taken at session start before any other read, said at each prompt while it holds none, released at its end and deleted when empty (`docs/hooks.md` § `workflow:work`).
-- **`docs:session`** (SessionStart, every source): injects the `session.md` of the work folder the chat holds so a compacted, resumed or new chat reads its task state first, and says so when the file has grown past the ~40-line light bar; holding none, it lists the repo's work folders and gives the order for the first edit or new issue.
+- **`workflow:work`** (the start's steps, UserPromptSubmit, session end): gives each chat one work folder: takes the chat's own back at its first message before any other read, says at each prompt while it holds none, releases it at its end, deleting it when empty (`docs/hooks.md` § `workflow:work`).
+- **`docs:session`** (the start's steps, every source): injects the `session.md` of the work folder the chat holds so a compacted, cleared, resumed or forked chat reads its task state first, and says so when the file has grown past the ~40-line light bar; holding none, it lists the repo's work folders and gives the order for the first edit or new issue.
   - The order: run `workkit work show`, take a released folder that fits or start one, asking the owner nothing, and say which in one line (`safety:work-guard` holds that step until it does).
   - Its owner line, naming the folder the chat holds or saying it holds none, is always logged; a header-only or absent file injects nothing.
   - It also names each settings value the merge set aside, one `settings: <line>` line each, so the manager tells the owner.

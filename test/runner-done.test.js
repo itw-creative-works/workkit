@@ -14,7 +14,7 @@ const { skipWithoutNpm } = require('./lib/core-repo');
 const { IS_WINDOWS } = require('./lib/platform');
 const { coreBin } = require('./lib/workkit-bin');
 const {
-  mkWorld, begun, says, packageOf, runUnder, leftOut, greenNow,
+  onAccount, keptIn, mkWorld, begun, says, packageOf, runUnder, leftOut, greenNow,
 } = require('./lib/runner-world');
 const { begin } = require('../packages/core/test/lib/done-suites.js');
 
@@ -173,16 +173,19 @@ describe('run.js: WORKKIT_TEST_DONE leaves out what ended green', () => {
   });
 
   // The runner writes one line as it starts and one for each suite that ends, so the second is a's: a is all that can have ended.
-  test('a run killed once a has ended green and while b runs: the next run leaves a out and runs b', async (t) => {
+  test('case 65: a run killed once a has ended green and while b runs: the next run leaves a out and runs b, and keeps the times of both', async (t) => {
     const w = mkWorld();
+    const account = mkTmp('runner-account-');
+    const env = onAccount(account);
     w.write({
+      'package.json': { name: 'timed', private: true },
       'test/a.test.js': says('a'),
       'test/b.test.js': says('b', "await t.waitFor(() => assert.ok(seen('fixed'), 'never let go'), { timeout: SPAWN_TIMEOUT });"),
     });
     const file = begun();
     const linesNow = () => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length;
     const before = linesNow();
-    const runner = w.start(['--pool=2'], { env: { WORKKIT_TEST_DONE: file } });
+    const runner = w.start(['--pool=2'], { env: { ...env, WORKKIT_TEST_DONE: file } });
     try {
       await t.waitFor(() => {
         assert.deepStrictEqual(headingsOf(runner.output()), ['test/a.test.js'], `a's block, got: ${runner.output()}`);
@@ -193,9 +196,10 @@ describe('run.js: WORKKIT_TEST_DONE leaves out what ended green', () => {
       await runner.end('SIGKILL');
     }
     w.write({ fixed: '' });
-    const { code, output, ran } = runUnder(w, file);
+    const { code, output, ran } = runUnder(w, file, { env });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     assert.deepStrictEqual(ran, ['b'], `b alone, got: ${output}`);
+    assert.deepStrictEqual(Object.keys(keptIn(account, 'timed')).sort(), ['test/a.test.js', 'test/b.test.js'], 'the kept times');
     // Windows ends the tree one program at a time, so there the runner may see b end first and note it red.
     if (!IS_WINDOWS) assert.deepStrictEqual(greenNow(output), [], `b was never red, got: ${output}`);
   });

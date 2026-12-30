@@ -1,5 +1,5 @@
 /**
- * hooks/mods/session.js: docs:session's context at session start, after workflow:work's take: the
+ * hooks/mods/session.js: docs:session's context at a chat's first message, after workflow:work's take: the
  * session.md of the work folder the chat holds with its closing lines, or, holding none, the repo's
  * work folders and the order to take or make one at the first work step; led by a line when the cloud brief has gone stale and
  * one per settings value the merge set aside (docs/hooks.md § docs:session).
@@ -93,7 +93,7 @@ export function noFolderBlock({ folders, takenBy }) {
 }
 
 /**
- * The session-start context: the stale-brief line, a `settings:` line per fault, then the state block
+ * The hook's context: the stale-brief line, a `settings:` line per fault, then the state block
  * of the work folder the chat holds, or, holding none, the no-folder block.
  * @param {object} facts `state` the session.md text (null for none), `path` its path and `work` its folder's label (workLabel, null
  *   holding no folder), `brief` the parsed brief-status.json (null when absent), `repoSlug` the home repo from the machine
@@ -119,7 +119,7 @@ export function sessionContext({
  *   `read(path)` (text, null when absent), `list(path)`, `now()`, `log(text)`, and `pluginRoot`, the kit whose defaults
  *   the machine settings merge over
  * @param {object} env the variables the module read, for the machine folder
- * @param {object} e the SessionStart input, for its `cwd` and `session_id`
+ * @param {object} e the start's event (waitingStart in start.js), for its `cwd` and `session_id`
  * @param {{folder: string|null, root: string|null}} held workFolderAt's answer handed batchRoot, `root` null for no context
  * @returns {Promise<string|null>} the context
  */

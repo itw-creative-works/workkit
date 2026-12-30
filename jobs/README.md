@@ -266,12 +266,12 @@ node jobs/install.js
 - **The marker is how a chat session hears that the brief stopped arriving**.
   - The brief is composed and published in the cloud, so its failures happen where nobody is looking.
   - A runner whose token expired posted nothing for ten mornings, and no session knew.
-- A session start may reach no network at all, so the reading happens here.
+- The hook that reads the marker at a chat's first message may reach no network at all, so the reading of the board happens here.
   - It is one bounded `gh api graphql` for the newest `brief: `-titled Discussion on the home repo.
   - The prefix is required straight out of `tower/api/lib/history.js`, never a second literal.
   - The date off that title is written to `~/.workkit/brief-status.json`, whole and moved into place.
   - The file reads `{ "lastBrief": "<date>", "checkedAt": "<iso>" }`.
-- The `docs:session` hook reads that file at every session start and names a brief older than one whole day.
+- The `docs:session` hook reads that file at a chat's first message, and at once after a compaction, and names a brief older than one whole day.
 - The marker runs after every other step but the owner's `morning.d` scripts.
   - That also gives this morning's dispatch the longest chance to have posted before the board is read.
   - A brief posted after it leaves a marker one day behind, which is the ordinary morning the hook is silent about.

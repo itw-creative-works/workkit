@@ -1,5 +1,5 @@
 // Tests for docs:state-check's logic, stateCheckContext(facts) in
-// hooks/mods/state-check.js: the announcements a session start makes about
+// hooks/mods/state-check.js: the announcements a chat's first prompt brings about
 // the inbox count, the capture file, a repo CLAUDE.md and an AGENTS.md past
 // its budget; and the folder the look for issues out of the format keeps its
 // marks in. The facts' shape is test/lib/mods-inputs.js's. The cases about

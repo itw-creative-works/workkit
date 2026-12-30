@@ -13,6 +13,7 @@ import {
 import { BATCH_LIST, batchList, heldFolder, planFile } from '../lib/mod-batch.ts'
 import { PASS_FILES, heldLines as held } from '../lib/mod-passes.ts'
 import { FORM, formIn } from '../lib/mod-format.ts'
+import { INTERRUPTING, INTERRUPTS_PROMPT, INTERRUPTS_STOP } from '../lib/mod-interrupt.ts'
 
 const prompt = ($: any, text: string) => $.classic.UserPromptSubmit({ prompt: text, session_id: SID, cwd: REPO } as any)
 /** The world after a first owner message: an empty ship pass, and his message before the reply. */
@@ -538,38 +539,14 @@ describe('a stop that still reads, with what he does meanwhile', () => {
     expect(w.calls.filter(isWait)).toHaveLength(0)
   })
 
-  // His interrupt, as a plugin above the kit makes one: it settles the event while the kit still runs beneath it, which
-  // aborts that, once the world holds /w/interrupted. A plugin names its event as a literal, so each event has its own.
-  const STOPS_STOP = {
-    name: 'interrupting',
-    tier: 'prepend' as const,
-    register(on: any) {
-      on('classic.Stop', async ($: any, e: any, next: any) => {
-        next(e).catch(() => undefined)
-        while (!(await $.fs.exists('/w/interrupted'))) await $.session.cwd()
-        return {}
-      })
-    },
-  }
-  const STOPS_PROMPT = {
-    name: 'interrupting',
-    tier: 'prepend' as const,
-    register(on: any) {
-      on('classic.UserPromptSubmit', async ($: any, e: any, next: any) => {
-        next(e).catch(() => undefined)
-        while (!(await $.fs.exists('/w/interrupted'))) await $.session.cwd()
-        return {}
-      })
-    },
-  }
   /** A world whose model never answers, his interrupt coming while it runs; `told` resolves at the first owner line of the kit's. */
   const mkInterrupted = (on: any) => {
-    const w: any = mkChat(on, { reader: () => { w.files.set('/w/interrupted', ''); return new Promise(() => {}) } })
+    const w: any = mkChat(on, { files: { [INTERRUPTING]: '' }, reader: () => { w.files.delete(INTERRUPTING); return new Promise(() => {}) } })
     w.told = taken(w.logs, (line) => line.startsWith('safety:owner-pass:'))
     return w
   }
 
-  test('case 11: his interrupt while the stop still reads: 7.1 stays recorded and "7.1 yes" opens it, no further try, and one line names 8.1 and the word that opens it', { plugins: [STOPS_STOP] }, async ($, on) => {
+  test('case 11: his interrupt while the stop still reads: 7.1 stays recorded and "7.1 yes" opens it, no further try, and one line names 8.1 and the word that opens it', { plugins: [INTERRUPTS_STOP] }, async ($, on) => {
     const w = mkInterrupted(on)
     await managerStop($, w, TWO)
     await w.told
@@ -582,7 +559,7 @@ describe('a stop that still reads, with what he does meanwhile', () => {
     expect(lines[0]).toContain('8.1 "Deploy the new header and leave the old footer?" ("deploy" alone')
   })
 
-  test('his interrupt while his message is read: no further try, nothing opens, the ask waits, and one line says so', { plugins: [STOPS_PROMPT] }, async ($, on) => {
+  test('his interrupt while his message is read: no further try, nothing opens, the ask waits, and one line says so', { plugins: [INTERRUPTS_PROMPT] }, async ($, on) => {
     const w = mkInterrupted(on)
     await managerStop($, w, COMMIT)
     await prompt($, '5.1 yes, and why 12 files?')
