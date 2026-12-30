@@ -16,6 +16,7 @@ const {
 const { RUN_JS, spawnSync, stubToolJs, joinPath } = require('../lib/platform');
 const { makeGhStub, ghCalls } = require('../lib/gh-stub');
 const { KIT, mkShipWorld, dirty } = require('../lib/ship-world');
+const { workFolder } = require('../../hooks/mods/work.js');
 
 const NEXT = path.join(KIT, 'workflow', 'ship', 'next.js');
 const DEPLOY = { deploy: 'node mark.js deploy' };
@@ -176,7 +177,7 @@ describe('ship next: the line', () => {
 
   test('called with the bare work folder or with nothing, as a chat holding older hooks calls it: a line naming /reload-plugins, not the usage, exit 2', () => {
     const w = mkShipWorld();
-    refused(w, [[], [path.join(w.repo, '.workkit', 'state', 'naming')]], /^next: (?!usage).*older hooks.*\/reload-plugins.*$/);
+    refused(w, [[], [workFolder(w.repo, 'naming')]], /^next: (?!usage).*older hooks.*\/reload-plugins.*$/);
   });
 });
 
@@ -197,11 +198,8 @@ describe('ship next: the work after the ship', () => {
   /** The chat's plan, in work folder `naming`: one batch named `name` at `status` holding `numbers`. */
   const planOne = (w, name, status, ...numbers) => planIn(w, 'naming', name, status, ...numbers);
 
-  /** Work folder `work`'s path, as the hook hands the chat's folder to the program. */
-  const folderOf = (w, work) => path.join(w.repo, '.workkit', 'state', work);
-
   /** The work folder planOne fills. */
-  const NAMING = (w) => folderOf(w, 'naming');
+  const NAMING = (w) => workFolder(w.repo, 'naming');
 
   /** The world's repo on GitHub as SLUG, its `upstream` remote, so gh acts on it; origin stays the local one. */
   const onGitHub = (w) => w.git('remote', 'add', 'upstream', `https://github.com/${SLUG}.git`);
@@ -292,8 +290,8 @@ describe('ship next: the work after the ship', () => {
     planIn(w, 'docs', 'the docs work here', 'complete', 13);
     ghListing(w, [12, 'status:specced', 'priority:high'], [13, 'status:specced'], [20, 'status:inbox'], [21, 'status:specced']);
     shipped(w);
-    assert.strictEqual(lineOf(w, folderOf(w, 'harness')), 'Next: plan a batch from 2 open issues', 'the chat holding harness');
-    assert.strictEqual(lineOf(w, folderOf(w, 'docs')), 'Next: plan a batch from 2 open issues', 'the chat holding docs');
+    assert.strictEqual(lineOf(w, workFolder(w.repo, 'harness')), 'Next: plan a batch from 2 open issues', 'the chat holding harness');
+    assert.strictEqual(lineOf(w, workFolder(w.repo, 'docs')), 'Next: plan a batch from 2 open issues', 'the chat holding docs');
   });
 
   test('docs\'s plan not JSON, gh listing 20 open, nothing to ship: harness\'s plan complete, exit 1, its next: line naming docs\'s batch.json; harness\'s batch building, its build line', () => {
@@ -303,11 +301,11 @@ describe('ship next: the work after the ship', () => {
     w.write('.workkit/state/docs/batch.json', '{ not json');
     ghListing(w, [20, 'status:inbox']);
     shipped(w);
-    const { code, out, err } = nextOf(w, { folder: folderOf(w, 'harness') });
+    const { code, out, err } = nextOf(w, { folder: workFolder(w.repo, 'harness') });
     assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
     assert.match(err.trim(), /^next: .*state[\\/]docs[\\/]batch\.json/, `one next: line naming docs's batch.json, got: ${err}`);
     planIn(w, 'harness', 'the harness work here', 'building', 12);
-    assert.strictEqual(lineOf(w, folderOf(w, 'harness')), 'Next: build batch 1 (the harness work here)', 'a batch in hand reads no other plan');
+    assert.strictEqual(lineOf(w, workFolder(w.repo, 'harness')), 'Next: build batch 1 (the harness work here)', 'a batch in hand reads no other plan');
   });
 
   test('gh listing open issues only at building and qa, and nothing to ship: no plan step, no line', () => {
