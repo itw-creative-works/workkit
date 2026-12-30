@@ -43,7 +43,6 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#684](../../issues/684) - A numbered question and the closing question that repeats it are one ask, so "15.1 yes" opens it. Each yes or no counts for its own item, as the model reads it, and that model is now Sonnet. No message is dropped because the model was slow.
 - [#684](../../issues/684) - A text Claude stored to wake itself up, or a `/loop` repeat, is never read as your message: it opens no ship, answers no question and ends no grant. The `/loop` you type still counts, once. The idle notice that names a chat is caught too.
 - [#684](../../issues/684) - Your "81 fix" on a problem in another repo opens the issue it needs there, so Claude does not ask you again. A repo's name you say a little wrong counts when Claude's last message names that repo. "81 yes" still answers the question asked under item 81.
-- (no issue) - A yes that waits for something is a yes: after "yes, after we're done" or "yes once ci is green", Claude does that first, then what you said yes to. A product's name counts for its repo. Open chats need one `/reload-plugins` ([#684](../../issues/684)).
 - [#684](../../issues/684) - Claude no longer asks again for what you said yes to: a yes to a commit or a push is kept until something uses it. What you did not answer still comes back, items to check too. Open chats need one `/reload-plugins`.
 - [#687](../../issues/687) - The ship no longer repeats a full review when nothing changed after it. `workkit review covers` compares every changed file with what the last full review saw, never a file's or folder's time, so a later edit or deletion always counts. Each repo runs one full review after updating.
 - [#687](../../issues/687) - A test run started with git's own variables set, as a git hook does, keeps to its own repo. `workkit prove`, `workkit proof red`, the ship's publish and `npm test` drop them first, so none unstages your work or writes over your index.
@@ -69,6 +68,11 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#701](../../issues/701) - On a Mac, `workkit prove` and `workkit proof red` no longer turn your Touch ID off. The run's own keychain was named `login`, and macOS tried its empty password on your account. It has a name of its own now.
 - [#700](../../issues/700) - Moving an issue to `status:building` copies your repo once, however many chats are open. Each chat busy at that moment used to copy it, which slowed a Mac for a day. Several moves at once share a copy. No chat gets another's clean-up note. Each open chat needs one `/reload-plugins`.
 - [#700](../../issues/700) - The copies of your repo that `workkit proof red` reads no longer pile up. The daily cleanup removes one nobody claimed an issue on for 7 days, unless an issue of it is being built. `"snapshot": { "keepDays": 30 }` changes the days, and `false` turns that off.
+
+## [0.130.2] - 2026-12-30
+
+### Fixed
+- (no issue) - A yes that waits for something is a yes: after "yes, after we're done" or "yes once ci is green", Claude does that first, then what you said yes to. A product's name counts for its repo. Open chats need one `/reload-plugins` ([#684](../../issues/684)).
 
 ## [0.130.1] - 2026-12-30
 
