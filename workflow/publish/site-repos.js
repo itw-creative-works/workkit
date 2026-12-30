@@ -19,13 +19,31 @@ const { rosterFile } = require('../../hooks/mods/log.js');
 const { parseJson } = require('../../hooks/mods/settings.js');
 
 /**
- * The key a machine's entry is filed under: its hostname's first label,
+ * The key a machine's first publish files its entry under: its hostname's first label,
  * lowercased, so a `.local`, `.lan` or `.home` suffix reads as one machine.
  *
  * @param {string} hostname
  * @returns {string}
  */
 const machineKey = (hostname) => hostname.split('.')[0].toLowerCase();
+
+/**
+ * This machine's own key: the one its first publish took, kept in `.machine` of its
+ * ~/.workkit, since a network can give the machine another hostname any day.
+ *
+ * @param {string} workflowHome
+ * @param {string} hostname
+ * @returns {string}
+ */
+const ownKey = (workflowHome, hostname) => {
+  const file = path.join(workflowHome, '.machine');
+  const kept = readIfThere(file)?.trim();
+  if (kept) return kept;
+  const key = machineKey(hostname);
+  fs.mkdirSync(workflowHome, { recursive: true });
+  fs.writeFileSync(file, `${key}\n`);
+  return key;
+};
 
 /**
  * Each machine owns its `machines` entry; `repos` is their case-blind union plus `home`.
@@ -58,7 +76,7 @@ const composeSlugs = (opts = {}) => {
   // entries return on their own next publish.
   const prior = opts.previous && opts.previous.machines;
   const machines = prior && typeof prior === 'object' && !Array.isArray(prior) ? { ...prior } : {};
-  machines[machineKey(opts.hostname || os.hostname())] = slugs;
+  machines[ownKey(workflowHome, opts.hostname || os.hostname())] = slugs;
 
   // Keyed by the lowercased slug, so the first spelling seen is the one kept.
   const union = new Map();

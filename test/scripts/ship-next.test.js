@@ -1,10 +1,9 @@
 // Tests for workflow/ship/next.js, the next-step program, run from a real repo on the ship world:
-// it takes one request, `{ folder, open }`, and prints one JSON line, `{ line, open }`. `line` names the first
-// stage still pending (commit, push, release, then the batch in hand to build or a batch to plan from the open
-// issues no batch holds) and the later stages the repo has, null when nothing is pending. Those issues are the
-// ones handed over, or with none in the request the ones of one gh issue list, a fixture gh's here, which it
-// hands on; a gh with no list leaves the plan step out, exit 0; a package.json that does not parse is one
-// `next:` line on stderr and exit 1. The line on its own: test/hooks/next.test.js; the hook that runs it:
+// it takes one request, `{ folder }`, and prints one JSON line, `{ line }`, naming the first stage still pending
+// (commit, push, release, then the batch in hand to build or a batch to plan from the open issues no batch
+// holds, one gh issue list asked at each run, a fixture gh's here) and the later stages the repo has, null when
+// nothing is pending; a gh with no list leaves the plan step out, exit 0; a package.json that does not parse is
+// one `next:` line on stderr and exit 1. The line on its own: test/hooks/next.test.js; the hook that runs it:
 // test/mods/next.test.ts.
 
 const fs = require('fs');
@@ -30,23 +29,25 @@ const nextRun = (w, args, cwd = w.repo, flags = []) => {
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
 };
 
-// What a stop asks in a chat that holds no work folder: with no `open`, the program asks gh.
-const STOP = { folder: null };
+// What the hooks ask in a chat that holds no work folder.
+const NO_FOLDER = { folder: null };
 
-/** nextRun handed `request`, STOP unless given. */
-const nextOf = (w, request = STOP, cwd = w.repo) => nextRun(w, [JSON.stringify(request)], cwd);
+/** nextRun handed `request`, NO_FOLDER unless given. */
+const nextOf = (w, request = NO_FOLDER, cwd = w.repo) => nextRun(w, [JSON.stringify(request)], cwd);
 
-/** The `{ line, open }` the program answered `request` (nextOf), asserting one JSON line, exit 0 and nothing on stderr. */
+/** The line the program answered `request` with (nextOf), asserting one JSON line of `{ line }`, exit 0 and nothing on stderr. */
 const answerOf = (w, request, cwd) => {
   const { code, out, err } = nextOf(w, request, cwd);
   assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
   assert.strictEqual(err, '', 'nothing on stderr');
   assert.match(out, /^\{.*\}\n$/, 'one JSON line');
-  return JSON.parse(out);
+  const { line, ...rest } = JSON.parse(out);
+  assert.deepStrictEqual(rest, {}, 'the line alone');
+  return line;
 };
 
-/** The line a stop's request answers in a chat holding `folder`, none unless given. */
-const lineOf = (w, folder = null) => answerOf(w, { folder }).line;
+/** The line in a chat holding the work folder `folder`, none unless given. */
+const lineOf = (w, folder = null) => answerOf(w, { folder });
 
 /** A commit of `rel` with `subject`. */
 const commit = (w, rel, subject) => {
@@ -134,7 +135,7 @@ describe('ship next: the line', () => {
     const fresh = mkTmp('next-fresh-');
     const init = spawnSync('git', ['init', '-q', fresh], { env: w.env, encoding: 'utf8' });
     assert.strictEqual(init.status, 0, `git init: ${init.stderr}`);
-    assert.strictEqual(answerOf(w, STOP, fresh).line, null);
+    assert.strictEqual(answerOf(w, NO_FOLDER, fresh), null);
   });
 
   test('a clean, pushed tree whose newest commit is a release commit: no line', () => {
@@ -155,7 +156,7 @@ describe('ship next: the line', () => {
 
   test('run outside a git repo: exit 1 and stderr opening with next:, never a Node.js crash report', () => {
     const w = mkShipWorld();
-    const { code, out, err } = nextOf(w, STOP, mkTmp('next-outside-'));
+    const { code, out, err } = nextOf(w, NO_FOLDER, mkTmp('next-outside-'));
     assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
     assert.match(err.trim(), /^next: /, `stderr opens with next:, got: ${err}`);
     assert.doesNotMatch(err, /Node\.js/, 'no crash report');
@@ -172,7 +173,7 @@ describe('ship next: the line', () => {
 
   test('a request that does not read (null, a path that is no work folder, a second argument): its usage line, exit 2, nothing on stdout', () => {
     const w = mkShipWorld();
-    refused(w, [['null'], [w.repo], [JSON.stringify(STOP), 'more']], /^next: usage: next\.js .*$/);
+    refused(w, [['null'], [w.repo], [JSON.stringify(NO_FOLDER), 'more']], /^next: usage: next\.js .*$/);
   });
 
   test('called with the bare work folder or with nothing, as a chat holding older hooks calls it: a line naming /reload-plugins, not the usage, exit 2', () => {
@@ -202,12 +203,12 @@ describe('ship next: the work after the ship', () => {
   const NAMING = (w) => workFolder(w.repo, 'naming');
 
   /** The world's repo on GitHub as SLUG, its `upstream` remote, so gh acts on it; origin stays the local one. */
-  const onGitHub = (w) => w.git('remote', 'add', 'upstream', `https://github.com/${SLUG}.git`);
+  const onGitHub = (w) => w.git('config', 'remote.upstream.url', `https://github.com/${SLUG}.git`);
 
   /** gh's `issue list` answer of `labelled`, each `[number, ...labels]`. */
   const listOf = (labelled) => labelled.map(([number, ...labels]) => ({ number, labels: labels.map((name) => ({ name })) }));
 
-  /** A fixture gh (makeGhStub of `opts`) first on the world's PATH. */
+  /** A fixture gh (makeGhStub of `opts`) first on the world's PATH, ahead of an earlier one. */
   const ghStubbed = (w, opts) => {
     onGitHub(w);
     const stub = makeGhStub(opts);
@@ -237,9 +238,7 @@ describe('ship next: the work after the ship', () => {
     planOne(w, 'naming pass', 'building', 12);
     const stub = ghListing(w, [12, 'status:building'], [20, 'status:inbox'], [21, 'status:specced']);
     dirty(w);
-    assert.deepStrictEqual(answerOf(w, { folder: NAMING(w) }), {
-      line: 'Next: commit (1 file changed), then push, release, then build batch 1 (naming pass)', open: null,
-    });
+    assert.strictEqual(lineOf(w, NAMING(w)), 'Next: commit (1 file changed), then push, release, then build batch 1 (naming pass)');
     assert.deepStrictEqual(ghCalls(stub), [], 'a batch in hand asks gh nothing, since the plan step cannot show');
   });
 
@@ -250,38 +249,34 @@ describe('ship next: the work after the ship', () => {
     assert.strictEqual(lineOf(w, NAMING(w)), 'Next: go on batch 1 (naming pass)');
   });
 
-  test('every batch complete, gh listing 3 open issues at inbox and specced of which 1 sits in it and 1 other is priority:high, and nothing to ship: the plan step with the 2 no batch holds, 1 of them high, from one issue list, and all 3 handed on as it heard them', () => {
+  test('case 18: gh listing 5 open issues at inbox and specced, 1 of them in a complete batch and 1 other priority:high, and nothing to ship: the plan step with the 4 no batch holds, 1 of them high, from one issue list; a sixth filed since: 5', () => {
     const w = mkShipWorld();
     planOne(w, 'naming pass', 'complete', 12);
-    const stub = ghListing(w, [12, 'status:specced'], [20, 'status:inbox', 'priority:high'], [21, 'status:specced'], [30, 'status:building', 'priority:high']);
+    const five = [[12, 'status:specced'], [20, 'status:inbox', 'priority:high'], [21, 'status:specced'], [22, 'status:inbox'], [23, 'status:inbox']];
+    const stub = ghListing(w, ...five);
     shipped(w);
-    assert.deepStrictEqual(answerOf(w, STOP), {
-      line: 'Next: plan a batch from 2 open issues (1 high priority)', open: { repo: SLUG, numbers: [12, 20, 21], high: [20] },
-    });
+    assert.strictEqual(lineOf(w), 'Next: plan a batch from 4 open issues (1 high priority)');
     assert.deepStrictEqual(ghCalls(stub), [['issue', 'list', '--repo', SLUG, '--state', 'open', '--limit', '1000', '--json', 'number,labels']], 'one issue list of the repo');
+    ghListing(w, ...five, [24, 'status:inbox']);
+    assert.strictEqual(lineOf(w), 'Next: plan a batch from 5 open issues (1 high priority)', 'the sixth filed');
   });
 
-  test('case 18: 5 issues handed over, 2 of them high, one of those in harness\'s plan by now, and nothing to ship: the plan step counts the other 4, 1 of them high, and gh is not asked', () => {
+  test('case 19: gh offline, an inbox issue open and 1 changed file: the ship\'s steps and no batch to plan; gh back, the next run asks again and names the plan step too', () => {
     const w = mkShipWorld();
-    const stub = ghListing(w, [40, 'status:inbox']);
-    shipped(w);
-    const request = { folder: null, open: { repo: SLUG, numbers: [12, 13, 20, 21, 22], high: [12, 20] } };
-    assert.strictEqual(answerOf(w, request).line, 'Next: plan a batch from 5 open issues (2 high priority)', 'no plan yet');
-    planIn(w, 'harness', 'the harness work here', 'complete', 12);
-    assert.strictEqual(answerOf(w, request).line, 'Next: plan a batch from 4 open issues (1 high priority)', 'the plan as it stands');
-    assert.deepStrictEqual(ghCalls(stub), [], 'gh');
-  });
-
-  test('case 19: no list handed over, an inbox issue open: the ship\'s steps and no batch to plan, no line once all is shipped, and gh is not asked', () => {
-    const w = mkShipWorld();
-    const stub = ghListing(w, [20, 'status:inbox']);
-    const request = { folder: null, open: null };
+    ghStubbed(w, { list: listOf([[20, 'status:inbox']]), fails: true });
     dirty(w);
-    assert.deepStrictEqual(answerOf(w, request), { line: 'Next: commit (1 file changed), then push, release', open: null });
-    w.git('add', '-A');
+    assert.strictEqual(lineOf(w), 'Next: commit (1 file changed), then push, release');
+    ghListing(w, [20, 'status:inbox']);
+    assert.strictEqual(lineOf(w), 'Next: commit (1 file changed), then push, release, then plan a batch from 1 open issue');
+  });
+
+  test('a list handed over beside the folder, as a chat holding the hooks of 0.130.0 does: gh is asked all the same, and its 1 open issue counted', () => {
+    const w = mkShipWorld();
+    ghListing(w, [20, 'status:inbox']);
     shipped(w);
-    assert.deepStrictEqual(answerOf(w, request), { line: null, open: null });
-    assert.deepStrictEqual(ghCalls(stub), [], 'gh');
+    for (const open of [null, { repo: SLUG, numbers: [12, 13, 21], high: [12] }]) {
+      assert.strictEqual(answerOf(w, { folder: null, open }), 'Next: plan a batch from 1 open issue', JSON.stringify(open));
+    }
   });
 
   test('harness\'s plan holding 12, priority:high, and docs\'s 13, each complete, gh listing 12, 13, 20 and 21 open, nothing to ship: either chat\'s folder handed over, its plan step counts the 2 in neither plan, none of them high', () => {
@@ -323,30 +318,27 @@ describe('ship next: the work after the ship', () => {
     assert.strictEqual(lineOf(w), 'Next: plan a batch from 1 open issue');
   });
 
-  // What a stop then keeps: nothing heard.
-  const NOTHING = { line: null, open: null };
-
-  test('gh failing offline, or not signed in, with an inbox issue open and nothing to ship: no plan step, no line, no list, exit 0', () => {
+  test('gh failing offline, or not signed in, with an inbox issue open and nothing to ship: no plan step, no line, exit 0', () => {
     const offline = mkShipWorld();
     ghStubbed(offline, { list: listOf([[20, 'status:inbox']]), fails: true });
     shipped(offline);
-    assert.deepStrictEqual(answerOf(offline, STOP), NOTHING, 'an offline gh');
+    assert.strictEqual(lineOf(offline), null, 'an offline gh');
     const signedOut = mkShipWorld();
     ghRunning(signedOut, "process.stderr.write('To get started with GitHub CLI, please run:  gh auth login\\n'); process.exitCode = 4;");
     shipped(signedOut);
-    assert.deepStrictEqual(answerOf(signedOut, STOP), NOTHING, 'a signed-out gh');
+    assert.strictEqual(lineOf(signedOut), null, 'a signed-out gh');
   });
 
-  test('gh answering past its time bound, with nothing to ship: no plan step, no line, no list, exit 0', () => {
+  test('gh answering past its time bound, with nothing to ship: no plan step, no line, exit 0', () => {
     const w = mkShipWorld();
     ghRunning(w, "setTimeout(() => process.stdout.write('[{\"number\":20,\"labels\":[{\"name\":\"status:inbox\"}]}]'), 30000);");
     w.env = { ...w.env, WORKKIT_GH_TIMEOUT: '500' };
     shipped(w);
-    assert.deepStrictEqual(answerOf(w, STOP), NOTHING, 'a gh that never answers in time');
+    assert.strictEqual(lineOf(w), null, 'a gh that never answers in time');
   });
 
   // The bound is read where the program starts gh, so no case waits for one to pass.
-  test('with no WORKKIT_GH_TIMEOUT set, gh has 20 seconds of the 30 a stop\'s run has', () => {
+  test('case 19: with no WORKKIT_GH_TIMEOUT set, gh has 5 seconds of the 8 a message gives the program, so a GitHub that is silent costs the plan step alone', () => {
     const w = mkShipWorld();
     ghListing(w, [20, 'status:inbox']);
     delete w.env.WORKKIT_GH_TIMEOUT;
@@ -360,8 +352,8 @@ describe('ship next: the work after the ship', () => {
         return spawnSync(file, args, options);
       };
     `);
-    const { code, out, err } = nextRun(w, [JSON.stringify(STOP)], w.repo, ['--require', preload]);
+    const { code, out, err } = nextRun(w, [JSON.stringify(NO_FOLDER)], w.repo, ['--require', preload]);
     assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
-    assert.strictEqual(fs.readFileSync(bounds, 'utf8'), '20000\n');
+    assert.strictEqual(fs.readFileSync(bounds, 'utf8'), '5000\n');
   });
 });

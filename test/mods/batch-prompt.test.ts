@@ -1,10 +1,9 @@
 // classic.UserPromptSubmit through the hooks module: workflow:batch adds the plan's context line as the last context
 // entry: the batch in hand, its direction by status, and the **[<work> • Batch N/M • <name> • `<status>`]** instruction, read
 // at each prompt from the batch.json of the work folder the chat holds, whichever chat holds it. With every batch complete,
-// the entry says so and suggests nothing; an empty plan has no entry. A prompt also runs `start`, of 30 seconds at most and
-// beside it, so its line is the plan as it stands and the next prompt's the plan as that run left it, when the refresh marker is
-// absent or more than ten minutes old and the plan is not empty: a session's first prompt is its first catch-up. The plan's
-// rules on their own: test/hooks/batch.test.js.
+// the entry says so and suggests nothing; an empty plan has no entry. A prompt also runs `start`, waited for up to 8 seconds,
+// when the refresh marker is absent or more than ten minutes old and the plan is not empty, so its line is the plan as that run
+// left it and a session's first prompt is its first catch-up. The plan's rules on their own: test/hooks/batch.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
@@ -26,10 +25,8 @@ const batchLines = (r: any) => contexts(r).filter((c) => c.startsWith('workkit b
 const ownerLines = (w: any) => kitLogs(w).filter((l: string) => l.startsWith('workflow:batch'))
 const freshWrites = (w: any) => w.fsOps.filter((o: any) => o.op === 'write' && o.path === BATCH_FRESH)
 const freshTime = (w: any) => Number((w.files.get(BATCH_FRESH) ?? '').trim())
-// A prompt waits for neither: resolved once its refresh run has started, and once the owner has read that run's line.
-const started = (w: any) => until(() => feedRequests(w).length > 0)
-const told = (w: any) => until(() => ownerLines(w).length > 0)
 
+const FEED = '/workflow/batch/feed.js'
 const NOW = SESSION_NOW
 const ELEVEN_MINUTES_AGO = `${NOW - 660000}`
 const NINE_MINUTES_AGO = `${NOW - 540000}`
@@ -68,7 +65,6 @@ describe('classic.UserPromptSubmit: workflow:batch', () => {
   test('no plan file and a refresh marker eleven minutes old: no start run, the marker as it was, and no batch context', async ($, on) => {
     const w = mkWorld(on, { now: NOW, files: { ...heldFolder(REPO), [BATCH_FRESH]: ELEVEN_MINUTES_AGO } })
     expect(batchLines(await prompt($))).toEqual([])
-    await turns(20)
     expect(feedRequests(w)).toEqual([])
     expect(freshWrites(w), 'the marker').toEqual([])
   })
@@ -79,7 +75,6 @@ describe('classic.UserPromptSubmit: workflow:batch', () => {
       files: { ...planFile(REPO, planBatch('first', 'complete', planIssue(12)), planBatch('second', 'complete', planIssue(14))), [BATCH_FRESH]: ELEVEN_MINUTES_AGO },
     })
     expect(batchLines(await prompt($))).toEqual([`workkit batch: **[harness • Batch 2/2 • second • \`complete\`]** repo#14. Every batch of the plan is complete. Put **[harness • Batch 2/2 • second • \`complete\`]** ${TAIL}`])
-    await started(w)
     expect(feedRequests(w)).toMatchObject([{ op: 'start', folder: workFolder(REPO) }])
   })
 
@@ -141,38 +136,31 @@ describe('classic.UserPromptSubmit: workflow:batch, two sessions in one repo', (
 })
 
 describe('classic.UserPromptSubmit: workflow:batch, the refresh', () => {
-  /** A chat on the plan THREE whose refresh answers once `answer()`, leaving batch 1 complete; `files` are the world's others. */
-  const mkSlow = (on: any, files: any = {}) => {
+  // A chat on the plan THREE, `files` beside it, whose refresh leaves batch 1 complete.
+  const catchingUp = (files: any = {}) => ({
+    now: NOW,
+    files: { ...planFile(REPO, ...THREE), ...files },
+    feed: { start: { ...feedAnswer({}), writes: FIRST_COMPLETE } },
+  })
+
+  test('case 25: a refresh marker eleven minutes old and a refresh slow to answer: one start run, which the prompt waits for, its line the plan as the run left it; the marker holds the prompt\'s time', async ($, on) => {
     const refresh = gate()
     const w = mkWorld(on, {
-      now: NOW,
-      files: { ...planFile(REPO, ...THREE), ...files },
-      feed: { start: { ...feedAnswer({}), writes: FIRST_COMPLETE } },
-      holds: (what: any) => (isRun(what, '/workflow/batch/feed.js') ? refresh.out : undefined),
+      ...catchingUp({ [BATCH_FRESH]: ELEVEN_MINUTES_AGO }),
+      holds: (what: any) => (isRun(what, FEED) ? refresh.out : undefined),
     })
-    const answer = async () => {
-      refresh.open()
-      await until(() => w.files.get(planPath(REPO)) === FIRST_COMPLETE[planPath(REPO)])
-    }
-    return { w, answer }
-  }
-
-  test('case 25: a refresh marker eleven minutes old and a refresh slow to answer: one start run, which neither the prompt nor his next message waits for, its line the plan as it stands; the marker holds the prompt\'s time, and the next prompt\'s line is the plan as the run left it', async ($, on) => {
-    const { w, answer } = mkSlow(on, { [BATCH_FRESH]: ELEVEN_MINUTES_AGO })
-    expect(batchLines(await prompt($))).toEqual([FIRST_OF_THREE])
-    await started(w)
-    expect(w.runsGoing).toEqual([])
-    await answer()
-    expect(batchLines(await prompt($))).toEqual([SECOND_OF_THREE])
+    const sent = prompt($)
+    await until(() => feedRequests(w).length > 0)
+    await turns(20)
+    refresh.open()
+    expect(batchLines(await sent)).toEqual([SECOND_OF_THREE])
     expect(feedRequests(w)).toMatchObject([{ op: 'start', folder: workFolder(REPO) }])
     expect(freshTime(w), 'the marker').toBe(NOW)
   })
 
   test('case 25: a session start with no refresh marker on disk, then its first prompt: the same, and no owner line for an answer with no notes', async ($, on) => {
-    const { w, answer } = mkSlow(on)
+    const w = mkWorld(on, catchingUp())
     await start($)
-    expect(batchLines(await prompt($))).toEqual([FIRST_OF_THREE])
-    await answer()
     expect(batchLines(await prompt($))).toEqual([SECOND_OF_THREE])
     expect(feedRequests(w)).toMatchObject([{ op: 'start', folder: workFolder(REPO), session: SID }])
     expect(freshTime(w), 'the marker').toBe(NOW)
@@ -185,14 +173,12 @@ describe('classic.UserPromptSubmit: workflow:batch, the refresh', () => {
     await start($)
     expect(ownerLines(w), 'none at the session start').toEqual([])
     await prompt($)
-    await told(w)
     expect(ownerLines(w)).toEqual([`workflow:batch: ${note}`])
   })
 
   test('a plan file that is not a plan and a refresh marker eleven minutes old: one start run, the marker holds the prompt\'s time, and no batch context', async ($, on) => {
     const w = mkWorld(on, { now: NOW, files: { ...heldFolder(REPO), [planPath(REPO)]: '{ "batches": [\n', [BATCH_FRESH]: ELEVEN_MINUTES_AGO } })
     expect(batchLines(await prompt($))).toEqual([])
-    await started(w)
     expect(feedRequests(w)).toMatchObject([{ op: 'start', folder: workFolder(REPO), session: SID }])
     expect(freshTime(w), 'the marker').toBe(NOW)
   })
@@ -200,23 +186,19 @@ describe('classic.UserPromptSubmit: workflow:batch, the refresh', () => {
   test('a plan file that is not a plan and a refresh marker nine minutes old: no run and no batch context', async ($, on) => {
     const w = mkWorld(on, { now: NOW, files: { ...heldFolder(REPO), [planPath(REPO)]: '{ "batches": [\n', [BATCH_FRESH]: NINE_MINUTES_AGO } })
     expect(batchLines(await prompt($))).toEqual([])
-    await turns(20)
     expect(feedRequests(w)).toEqual([])
   })
 
   test('a second prompt inside ten minutes of the one that started the run: no second run', async ($, on) => {
     const w = mkWorld(on, { now: NOW, files: { ...planFile(REPO, ...THREE), [BATCH_FRESH]: ELEVEN_MINUTES_AGO } })
     await prompt($)
-    await started(w)
     await prompt($)
-    await turns(20)
     expect(feedRequests(w)).toMatchObject([{ op: 'start', folder: workFolder(REPO) }])
   })
 
   test('a refresh marker nine minutes old: no run started, and the marker as it was', async ($, on) => {
     const w = mkWorld(on, { now: NOW, files: { ...planFile(REPO, ...THREE), [BATCH_FRESH]: NINE_MINUTES_AGO } })
     expect(batchLines(await prompt($))).toEqual([FIRST_OF_THREE])
-    await turns(20)
     expect(feedRequests(w)).toEqual([])
     expect(freshWrites(w)).toEqual([])
   })
@@ -229,31 +211,21 @@ describe('classic.UserPromptSubmit: workflow:batch, the refresh', () => {
       feed: { start: feedAnswer(null, 1, `${FAILED}\n`) },
     })
     expect(batchLines(await prompt($))).toEqual([FIRST_OF_THREE])
-    await told(w)
     expect(ownerLines(w)).toHaveLength(1)
     expect(ownerLines(w)[0]).toContain('the plan was not updated')
     expect(ownerLines(w)[0]).toContain(FAILED)
   })
 
-  test('a refresh whose answer breaks the hook, its notes no list: one debug line names the hook, as any failure of its own does, and the prompt has its line', async ($, on) => {
-    const w = mkWorld(on, { now: NOW, files: planFile(REPO, ...THREE), feed: { start: feedAnswer({ notes: 5 }) } })
-    expect(batchLines(await prompt($))).toEqual([FIRST_OF_THREE])
-    await started(w)
-    await turns(20)
-    expect(w.debug.filter((l: string) => l.startsWith('workflow:batch: '))).toHaveLength(1)
-  })
-
-  test('a refresh run past the 30-second limit of a run nothing waits for: one owner line that the plan was not updated, and the context is the file as it stands', async ($, on) => {
+  test('a refresh run past the 8-second limit: one owner line that the plan was not updated, and the context is the file as it stands', async ($, on) => {
     const w = mkWorld(on, {
       now: NOW,
       files: { ...planFile(REPO, ...THREE), [BATCH_FRESH]: ELEVEN_MINUTES_AGO },
-      runTakes: (argv: string[]) => (isRun(argv, '/workflow/batch/feed.js') ? Infinity : 0),
+      runTakes: (argv: string[]) => (isRun(argv, FEED) ? Infinity : 0),
     })
     expect(batchLines(await prompt($))).toEqual([FIRST_OF_THREE])
-    await told(w)
     expect(ownerLines(w)).toHaveLength(1)
     expect(ownerLines(w)[0]).toStartWith('workflow:batch: the plan was not updated (')
-    expect(w.elapsed()).toBe(30_000)
+    expect(w.elapsed()).toBe(8_000)
   })
 })
 

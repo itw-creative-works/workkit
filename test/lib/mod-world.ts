@@ -385,8 +385,9 @@ export const mkWorld = (on: any, opts: any = {}) => {
     // `node <kit>/workflow/lib/leftovers.js start`: `opts.leftovers`' `{ stdout, stderr, exitCode }`, else a cleanup set going: no line.
     if (argv.some((a) => a.endsWith('/workflow/lib/leftovers.js'))) return ok(opts.leftovers?.stdout ?? '', opts.leftovers?.stderr ?? '', opts.leftovers?.exitCode ?? 0)
     if (cmd === 'gh') {
+      // `gh`: 'absent', 'offline', or `{ issues, changed }`, the inbox count's list and the look's, either one 'offline' by itself.
       if (world.gh === 'absent') return { deny: 'spawn gh ENOENT' }
-      if (world.gh === 'offline') return ok('', 'error connecting to api.github.com\n', 1)
+      if (world.gh === 'offline' || (world.gh.issues === 'offline' && !isLook({ argv }))) return ok('', 'error connecting to api.github.com\n', 1)
       return isLook({ argv }) ? lookAnswer(world.gh.changed) : ok(JSON.stringify(world.gh.issues))
     }
     const script = argv.find((a) => /(standards|workkit|changelog\/lint)\.(sh|js)$/.test(a)) || ''
@@ -620,10 +621,6 @@ export const GH_JOURNAL = `${HOME}/.workkit/markers/claude-gh-journal/${REPO_SHA
 
 /** The session store key a Stop's notes are kept under for the next prompt, SID's unless `sid` names another. */
 export const stopNotesKey = (sid = SID) => `workkit:${sid}:stop-notes`
-/** The one that says the lines GitHub answered a first prompt's two questions with are due at the next one. */
-export const stateDueKey = (sid = SID) => `workkit:${sid}:state-due`
-/** The one SID's last stop keeps the open issues it heard under, `{ root, open }`. */
-export const OPEN_ISSUES = `workkit:${SID}:open-issues`
 let journaledCalls = 0
 
 /**

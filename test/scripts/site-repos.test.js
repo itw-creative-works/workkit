@@ -167,6 +167,18 @@ describe('workflow/site-repos: every machine owns its own entry', () => {
     assert.strictEqual(machineKey('my-mac.lan'), 'my-mac', 'a router-given domain dropped too');
   });
 
+  test('a machine another network gives another name keeps its one entry', () => {
+    const tmp = mkTmp('workkit-site-repos-');
+    const workflowHome = mkWorkflowHome(tmp, ['omega', 'dotfiles']);
+
+    const atHome = composeSlugs({ workflowHome, home: tmp, hostname: MAC, previous: null });
+    dropFromRoster(workflowHome, 'dotfiles');
+    const away = composeSlugs({ workflowHome, home: tmp, hostname: 'my-mac.lan', previous: atHome });
+
+    assert.deepStrictEqual(away.machines, { 'ians-macbook-pro': ['owner/omega'] }, 'the entry of its first publish, with today\'s roster');
+    cleanup(tmp);
+  });
+
   test('two machines with different rosters publish the sorted union, both entries kept', () => {
     const tmpMac = mkTmp('workkit-site-repos-');
     const tmpWin = mkTmp('workkit-site-repos-');

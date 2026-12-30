@@ -1,9 +1,8 @@
 /**
  * hooks/mods/state-check.js: docs:state-check's announcement of the upkeep a
- * repo owes: at a chat's first message a non-empty capture file, a repo CLAUDE.md, an
- * AGENTS.md past its budget; and what GitHub answers beside that message, told with the
- * next: open status:inbox issues, open issues out of the issue format (docs/hooks.md §
- * docs:state-check).
+ * repo owes at a chat's first message: open status:inbox issues, open issues out of
+ * the issue format, a non-empty capture file, a repo CLAUDE.md, an AGENTS.md
+ * past its budget (docs/hooks.md § docs:state-check).
  */
 
 import { AGENTS_MAX_BYTES, AGENTS_MAX_LINES, agentsBudget } from './board-guard.js';
@@ -45,9 +44,6 @@ const MOVES_ISSUE = new Set(['close', 'reopen', 'transfer', 'delete']);
 const changesInbox = (line) => onIssue(line)
   && (MOVES_ISSUE.has(line.sub) || line.add.includes('status:inbox') || line.remove.includes('status:inbox'));
 
-// How many Bash calls of this chat moved an inbox: a count asked for before the last of them is old as it comes (askInbox).
-let moves = 0;
-
 /**
  * docs:state-check on the chain after a Bash call: a gh journal line that changes an inbox
  * count (changesInbox) empties every cached count, so the next chat's first message asks GitHub again
@@ -57,7 +53,6 @@ let moves = 0;
  */
 export async function inboxGuard(facts) {
   if (!facts.lines.some(changesInbox)) return null;
-  moves += 1;
   const dir = inboxCacheDir(facts.env);
   // A count that cannot be emptied keeps its window, as an unwritten count does.
   await Promise.all((await facts.list(dir)).map((name) => facts.write(`${dir}/${name}`, '').catch(() => null)));
@@ -79,8 +74,8 @@ export function inboxCount(stdout) {
  * The announcement, or null when all is current.
  * @param {object} facts what stateCheckGather found in the session's directory
  * @param {string} facts.cwd the session's directory
- * @param {number} [facts.inbox] open status:inbox issues
- * @param {string|null} [facts.format] the line of the open issues out of the issue format (lookLine in format-look.js)
+ * @param {number|null} [facts.inbox] open status:inbox issues, null for no answer
+ * @param {string|null} [facts.format] the line of the open issues out of the issue format (lookLine in format-look.js), '' or null for none
  * @param {string|null} [facts.capture] `.workkit/capture.md`'s text
  * @param {string|null} [facts.claude] a repo CLAUDE.md's text
  * @param {string|null} [facts.agents] AGENTS.md's text
@@ -96,7 +91,7 @@ export function stateCheckContext(facts) {
   if (inbox > 0) {
     msg.push(`ISSUES: ${inbox} open status:inbox issue${plural(inbox)}. Run triage (workkit:triage) to route them.`);
   }
-  if (format !== null) msg.push(format);
+  if (format) msg.push(format);
   if (unfiledCount(capture) > 0) {
     msg.push(`SCRATCH: the local capture file has entries (${cwd}/.workkit/capture.md): triage drains it.`);
   }
@@ -128,92 +123,88 @@ async function freshText(io, file) {
   return text !== null && stat !== null && (await io.now()) - stat.mtimeMs < CACHE_MS ? text : null;
 }
 
-// The file a folder's open inbox count is cached in, silence and a count alike, until a gh call changes one (inboxGuard).
-const inboxCache = async (io, env, cwd) => `${inboxCacheDir(env)}/${await io.sha1(cwd)}`;
-
-// The count a cache file's text holds; null for no file and for one inboxGuard emptied.
-const countIn = (text) => (/^\d+$/.test(text ?? '') ? Number(text) : null);
-
-// The cached count while it is fresh, else null.
-const cachedInbox = async (io, env, cwd) => countIn(await freshText(io, await inboxCache(io, env, cwd)));
-
-// The open inbox count asked of GitHub and cached; 0 for none to tell: no answer, his interrupt, or a gh call of this chat
-// that moved the inbox meanwhile, each of which leaves it to be asked again. It names the origin's repo (repoSlug), as the
-// look does: in a fork clone, gh's own pick is the upstream.
-async function askInbox(io, env, cwd) {
-  const before = moves;
+// The open inbox count, cached per session folder, silence and a count alike, until a gh call changes one (inboxGuard);
+// null for no answer. It names the origin's repo (repoSlug), as the look does: in a fork clone, gh's own pick is the upstream.
+async function inboxOf(io, env, cwd) {
+  const cache = `${inboxCacheDir(env)}/${await io.sha1(cwd)}`;
+  const held = await freshText(io, cache);
+  if (/^\d+$/.test(held ?? '')) return Number(held);
   const { text } = await stageList(io.run, 'status:inbox', { repo: await repoSlug(cwd, io.run), cwd, timeoutMs: GH_TIMEOUT_MS });
-  if (text === null || io.signal?.aborted || moves !== before) return 0;
+  if (text === null) return null;
   const count = inboxCount(text);
-  await io.write(await inboxCache(io, env, cwd), String(count));
+  await io.write(cache, String(count));
   return count;
 }
 
-// The look's line on the open issues changed last (`lookLine`), read once per folder in CACHE_MS. The mark goes down before
-// the read, so a chat first written in meanwhile is told nothing. A read with no answer empties it, so the next chat asks
-// again, and so does his interrupt, one during the count beside it (`inbox`) too, since that drops the step's whole answer.
+// The look's line on the open issues changed last (`lookLine`), '' for nothing to say, null for no answer: read once per
+// folder in CACHE_MS. The mark goes down before the read, so a chat first written in meanwhile is told nothing. No answer
+// empties it, and so does his interrupt, one during the count beside it (`inbox`) too, since that drops the step's whole
+// answer.
 async function lookOf(io, env, cwd, lookLine, inbox) {
   const mark = `${lookDir(env)}/${await io.sha1(cwd)}`;
-  if (await freshText(io, mark)) return null;
+  if (await freshText(io, mark)) return '';
   await io.write(mark, 'looked');
   const ran = await io.run(changedIssuesArgv(await repoSlug(cwd, io.run)), { cwd, timeoutMs: GH_TIMEOUT_MS });
   const issues = ran.exitCode === 0 ? parseJson(ran.stdout) : null;
   await inbox;
-  if (Array.isArray(issues) && !io.signal?.aborted) return lookLine(issues);
+  if (Array.isArray(issues) && !io.signal?.aborted) return lookLine(issues) ?? '';
   await io.write(mark, '');
   return null;
 }
 
-/** The name in the session's store of the answer to the two questions (stateCheckGather's `ask`) whose lines are due. */
-export const STATE_DUE = 'state-due';
+// The name in the session's store of the questions GitHub has not answered: `{ cwd, count, look }`, true for each, and
+// `format`, the look's line once found, until Claude got it.
+const OWED = 'state-owed';
 
-/**
- * The lines GitHub's answers gave beside an earlier message, as this one's entry: the count as its cache has it now, since
- * the chat may have emptied the inbox meanwhile, and however old, since no message told it yet. Nothing left to say drops
- * them at once.
- * @param {object} io the engine calls register.js hands over (`ioOf`), their store the session's
- * @param {object} env the variables the module read
- * @returns {Promise<{context: string, over: () => Promise<void>}|null>} null for none
- */
-export async function stateDueGather(io, env) {
-  const due = await io.storeGet(STATE_DUE);
-  if (!due) return null;
-  const { cwd, isCounted, format } = due;
-  const held = isCounted ? countIn(await io.read(await inboxCache(io, env, cwd))) : null;
-  const context = stateCheckContext({ cwd, inbox: held ?? 0, format });
-  const over = () => io.storeDrop(STATE_DUE);
-  if (context) return { context, over };
-  await over();
-  return null;
+// The questions `owed` names, put to GitHub at once: the count and the look's line, null for no answer, and `keep`, which
+// leaves the names of those with none in the session's store.
+async function askOwed(io, env, owed, lookLine) {
+  const { cwd } = owed;
+  const counting = owed.count ? inboxOf(io, env, cwd) : 0;
+  const looking = owed.format ?? (owed.look ? lookOf(io, env, cwd, lookLine, counting).catch((err) => {
+    io.debug(`docs:state-check: the look for issues out of the format failed: ${err.message}`);
+    return '';
+  }) : '');
+  const [inbox, format] = await Promise.all([counting, looking]);
+  const left = { cwd, count: inbox === null, look: format === null };
+  return { inbox, format, keep: () => (left.count || left.look ? io.storeSet(OWED, left) : io.storeDrop(OWED)) };
 }
 
 /**
- * The start's step: the announcement's facts gathered, asked only for an opted-in folder, so a repo holds it.
- * @param {object} io the engine calls register.js hands over (`ioOf`)
+ * The start's step: the announcement's facts gathered, asked only for an opted-in folder, so a repo holds it. A question
+ * GitHub did not answer is left for the next message (stateOwedGather).
+ * @param {object} io the engine calls register.js hands over (`ioOf`), their store the session's
  * @param {object} env the variables the module read
  * @param {string|undefined} cwd the session's directory
  * @param {(issues: object[]) => string|null} lookLine format-look.js's, handed in since a Node program loads this file; its
  *   failure costs its own line alone
- * @returns {Promise<{context: string|null, ask: (calls: object) => Promise<{cwd: string, isCounted: boolean, format: string|null}|null>}|null>}
- *   `context` what the disk says, a count still fresh in its cache too (stateCheckContext); `ask` puts the two questions to
- *   GitHub and answers the lines they give, null for none, by `calls`, the engine calls of the message that asks, since his
- *   interrupt ends those of an earlier one
+ * @returns {Promise<string|null>} stateCheckContext's
  */
 export async function stateCheckGather(io, env, cwd, lookLine) {
   if (!cwd) return null;
-  const [held, capture, claude, agents] = await Promise.all([
-    cachedInbox(io, env, cwd), io.read(`${cwd}/.workkit/capture.md`), io.read(`${cwd}/CLAUDE.md`), io.read(`${cwd}/AGENTS.md`),
+  // A compaction's start may stand behind a message that found the look's line and never reached Claude.
+  const held = (await io.storeGet(OWED))?.format;
+  const [{ inbox, format, keep }, capture, claude, agents] = await Promise.all([
+    askOwed(io, env, { cwd, count: true, look: true, format: held }, lookLine),
+    io.read(`${cwd}/.workkit/capture.md`), io.read(`${cwd}/CLAUDE.md`), io.read(`${cwd}/AGENTS.md`),
   ]);
+  await keep();
   const here = claude === null ? null : await io.real(cwd);
   const isUserClaude = here !== null && here === (await io.real(`${homeOf(env)}/.claude`));
-  const ask = async (calls) => {
-    const count = held === null ? askInbox(calls, env, cwd) : 0;
-    const look = lookOf(calls, env, cwd, lookLine, count).catch((err) => {
-      calls.debug(`docs:state-check: the look for issues out of the format failed: ${err.message}`);
-      return null;
-    });
-    const [inbox, format] = await Promise.all([count, look]);
-    return inbox > 0 || format !== null ? { cwd, isCounted: inbox > 0, format } : null;
-  };
-  return { context: stateCheckContext({ cwd, inbox: held ?? 0, capture, claude, agents, isUserClaude }), ask };
+  return stateCheckContext({ cwd, inbox, format, capture, claude, agents, isUserClaude });
+}
+
+/**
+ * A later message's step: what GitHub has not answered asked again, as an entry the message carries once.
+ * @param {object} io stateCheckGather's
+ * @param {object} env the variables the module read
+ * @param {(issues: object[]) => string|null} lookLine stateCheckGather's
+ * @returns {Promise<{context: string|null, over: () => Promise<void>}|null>} null with nothing owed; `over` drops the name of each question answered
+ */
+export async function stateOwedGather(io, env, lookLine) {
+  const owed = await io.storeGet(OWED);
+  if (!owed) return null;
+  const { inbox, format, keep } = await askOwed(io, env, owed, lookLine);
+  if (format) await io.storeSet(OWED, { ...owed, format });
+  return { context: stateCheckContext({ cwd: owed.cwd, inbox, format }), over: keep };
 }

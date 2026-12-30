@@ -12,7 +12,7 @@ import { ENGINE_UNNAMED_LINE, engineFloorLine } from './mods/engine-floor.js';
 import { appendLog, hooksLogOf, logLine, userDirOf } from './mods/log.js';
 import { managerConfig } from './mods/manager.js';
 import { sha1Hex, shellEnvOf, windowsKit } from './mods/markers.js';
-import { BESIDE_RUN_MS, runRead, thrownRun } from './mods/runs.js';
+import { runRead, thrownRun } from './mods/runs.js';
 import { loadSettings } from './mods/settings.js';
 import { goneError } from './mods/text.js';
 
@@ -147,8 +147,8 @@ export async function run($, argv, init) {
 
 // A program nothing waits for, answered as run answers one. It is a streamed child, since Claude Code holds his next
 // message back while a $.process.run still goes, one left running after its hook included, and never for a stream, which
-// has no limit of its own.
-export async function runBeside($, argv, { timeoutMs = BESIDE_RUN_MS, ...place }) {
+// has no limit of its own: 30 seconds, what a $.process.run gets, where the caller names none.
+export async function runBeside($, argv, { timeoutMs = 30000, ...place }) {
   const said = { stdout: '', stderr: '' };
   let isLate = false;
   let limit;
@@ -337,7 +337,6 @@ export function ioOf($, env, sid) {
     top: (cwd) => gitTop($, cwd), sessionRoot: () => sessionRoot($), read: (path) => readText($, path), now: () => now($),
     readRange: (path, offset, length) => readRange($, path, offset, length),
     exists: (path) => exists($, path), real: (path) => realPath($, path), run: (argv, init) => run($, argv, init),
-    runBeside: (argv, init = {}) => runBeside($, argv, init), caught: (hook, work) => caught($, hook, work),
     list: (path) => namesIn($, path), entries: (path) => entriesIn($, path),
     write: (path, text) => quiet($.fs.write(path, text)), sha1: sha1Hex, stat: (path) => $.fs.stat(path).catch(() => null),
     config: (cwd) => configOf($, env, cwd), model: () => sessionModel($),

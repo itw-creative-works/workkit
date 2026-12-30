@@ -21,6 +21,7 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#704](../../issues/704) - When your tests took over 20 minutes in the last check on GitHub, the next one runs them on several machines at once, so it ends well before its time limit. You set nothing. Every machine runs to its end, so one check shows every red test.
 
 ### Changed
+- (no issue) - A message again waits about a second for what it asks GitHub, and brings the answer along. In 0.130.0 that came with the next one. When GitHub does not answer, the message goes on after some seconds. Open chats need one `/reload-plugins` ([#705](../../issues/705)).
 - [#694](../../issues/694) - Every issue now has one format: the same headings in the same order, and a title of area then problem in 10 words or fewer. Claude cannot file or edit one out of it, and a new chat rewrites up to five it finds in an older shape.
 - [#694](../../issues/694) - The daily heal now writes the kit's four issue forms again whenever a repo's copy differs, so every repo gets the new headings. A form you changed is replaced: give your own another name, and it is never touched.
 - [#694](../../issues/694) - A status change or a close on the public repo yours is paired with needs no `Proof:` line any more. Its issues are copies, and the private issue, where the proof is, is still checked.
@@ -32,7 +33,7 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#702](../../issues/702) - `workkit test` starts the slowest test files first, so none is left running alone at the end. Each file's results print as it ends, with its time.
 - [#700](../../issues/700) - On a Mac, the copies of your repo that a claim, `workkit proof red` and `workkit prove` make are quicker, and share the disk's space with the repo until a file changes. On every system, none of them waits any more while an old copy is deleted.
 - [#703](../../issues/703) - The daily heal now makes two GitHub rulesets on the default branch, no branch protection: tests must pass before a merge, which an admin may skip, and no force push or deletion, for everyone. An old rule stays until you delete it under Settings, Branches.
-- [#705](../../issues/705) - Opening a chat starts no program of workkit, and messages no longer wait a second for GitHub. The first message brings the notes and the daily heal, the second the issue counts. Stop a message early with Esc, and the next brings its notes. Open chats need one `/reload-plugins`.
+- [#705](../../issues/705) - Opening a chat starts no program of workkit. The first message brings the notes, the issue counts and the daily heal, a later one what GitHub had not answered. The `Next:` line stands under its own reply, and a message stopped with Esc loses nothing. Open chats need one `/reload-plugins`.
 
 ### Fixed
 - [#700](../../issues/700) - `workkit proof red` no longer deletes files of your repo through a link. It could where git does not ignore `node_modules`: each changed file there was gone after the proof, with nothing said. A folder replaced by a link to a place outside the repo was emptied the same way.
@@ -60,6 +61,7 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#501](../../issues/501) - After a red full test run, an `npm ci` that brings the same packages no longer makes the next one run everything again. npm sets the mode of the programs of the packages inside your repo each time, and that counted as an edit.
 - [#501](../../issues/501) - `node workflow/publish.js --help` now only prints how it is called. Before, it published your dashboard, and so did every other word it does not know.
 - [#501](../../issues/501) - Under `workkit test`, a test's `git` starts no clean-up in the background, which cost time in suites that make many repos. A `maintenance.auto` you set yourself stays.
+- [#501](../../issues/501) - Your computer keeps one entry in the dashboard's list of repos. Its network name was the key, so another wifi could give it a second one, and the first kept its old repos for good. The name now stays in `~/.workkit/.machine`.
 - [#501](../../issues/501) - Tests that make throwaway folders no longer leave a small file for each in `~/.cache/workkit/test-times/`, where hundreds lay. The daily cleanup removes those, and the test times of any package that no test ran of for 30 days.
 - [#501](../../issues/501) - A Ctrl+C right after `workkit log --follow` prints its first lines ends it cleanly, with exit code 130. In the first moment it was ended by the signal itself.
 - [#501](../../issues/501) - After an editor restart each chat gets back the work folder it held, unless another chat took it. A chat with none took the only free one, often another chat's; now it takes or starts one at its first edit or new issue. Open chats need one `/reload-plugins`.

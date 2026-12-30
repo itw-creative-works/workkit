@@ -20,15 +20,14 @@ const SHIPPED = {
 };
 const lineOf = (facts) => mods('stages').nextLine({ ...SHIPPED, ...facts });
 
-/** The engine calls the gatherer makes, in memory, the store of a chat with no stop yet: each run kept, answered as the program prints `line`. */
+/** The engine calls the gatherer makes, in memory: each run kept, answered as the program prints `line`. */
 const world = (line) => {
-  const stdout = `${JSON.stringify({ line, open: null })}\n`;
+  const stdout = `${JSON.stringify({ line })}\n`;
   const runs = [];
   const logs = [];
   const io = {
     pluginRoot: '/kit',
     read: async () => null,
-    storeGet: async () => undefined,
     run: async (argv, opts) => {
       runs.push({ argv, opts });
       return { exitCode: 0, stdout, stderr: '' };

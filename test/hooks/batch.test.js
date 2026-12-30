@@ -8,7 +8,7 @@
 // its reads) over an in-memory io. Verbs and the program: test/scripts/batch/; wiring: test/mods/.
 
 const assert = require('node:assert/strict');
-const { describe, test, SPAWN_TIMEOUT } = require('../lib/harness');
+const { describe, test } = require('../lib/harness');
 const {
   mods, ghEntry, planIssue, planBatch, ghView,
 } = require('../lib/mods-inputs');
@@ -278,8 +278,8 @@ describe('batch: batchPromptGather', () => {
   const BEFORE = `${JSON.stringify(planWith(building('first', planIssue(12))))}\n`;
   const AFTER = `${JSON.stringify(planWith(building('caught up', planIssue(12))))}\n`;
   // The engine calls the gatherer makes, in memory; `now` and `run` count their calls, `reads` the plan's
-  // reads; the feed's run writes <fed> as the plan, when given, once <out> has resolved.
-  const world = (files, fed, out) => {
+  // reads; the feed's run writes <fed> as the plan, when given.
+  const world = (files, fed) => {
     const held = new Map(Object.entries(files));
     const calls = {
       now: 0, run: 0, reads: 0, writes: [],
@@ -288,15 +288,12 @@ describe('batch: batchPromptGather', () => {
       read: async (p) => { if (p === PLAN) calls.reads += 1; return held.has(p) ? held.get(p) : null; },
       write: async (p, text) => { calls.writes.push(p); held.set(p, text); },
       now: async () => { calls.now += 1; return 0; },
-      run: async () => { calls.run += 1; await out; if (fed) held.set(PLAN, fed); return { exitCode: 0, stdout: '{}', stderr: '' }; },
-      caught: (hook, work) => work,
+      run: async () => { calls.run += 1; if (fed) held.set(PLAN, fed); return { exitCode: 0, stdout: '{}', stderr: '' }; },
       log: () => {},
     };
     return { io, calls };
   };
   const gather = (w) => mods('batch-hook').batchPromptGather(w.io, ENV, S, FOLDER);
-  /** Resolves once the feed's run, which the gatherer does not wait for, has started, and holds it to one. */
-  const ranOnce = (t, w) => t.waitFor(() => assert.strictEqual(w.calls.run, 1, 'one feed run'), { timeout: SPAWN_TIMEOUT });
 
   for (const [what, files] of [['no plan file', {}], ['a plan file with no batch', { [PLAN]: '{ "batches": [] }\n' }]]) {
     test(`${what} and no refresh marker: no feed run, no refresh marker written, and no context`, async () => {
@@ -313,21 +310,17 @@ describe('batch: batchPromptGather', () => {
     assert.deepStrictEqual({ reads: w.calls.reads, run: w.calls.run }, { reads: 1, run: 0 }, 'one read of the plan and no feed run');
   });
 
-  test('case 25: a plan holding a batch, no refresh marker: the line is the plan as it stands while the feed\'s one run is out, and the plan it left once that is over', async (t) => {
-    const { promise: out, resolve: answer } = Promise.withResolvers();
-    const w = world({ [PLAN]: BEFORE }, AFTER, out);
-    assert.match(await gather(w), /^workkit batch: \*\*\[harness • Batch 1\/1 • first • `building`\]\*\* repo#12\. /, 'the plan as it stands');
-    await ranOnce(t, w);
+  test('case 25: a plan holding a batch, no refresh marker: the feed runs once, then the line is the plan it left', async () => {
+    const w = world({ [PLAN]: BEFORE }, AFTER);
+    assert.match(await gather(w), /^workkit batch: \*\*\[harness • Batch 1\/1 • caught up • `building`\]\*\* repo#12\. /, 'the plan after the feed');
+    assert.strictEqual(w.calls.run, 1, 'one feed run');
     assert.ok(w.calls.writes.includes(FRESH), 'the refresh marker written');
-    answer();
-    await t.waitFor(async () => assert.match(await gather(w), /^workkit batch: \*\*\[harness • Batch 1\/1 • caught up • `building`\]\*\* repo#12\. /, 'the plan after the feed'), { timeout: SPAWN_TIMEOUT });
-    assert.strictEqual(w.calls.run, 1, 'no second feed run');
   });
 
-  test('a plan that does not read: no context, and the feed runs to say why', async (t) => {
+  test('a plan that does not read: no context, and the feed runs to say why', async () => {
     const w = world({ [PLAN]: '{ not json' });
     assert.strictEqual(await gather(w), null, 'no context');
-    await ranOnce(t, w);
+    assert.strictEqual(w.calls.run, 1, 'the feed ran');
   });
 });
 

@@ -13,7 +13,6 @@ import { rootOptedIn } from './gate.js';
 import { userDirOf } from './log.js';
 import { batchFreshPath, batchListPath, writeOrSay } from './markers.js';
 import { ghRepoSlug, placeLine, rosterOf } from './optin.js';
-import { BESIDE_RUN_MS } from './runs.js';
 import { LONG_RUN_MS } from './suite.js';
 import { stopContinued } from './turn.js';
 import { rootOfFolder, workOf } from './work.js';
@@ -87,11 +86,11 @@ async function stale(io, env, folder, ms) {
 }
 
 /**
- * A prompt's context line (contextLine) for the plan of the work folder the chat holds as it stands, the
- * line's number blanked in the session's list where it names another batch (blankNumber). For a plan that is
- * not empty, a refresh marker absent, unreadable or past REFRESH_MS takes the prompt's time and starts the
- * feed's `start` beside the prompt, for the next one's line. An empty plan has nothing to catch up, so it
- * runs nothing. An empty plan, or one that does not read (planOrNull), is no line.
+ * A prompt's context line (contextLine) for the plan of the work folder the chat holds, the line's
+ * number blanked in the session's list where it names another batch (blankNumber). For a plan that is
+ * not empty, a refresh marker absent, unreadable or past REFRESH_MS takes the prompt's time and the feed's
+ * `start` is waited for up to LINE_RUN_MS: the line is the plan read after it. An empty plan has nothing
+ * to catch up, so it runs nothing. An empty plan, or one that does not read (planOrNull), is no line.
  * @param {object} io the engine calls register.js hands over (`ioLoud`), its `write` one that throws on a failure
  * @param {object} env the variables the module read
  * @param {string|undefined} session the event's session id
@@ -99,14 +98,14 @@ async function stale(io, env, folder, ms) {
  * @returns {Promise<string|null>}
  */
 export async function batchPromptGather(io, env, session, folder) {
-  const plan = await planOrNull(io.read, folder);
+  let plan = await planOrNull(io.read, folder);
   // A plan that does not read still runs `start`, whose note says why.
   const empty = plan !== null && plan.batches.length === 0;
   const ms = await io.now();
   if (!empty && await stale(io, env, folder, ms)) {
     await markFresh(io, env, folder, ms);
-    // Never waited for, since it asks GitHub: it runs on beside the message, its notes said as they come.
-    io.caught('workflow:batch', feed(io, env, { op: 'start', folder, session: session ?? null }, BESIDE_RUN_MS));
+    await feed(io, env, { op: 'start', folder, session: session ?? null }, LINE_RUN_MS);
+    plan = await planOrNull(io.read, folder);
   }
   if (plan === null) return null;
   await blankNumber(io, env, session, folder, plan);

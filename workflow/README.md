@@ -150,7 +150,7 @@
 | `ship/deploy.js` | The ship's deploy, a library: the repo's deploy script (`deployScript`, over `deployName`), its grant taken and given back (`takeDeploy`, `returnDeploy`), and the script run at the root inside the ship's own run (`runDeploy`) |
 | `ship/commit.js` | The ship's commit, a library: the paths its scope holds to commit (`pendingPaths`, which `pendingChanges` and `ship/next.js` read), the files it will carry (`scopeFiles`, for preflight), the scope staged, its proof (the root `npm test`, or `workkit prove` on a subset; none for a commit the commit gate counts as docs), `git commit -F -` |
 | `ship/push.js` | The ship's push, a library: the current branch to `origin` (`-u` with no upstream); a branch origin already holds is no push; `aheadCount(root)`, the commits origin's copy lacks (0 on no branch, with no commit or with no `origin` remote (`hasOrigin` in `lib/git.js`), null for a branch origin lacks), which `pushPending` and `ship/next.js` read |
-| `ship/next.js` | The `workflow:next` hook's program, never a verb, run from the repo root: one JSON request, `{ folder, open }`, one JSON line back, `{ line, open }`: the pipeline's next step (`nextLine`, `hooks/mods/stages.js`), and the open issues it counted, the request's or, with none named, one gh list's; a failure is one `next:` line, exit 1 (`docs/hooks.md` § `workflow:next`) |
+| `ship/next.js` | The `workflow:next` hook's program, never a verb, run from the repo root: one JSON request, `{ folder }`, one JSON line back, `{ line }`: the pipeline's next step (`nextLine`, `hooks/mods/stages.js`) over the ship's reads, `readPlan` and one gh list of the open issues; a failure is one `next:` line, exit 1 (`docs/hooks.md` § `workflow:next`) |
 | `ship/close.js` | The ship's close, a library: each shipped issue once, all read in one issues read (`statesOf`, through `ghIssues`), each still open closed with the shipped comment, then one `gh issue edit` taking off the work labels the closed ones carry, then a version's paired public issues |
 | `ship/watch.js` | The ship's CI wait, a library (`watchCi`) and its detached `--watch-body <sha>` form |
 | `ship/triggers.js` | Two rules over one workflow file, read in Node through `checksLeaves` (`lib/checks-leaves.js`): `listensTo(file, event)`, whether its top-level `on:` names an event, which `ship/watch.js` and `.github/scripts/ci-release.js` require, and `takesInput(file, input)`, whether its dispatch declares an input, which `ci-release.js` requires |
@@ -2001,7 +2001,8 @@
     - `.github/workflows/pages.yml` runs `node workflow/publish/build.js` for this checkout's `tower/app`.
 - `publish/site-repos.js`:
   - One `owner/name` list per machine, under `machines`.
-    - This machine's comes from the same roster the tower reads, keyed by the first label of the machine's hostname, lowercased.
+    - This machine's comes from the same roster the tower reads, keyed by the first label of the hostname at its first publish, lowercased.
+    - That key stays in `~/.workkit/.machine`, since a network can give the machine another hostname. Another name there starts a new entry, and the old one stays in `data/repos.json` until it is taken out.
   - Their union as `repos`, plus the home repo under `home`.
   - It is written to the home repo's default branch, never beside the public pages.
   - A roster it cannot read raises, rather than writing the empty list a machine with nothing registered would.
@@ -3029,6 +3030,7 @@ workkit note fix the tower poller
 | `<repo>/.workkit/settings.json` | the project (committed) | `{ "enabled": true }` or `{ "enabled": false }`: the repo's yes or no, the only one |
 | `~/.workkit/settings.json` (`$WORKKIT_USER_DIR` overrides) | one developer, BY HAND | Seeded `{}`, holding no setting |
 | `~/.workkit/.repos.json` | the engine | `{ "repos": { "<absolute repo root>": "enabled" } }`: the machine's roster |
+| `~/.workkit/.machine` | the engine | This machine's name in the published list of repos, taken once (the `publish/site-repos.js` entry) |
 | `~/.workkit/.cache.json` | the engine, disposably | `{ "homeCache": { … } }`: the cached GitHub node ids, and nothing else since the upstream-news cursor moved onto the board. Safe to delete: every reader rebuilds what it does not find |
 
 - **`<repo>/.workkit/settings.json`**, the project's file:
@@ -3136,7 +3138,7 @@ workkit note fix the tower poller
   - It is never the shell's mount form (`/c/Users/x`): one repo, one key, whichever side wrote it.
   - `nativePath` in `lib/platform.js` is that spelling's one home, and every write and every lookup goes through it.
 
-- The three are split by WHO WRITES THEM.
+- These files are split by WHO WRITES THEM.
   - Anything a human types is in `settings.json`.
   - Anything the engine records is in a dot-named file beside it.
     - That is how a reader knows at a glance that editing it is pointless.
@@ -3672,7 +3674,7 @@ workkit note fix the tower poller
 - **The roster is not part of the site**: `data/repos.json` on the home repo's default branch feeds the CLOUD BRIEF as well as the published dashboard.
   - So it is composed and pushed ABOVE the publish switch and above every build check.
   - It runs inside the publish and needs git and the clone, and nothing that publishing needs.
-  - Each machine writes only its own entry under `machines`, keyed by the first label of the machine's hostname, lowercased.
+  - Each machine writes only its own entry under `machines` (its key: the `publish/site-repos.js` entry).
     - `repos` is the union of every entry, so two machines sharing one home repo never overwrite each other.
   - A machine with the switch off, or without the tooling to build, still leaves the brief a current list.
   - A compose that FAILS is not a machine with no repos on it.
@@ -3693,7 +3695,7 @@ workkit note fix the tower poller
     - A branch name says nothing more once the repo is known.
   - The ROSTER goes to that branch as `data/repos.json`.
     - It holds the `owner/name` slugs to sweep as `repos`.
-      - That is the union of the per-machine lists under `machines`, each keyed by the first label of the machine's hostname, lowercased.
+      - That is the union of the per-machine lists under `machines` (their keys: the `publish/site-repos.js` entry).
     - Plus `home`, the repo whose Discussions carry the published summaries.
     - It lives there because the whole list of a person's repos is not for a public page, though one repo's name is never private.
     - The page reads it at the branch the pointer names, and the cloud brief at the one GitHub reports as the repo's default.

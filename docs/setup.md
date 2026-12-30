@@ -264,7 +264,7 @@ claude plugin install workkit@workkit
     - `proof.homeFiles`, files of your home that a proof run copies into the home it gets, for tests that read them (none when absent; no repo's own file can set it, [`project-state.md`](project-state.md) § The model).
     - It starts holding no setting: an absent key reads the kit's default from `defaults/settings.json`.
     - Setup asks the publish question once and never again.
-  - `.repos.json` is the engine's list of the repos on this machine that use workkit.
+  - `.repos.json` is the engine's list of the repos on this machine that use workkit, and `.machine` the name it is published under.
   - `.cache.json` is throwaway state, and `jobs/` is the daily job's state.
   - `cloud/` holds the address and the token `workkit setup --cloud-tests` keeps, readable by you alone.
   - `scheduled/` holds, on Windows, the copy of the task file the installer registered, its "installed" mark ([`jobs/README.md`](../jobs/README.md#install)).

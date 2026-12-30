@@ -67,23 +67,18 @@ export const feedAnswer = (answer: any, exitCode = 0, stderr = '') => ({
   exitCode, stdout: answer === null ? '' : `${JSON.stringify(answer)}\n`, stderr,
 })
 
-/**
- * What `node <kit>/workflow/ship/next.js <request>` answers: the next-step `line`, null for nothing pending, and `open`, the
- * issues a stop's run heard, `{ repo, numbers, high }`, null for none heard.
- */
-export const nextAnswer = (line: string | null, open: any = null) => feedAnswer({ line, open })
+/** What `node <kit>/workflow/ship/next.js <request>` answers: the next-step `line`, null for nothing pending. */
+export const nextAnswer = (line: string | null) => feedAnswer({ line })
 
 /**
- * The world's answer to a run of that program, null for any other: `next`, or what it answers the request where it is a
- * function (a `nextAnswer`, or a failed run's `{ stderr, exitCode }`), else nothing pending and nothing heard. A run with no
- * request is refused.
+ * The world's answer to a run of that program, null for any other: `next`, or what it answers at that run where it is a
+ * function (a `nextAnswer`, or a failed run's `{ stderr, exitCode }`), else nothing pending. A run with no request is refused.
  */
 export const nextRun = (argv: string[], next: any) => {
   const at = argv.findIndex((a) => a.endsWith(NEXT_PROGRAM))
   if (at < 0) return null
-  const request = requestOf(argv[at + 1])
-  if (!request) return ok('', 'next: usage: next.js <request>\n', 2)
-  const r = (typeof next === 'function' ? next(request) : next) ?? nextAnswer(null)
+  if (!requestOf(argv[at + 1])) return ok('', 'next: usage: next.js <request>\n', 2)
+  const r = (typeof next === 'function' ? next() : next) ?? nextAnswer(null)
   return ok(r.stdout ?? '', r.stderr ?? '', r.exitCode ?? 0)
 }
 
