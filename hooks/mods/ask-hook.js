@@ -6,7 +6,7 @@
  */
 
 import {
-  ACTS, PASSES, actOf, lineOf, ordersShip, wordOf,
+  ACTS, GIT_ACTS, PASSES, actOf, lineOf, ordersShip, wordOf,
 } from './acts.js';
 import {
   HERE, NONE, askOf, asksIn, isSlug, letterOf, numberOf, questionOf, reposIn, unreadQuestions,
@@ -23,7 +23,7 @@ import {
   ownRepos, ownedBy, ownsRepo, withoutOwn,
 } from './own-repos.js';
 import {
-  SHIPPED, isRenumbered, linesOf, openLines,
+  SHIPPED, holds, isRenumbered, linesOf, openLines,
 } from './owner-pass.js';
 import { TRY_LIMIT_MS, askWords } from './owner-reader.js';
 import { andList, lastErrLine, lowered } from './text.js';
@@ -261,9 +261,9 @@ const DEPLOY_WHOLE = 'His deploy covers every step before it too, so ask for non
 const DEPLOY_ALONE = 'His word covers the deploy alone: run the repo\'s own deploy script, `npm run deploy` (`npm run release` where the root has no `deploy`).';
 
 /**
- * The prompt's entry for the asks: what the owner's message said yes and no to, the yeses nothing used yet, which end at
- * his next message, how to run a deploy nothing used yet, and the asks that still wait, each with its words, told as
- * unanswered where no model could read his message; null with nothing open and nothing answered.
+ * The prompt's entry for the asks: what the owner's message said yes and no to, the yeses nothing used yet, never to be
+ * asked for again, which end at his next message, how to run a deploy nothing used yet, and the asks that still wait, a QA
+ * pass too, each with its words, told as unanswered where no model could read his message; null with nothing to tell.
  * @param {Array<object>} held the open lines after his message (openAsks)
  * @param {{approved: string[], refused: string[], unplaced: Array<{name: string, fits: string[]}>, outcome?: string}} said the
  *   message's read (wordsIn), whole lines, and the repo names that opened nothing (saidFor)
@@ -277,18 +277,21 @@ export function asksContext(held, said, ship) {
   const no = answered(said.refused).filter((ask) => !yes.some((each) => questionOf(each) === questionOf(ask)));
   const told = ({ act, target }) => ACTS[act].means(target);
   const brief = yes.filter(({ act }) => ACTS[act].lasts === 'message');
-  // A ship is told once, at the message that gave it.
-  const earlier = held.filter((line) => line.isGrant && !ordersShip(line.act) && !yes.some(({ act, target }) => act === line.act && ghRepoIsHere(target, line.target)));
+  // openLines leaves a commit and a push out, so those come from the ship pass itself, but one this message orders. A ship
+  // is told once, at the message that gave it: the run that uses it holds it to its end.
+  const kept = GIT_ACTS.filter((act) => !(said.counts[act] > 0) && holds(ship, act)).map((act) => ({ act, target: NONE }));
+  const earlier = [...kept, ...held.filter(({ act, isGrant }) => isGrant && !ordersShip(act))]
+    .filter((line) => !yes.some(({ act, target }) => act === line.act && ghRepoIsHere(target, line.target)));
   const waiting = held.filter(({ isGrant }) => !isGrant);
   const [still, again] = said.outcome === 'unanswered'
     ? ['No model could read his message, so it answered none of these, and none is approved', 'Tell him so, and put each to him again now.']
     : ['Still waiting for his answer, so not approved', 'Put each to him again whenever you ask him something else.'];
   const parts = [
-    yes.length > 0 && `His message said yes to: ${yes.map(askWords).join(' | ')}. Nothing used it yet, and it covers what those words ask and no more.`,
+    yes.length > 0 && `His message said yes to: ${yes.map(askWords).join(' | ')}. Nothing used it yet, and it covers what those words ask and no more. A yes his message makes wait for a step runs once that step is done, with no new yes.`,
     brief.length > 0 && `It ends at his next message: ${brief.map(told).join(', ')}.`,
     no.length > 0 && `His message said no to: ${no.map(askWords).join(' | ')}.`,
     ...new Set(said.unplaced.map(unplacedLine)),
-    earlier.length > 0 && `He said yes earlier, and nothing used it yet: ${earlier.map(told).join(', ')}.`,
+    earlier.length > 0 && `He said yes earlier, and nothing used it yet: ${earlier.map(told).join(', ')}. Never ask him for any of these again for the work he said it about, and run one he made wait for a step once that step is done.`,
     held.some(({ isGrant, act }) => isGrant && act === 'deploy') && (grantLine(linesOf(ship), { act: 'ship' }) ? DEPLOY_WHOLE : DEPLOY_ALONE),
     waiting.length > 0 && `${still}: ${waiting.map(askWords).join(' | ')}. ${again}`,
   ].filter(Boolean);

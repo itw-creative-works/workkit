@@ -498,8 +498,9 @@ export function register(on) {
     const folderOf = work.then((held) => held?.folder ?? null);
     const rootOf = work.then((held) => held?.root ?? null);
     const batchLine = folderOf.then((folder) => (folder ? caught($, HOOK.batch, batchPromptGather(ioLoud($, env), env, e.session_id, folder)) : null));
+    const passed = ownerPassHook($, env, e, { isOwners, grants, form: opted ? filingForm() : null }, words, next.signal);
     // The next line reads the files the batch refresh and the day's heal write, so it waits for both.
-    const nextLine = after(Promise.all([batchLine, steps.healed]), async () => ((await rootOf) ? caught($, HOOK.next, nextPromptGather(store, env, await rootOf, await folderOf)) : null));
+    const nextLine = after(Promise.all([batchLine, steps.healed]), async () => ((await rootOf) ? caught($, HOOK.next, nextPromptGather(store, env, await rootOf, await folderOf, { session: e.session_id, passed })) : null));
     const entries = await Promise.all([
       caught($, STOP_NOTES, stopNotesGather(store)),
       opted && isLater ? caught($, HOOK.stateCheck, stateOwedGather(store, env, lookLine)) : null,
@@ -510,7 +511,7 @@ export function register(on) {
       opted ? caught($, HOOK.feature, featureHook($, e, words)) : null,
       opted ? caught($, HOOK.pass, passHook(words)) : null,
       nextLine,
-      ownerPassHook($, env, e, { isOwners, grants, form: opted ? filingForm() : null }, words, next.signal),
+      passed,
       batchLine,
       recorded,
     ]);

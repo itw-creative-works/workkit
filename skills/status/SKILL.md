@@ -48,6 +48,7 @@ disallowed-tools: AskUserQuestion
    - An inbox issue a batch holds is that batch's work: it shows under **Up next**, and its Spec is written inside the batch.
 7. **The next step**: the digest ENDS with the first step the `workflow:next` line names (`docs/hooks.md` § `workflow:next`), handed over in the brief (§ Rules), never a second answer worked out from the plan.
    - It is put to the owner as one decision in the question shape (`skills/interview/SKILL.md` § How questions are asked): each choice opens with the word of a step that line names, and waiting is the last one.
+   - Where the prompt says his yes to the step is kept, in that line's entry or, for a go, in the entry of what was asked of him, nothing is put to him: the digest ends on one line that says so.
    - That step is a ship step (commit, push, release, deploy), else `build batch <n>` or `go on batch <n>`, else `plan a batch from <N> open issues`, which may end in `(<M> high priority)`. A brief with no line says nothing is pending, and the digest says so.
    - A `go on batch <n>` step is the spec pass of each inbox issue its batch holds, then `workkit batch show` and the ask for its go, naming the batch by the number it printed ("Go on batch 2?"); his yes runs `workkit batch go <n>`.
    - A plan step proposes a batch by the planning rule (`docs/project-state.md` § Queue semantics, the Batches bullet).
@@ -75,7 +76,7 @@ disallowed-tools: AskUserQuestion
   - `qa` mode skips the step, since its walkthrough reads no plan, and the brief's `{{plan}}` says so.
   - A `show` that refuses (the repo has not opted in, `gh` offline) hands `{{plan}}` its refusal line, and the digest says the plan was not read.
   - In Global mode `{{plan}}` holds the plan of the repo the session sits in.
-  - Under the show lines `{{plan}}` holds the `workkit next:` line of the prompt's context (`workflow:next`), or says the prompt carried none; `qa` mode skips it too.
+  - Under the show lines `{{plan}}` holds the `workkit next:` line of the prompt's context (`workflow:next`), with what its entry says of a yes that is kept, or says the prompt carried none; `qa` mode skips it too.
 - Never start work, begin the top item, or edit an issue. The scout writes nothing. No digest files: the answer is generated on demand, never stored. `qa` mode never closes an issue: the owner confirms a check in chat and the manager acts on it there.
 - **The reply IS the deliverable.** End with the last section the mode carries, then STOP. In the full digest and `build`, that is the next step.
 - Never the AskUserQuestion tool (the frontmatter removes it). The owner picks in chat, and the manager acts on that word.

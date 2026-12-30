@@ -9,7 +9,9 @@
   },
   "hooks": {
     "afterRelease": [{ "command": "node scripts/after-release.js", "local": true }],
-    "afterPublish": [{ "command": "node scripts/after-publish.js", "local": true }],
-    "afterShip": [{ "command": "node scripts/after-ship.js", "local": true }]
+    "afterShip": [
+      { "command": "node scripts/after-ship-core.js", "local": true },
+      { "command": "node scripts/after-ship.js", "local": true }
+    ]
   }
 }

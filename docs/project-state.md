@@ -273,7 +273,7 @@
   - A new issue is a create, or a move, which lands the issue on its destination as a new one. Every other write there (a comment, a label or body change, a close, a merge) runs without his word.
   - The word is his yes, in any words, to the agent's ask for that repo; his naming that repo himself for a new one ("file it in workkit"); or a word that runs a cross-repo step, `triage`, a checkpoint, or `ship`, `commit`, `push` or a `deploy` that opens the steps before it, for the repo being shipped.
     - He names a repo by its folder's name, whole or cut short at a word ("acme" for `acme-web`), or by its `owner/name`, on this machine's list or not. A name two repos fit, or none, opens nothing, and the agent asks which he means.
-    - A name he gets wrong means the one repo of the agent's reply it sounds like ("Notify" for `notifly-app`), where this machine's list has that repo.
+    - A name he gets wrong means the one repo of the agent's reply it sounds like ("Notly" for `notely-app`), where this machine's list has that repo. A product's name the reply holds stands for its repo too (`docs/hooks.md` § Owner words).
     - His order to fix, do or file a numbered item of that reply ("81 fix") is his word for one new issue in the repo the item names, where this machine's list has it and the item names no issue of it (`docs/hooks.md` § Owner words).
   - A yes, a named repo or such an order opens one new issue or pull request and is held until a creation uses it or he takes it back, whatever else he says meanwhile. Two new issues there take two asks, or his order for each: "9 yes file" and a second issue ordered there in the same message open two.
   - A step's word covers every creation its step makes, and lasts until his next message. A creation it covers uses up a yes or a named repo held for that repo too.
@@ -522,7 +522,7 @@ flowchart TB
   - the close of each issue against its entry, which releases the label.
   - The flow is commit, push, release, deploy, and "ship" and "deploy" each run every step the repo has, the deploy included (§ Ship authorization): a step the repo lacks (no npm package, no deploy script) is never run, and one that already stands is skipped.
     - After the ship comes more work: build the batch in hand, else plan a batch from the open issues no batch holds.
-    - When work ends, the next step is offered in that order, never guessed: the `workflow:next` hook names it from the repo's real state, and the agent puts it to the owner as one decision ([`hooks.md`](hooks.md) § `workflow:next`). It is a nudge: the owner's word decides each step.
+    - When work ends, the next step is offered in that order, never guessed: the `workflow:next` hook names it from the repo's real state, and the agent puts it to the owner as one decision, but a step a yes of his covers already ([`hooks.md`](hooks.md) § `workflow:next`). It is a nudge: the owner's word decides each step.
   - **"deploy" is the whole process, as "ship" is**: every step the repo still has left, the commit, the push, the release and the npm publish, then the deploy, with nothing asked on the way.
     - The agent's one call for it is `workkit ship deploy`, the same in every repo. A part of it he names has its own calls: `skills/ship/SKILL.md` § The owner's word is the stage.
     - It opens two grants, every step before the deploy and one deploy, so one "deploy" deploys one repo, where a "ship" covers a ship of each. After a ship that ended it starts a new one, as a "ship" does.
@@ -801,8 +801,7 @@ flowchart TB
   - The section heading and the lead's status token carry the state; the sentences carry the meaning: what the issue is for.
   - What was done to it this turn (a label flipped, a comment or a pass recorded, a filing, a close, a ship it rode), said at all, is one trailing clause after the meaning, never in the bold. A Filed trail, whose job is what the run did, says it there.
 - A check ask (the QA section, a Todos item) follows the same shape and the same order, one issue per bullet, with the check written in the bullet itself.
-  - The QA section restates only the items parked that turn.
-  - When an ask covers earlier parks too, each earlier item is its own bullet, restated the same way.
+  - The QA section holds the items parked that turn, and each earlier one he has not answered, until he passes it, asks for a fix or drops it. Each is its own bullet, restated the same way.
   - Never a deferral ("check the comments", "each park comment says what to check") followed by a list of links: the restatement IS the ask.
 - A decision put to the owner takes the question shape of `skills/interview/SKILL.md` § How questions are asked; about an issue, its issue line is the subject.
 - Right: "- **3. [workkit#158](url) [qa]: tower filter:** `npm run tower` used to dump omega's whole startup wall or hide everything. Now it prints a starting line, hides the boot chatter, and shows the web server's live request logs. Check by running it." Wrong: "#158 (the tower filter work) is parked at status:qa waiting on your check."

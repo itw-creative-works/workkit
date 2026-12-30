@@ -8,9 +8,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const { shippedRoot } = require('./consumers');
 const { spawnSync } = require('../workflow/lib/run');
-const { gitIn, repoRoot } = require('../workflow/lib/git');
-const { nativePath } = require('../workflow/lib/platform');
+const { gitIn } = require('../workflow/lib/git');
 const { sayAs } = require('../workflow/lib/say');
 
 const SETUP_FILES = ['workflow/workkit.js', 'workflow/workkit.cmd', 'workflow/home.js', 'workflow/publish.js', 'workflow/standards.js'];
@@ -58,11 +58,8 @@ const afterCommand = (root, env) => {
 
 /** The hook's run from the repo root, the kit checkout that shipped: its exit code. */
 const main = () => {
-  const root = repoRoot(process.cwd());
-  if (root === null) {
-    say(`${nativePath(process.cwd())} is in no git repo; the hook runs from the root of the repo that shipped, so nothing ran`);
-    return 1;
-  }
+  const root = shippedRoot(say);
+  if (root === null) return 1;
   const verb = afterCommand(root, process.env);
   if (verb === null) {
     say(process.env.WORKKIT_VERSION ? 'the ship touched neither the setup surface nor the dashboard, so nothing ran' : 'a ship with no version runs nothing');

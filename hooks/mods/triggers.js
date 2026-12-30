@@ -12,7 +12,7 @@ import {
   MAX_ORDERS, NONE, ON_REPO, askOf, isSlug, issuesIn, itemsIn, keepsOffDeploy, letterOf, pushesLive, questionOf,
 } from './asks.js';
 import { unwrapped } from './frame.js';
-import { NAME_GAP } from './optin.js';
+import { NAME_GAP, reposNamed } from './optin.js';
 import { isRenumbered } from './owner-pass.js';
 import {
   WORD_END, escapeRegex, lowered, wholeWord,
@@ -265,11 +265,13 @@ export async function wordsIn(prompt, read, skip = [], names = [], open = [], is
   const filings = ordered.filter(({ at }) => !asks.some((ask) => ask.act === 'file' && isRenumbered(ask, [at]))).map((each) => ({ ...each, act: 'file' }));
   const askedFor = askedCounts([...asks, ...filings]);
   for (const word of live) counts[word] = Math.min(Math.max(counts[word], askedFor[word] ?? 0), MAX_ORDERS);
-  // A name his text holds nothing of is one he got wrong: it counts as the repo of the roster the agent's words name.
+  // A name his text holds nothing of is one he got wrong: it counts as the repo of the roster the agent's words name, else
+  // as a product's name they hold that fits a repo there ("Notely" for notely-app), which repoPlacer places.
   const known = await repo.named(agentSaid);
+  const isProduct = (name) => writtenAs(agentSaid, name) === name && reposNamed(name, names).length > 0;
   const heardAs = (name) => {
     const said = writtenAs(own, name);
-    return said === undefined ? known.find((each) => isOneRepo(each, name)) : said;
+    return said === undefined ? known.find((each) => isOneRepo(each, name)) ?? (isProduct(name) ? name : undefined) : said;
   };
   const written = asksRepos(own, words, asked) ? answer.repos.map(heardAs).filter(Boolean) : [];
   const repos = [...written, ...ordered.map(({ target }) => target)];

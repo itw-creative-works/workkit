@@ -90,7 +90,8 @@ disallowed-tools: AskUserQuestion
   - Ask it in the final reply, ending in `?`, its choices under it: the kit records the ask from there, with no command to run, and the human's yes opens it.
   - Each choice asks for one act, or for acts joined by "and" ("b. Commit and push"). A yes grants only what its choice asks for, and one to a ship or a deploy is the whole process: every step still left, the deploy included.
   - A grant starts nothing: run the command after the yes, and every gate of it still judges it.
-  - An ask waits until it is answered. A plain yes answers the newest reply that asked something, so put a waiting ask again whenever you ask about something else.
+  - An ask waits until it is answered. A plain yes answers the newest reply that asked something, so put a waiting ask again whenever you ask about something else, an item to check too. He may answer one item of ten, and the other nine still wait.
+  - An answered ask never comes back, a yes that still waits for its run too. Ask again only when what it asks about has changed, or when no yes opens its act any more, and say which.
   - A plain yes never passes a QA item, which takes its number or a word that says it passed. `agent:ok` is never asked for: no yes grants it.
 - **Coupled questions are one question.** Before a round is printed, check every question against the others in it.
   - If answering one settles or reshapes another, the two are ONE question.

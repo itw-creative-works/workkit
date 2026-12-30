@@ -11,7 +11,8 @@ import {
 } from '../lib/mod-world.ts'
 import { planFile, workFolder } from '../lib/mod-batch.ts'
 import { gate, pauseOf, turns, until } from '../lib/mod-clock.ts'
-import { isRun } from '../lib/mod-programs.ts'
+import { PASS_PROGRAM, isRun } from '../lib/mod-programs.ts'
+import { PASS_FILES, heldLines } from '../lib/mod-passes.ts'
 
 // The two programs a prompt starts, each by its folder and name.
 const FEED = 'batch/feed.js'
@@ -26,7 +27,7 @@ const REPLY = 'Parked #12 at qa; the verifier runs next.'
 const UNLINED = planFile(REPO, planBatch('batch names and ids', 'building', planIssue(12)))
 const NOTE = "workflow:batch: the reply did not hold **[harness • Batch 1/1 • batch names and ids • `building`]**, the plan's line at this stop."
 
-const prompt = ($: any) => $.classic.UserPromptSubmit({ prompt: 'what is left', session_id: SID, cwd: REPO } as any)
+const prompt = ($: any, text = 'what is left') => $.classic.UserPromptSubmit({ prompt: text, session_id: SID, cwd: REPO } as any)
 const contexts = (r: any): string[] => (Array.isArray(r?.additionalContext) ? r.additionalContext : [])
 const nextEntries = (r: any) => contexts(r).filter((c) => c.startsWith('workkit next:'))
 /** Whether a prompt holds one entry, the one of `line`. */
@@ -107,6 +108,31 @@ describe('workflow:next: what GitHub has at each message', () => {
     github.open()
     await Promise.all([stopping, sent])
     expect(above).toEqual([LINE])
+    expect(nextLogs(w)).toEqual([LINE])
+  })
+})
+
+describe('workflow:next: a step his yes covers already', () => {
+  test('case 6: his yes to the commit in this very message: the program runs beside the read of it, and the entry says the yes is kept', async ($, on) => {
+    const passes = gate()
+    const w = mkWorld(on, { next: PRINTS, files: { [PASS_FILES.ship]: '' }, holds: (what: any) => (isRun(what, PASS_PROGRAM) ? passes.out : undefined) })
+    passes.open()
+    await managerStop($, w, '- **5.1 Commit the 4 files?**')
+    const before = nextRequests(w).length
+    const slow = gate()
+    passes.out = slow.out
+    const sent = prompt($, 'yes')
+    await until(() => nextRequests(w).length > before)
+    await turns(20)
+    expect(heldLines(w, 'ship')).not.toContain('commit')
+    slow.open()
+    const [entry] = nextEntries(await sent)
+    expect(entry).toStartWith(`${headOf(LINE)}His yes to the commit is kept`)
+  })
+
+  test('case 7: a stop with that yes kept: the line as ever', async ($, on) => {
+    const w = mkWorld(on, { next: PRINTS, files: { [PASS_FILES.ship]: 'commit' } })
+    await managerStop($, w, REPLY)
     expect(nextLogs(w)).toEqual([LINE])
   })
 })

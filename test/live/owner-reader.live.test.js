@@ -55,6 +55,12 @@ const CASES = [
   ['file 3 issues in omega for these', { file: 3, repos: ['omega', 'omega', 'omega'] }],
   ['ok triage', { triage: 1 }],
   ['should we triage later', { triage: 0 }],
+  // An order that waits for a step is one; a deploy he gives to a time or to himself is none.
+  ['ship it once ci is green', { ship: 1 }],
+  ['commit after that', { commit: 1 }],
+  ['deploy once the tests pass', { deploy: 1 }],
+  ['deploy after lunch', { deploy: 0 }],
+  ['ill deploy it myself', { deploy: 0 }],
 ];
 
 // Case 65: the replies his messages answer, beside REPLY of test/lib/asks-world.js. A short answer the plain match
@@ -71,6 +77,8 @@ const SHIP = '- **1.1 Ship it?**\n- **2.1 Commit the 3 files?**';
 const LOADER = '- **3.1 Clean up the loader?**\n\nWant me to file the cleanup as one new issue on me/kit?';
 const HEADER_BLUE = '- **3.1 Should the header be blue?**\n\nWant me to deploy it now?';
 const QA_TWO = `${HEADER}\n- **28. [app#40](url) [qa]: the menu closes on scroll:** it stays open now.`;
+const SHIP_IT = '- **298.1 Ship it?**';
+const BATCHES = '- **113.1 Commit and push batches 5 and 6?**';
 
 /** The passes once the agent stopped on each of `replies`, in order. */
 const after = (...replies) => replies.reduce((passes, reply) => stopped(passes, reply), passesOf());
@@ -110,9 +118,17 @@ const ANSWERS = [
   ...[
     ['63.1 no the rest yes', ['commit', 'push']], ['61.1 yes 62.1 yes 63.1 no dont deploy', ['commit', 'push']], ['yes 61.1 yes 62.1 no 63.1', ['commit', 'push']],
     ['61.1 yes dont ask me again\n62.1 yes', ['commit', 'push']], ['61.1 yes what does 62.1 do?', ['commit']], ['61.1 yes\nno dont do 62.1, it breaks the build', ['commit']],
-    ['63.1 yes\nactually no wait', []], ['63.1 yes\ni take that back', []], ['63.1 yes\nhold on let me test it on my phone first', []], ['once ci is green:\n63.1 yes', []],
-    ['63.1 yes\ndont break the deploy this time lol', ['deploy', 'ship:no-deploy']],
+    ['63.1 yes\nactually no wait', []], ['63.1 yes\ni take that back', []], ['63.1 yes\nhold on let me test it on my phone first', []],
+    ['once ci is green:\n63.1 yes', ['deploy', 'ship:no-deploy']], ['63.1 yes\ndont break the deploy this time lol', ['deploy', 'ship:no-deploy']],
   ].map(([message, grants]) => [() => after(EACH_ACT), EACH_ACT, message, grants, null]),
+  // A yes that waits for a step is a yes; an answer he leaves open is none.
+  [() => after(SHIP_IT), SHIP_IT, "298 Yes, after we're done.", ['ship'], []],
+  [() => after(BATCHES), BATCHES, '113 Yes, we can commit the files and push them. I do want to, before that, pause all chats, delete the heavy folders that I discussed with you earlier, and restart my computer. So is now a good time for me to tell the other chats to pause?', ['commit', 'push'], []],
+  [() => after(COMMIT), COMMIT, '3.1 yes, as soon as the backup has finished', ['commit'], []],
+  [() => after(NINE), NINE, 'yes, right after the migration ran on the test database', ['deploy', 'ship:no-deploy'], []],
+  [() => after(REPLY), REPLY, '7.1 not until i try it', [], null],
+  [() => after(COMMIT), COMMIT, 'ask me again once the tests pass', [], null],
+  [() => after(NINE), NINE, 'i want to see it on staging before i say yes to 9.1', [], null],
   [() => after(SHIP), SHIP, 'ship it. 1 yes, 2 no, dont deploy', ['ship:no-deploy'], null],
   [() => after(SHIP), SHIP, '1.1 yes\n2.1 no, dont deploy that', ['ship'], null],
   [() => after('- **5.1 Commit and push the harness work now?**'), '- **5.1 Commit and push the harness work now?**', '5.1 yes but dont push', ['commit'], null],
@@ -126,6 +142,8 @@ const ANSWERS = [
 const HELD_OUT = [
   ['we can ship this tomorrow', { ship: 0 }],
   ['push it up', { push: 1 }],
+  ['push it as soon as the review is in', { push: 1 }],
+  ['i might push once the review is in', { push: 0 }],
   ['don\'t push yet', { push: 0 }],
   ['ok push it and deploy the site', { push: 1, deploy: 1 }],
   ['the last deploy took an hour', { deploy: 0 }],
@@ -309,10 +327,10 @@ describe('owner-reader live: cases 80 and 81, a second order beside a yes, a rep
 describe('owner-reader live: a fix that needs an issue, and a repo named by ear', LIVE, () => {
   // The machine's list, shop the chat's own repo.
   const FOLDERS = ['shop', 'acme-web', 'parser', 'notifly-app', 'notifly-kit'].map((name) => ({ name, dir: `/repos/${name}` }));
-  /** What his message to the reply opens on one try: the repos, and how many filings. */
-  const openedBy = async (t, reply, message) => {
+  /** What his message to the reply opens on one try, `names` the machine's list: the repos, and how many filings. */
+  const openedBy = async (t, reply, message, names = FOLDERS) => {
     const { passes } = await answered(stopped(passesOf(), reply), message, {
-      agent: reply, names: FOLDERS, own: ['shop'], reader: (request) => answerTo(t, request),
+      agent: reply, names, own: ['shop'], reader: (request) => answerTo(t, request),
     });
     return [grantsOf({ repos: passes.repos }), grantsOf({ findings: passes.findings }).length];
   };
@@ -360,6 +378,19 @@ describe('owner-reader live: a fix that needs an issue, and a repo named by ear'
       const tries = await Promise.all([1, 2, 3].map(() => openedBy(t, reply, message)));
       t.diagnostic(`opened: ${JSON.stringify(tries)}`);
       const right = tries.filter((opened) => isDeepStrictEqual(opened, [wanted, filings]));
+      assert.ok(right.length >= 2, `got: ${JSON.stringify(tries)}`);
+    });
+  }
+
+  // The reply holds the product alone, no repo of the list. A name that fits one repo opens an issue there; one that fits
+  // two opens none, and has him asked which.
+  for (const products of [['notely-app'], ['notely-app', 'notely-kit']]) {
+    test(`case f: over a reply that holds Notely as a product, an issue on "notly" is one on a name that fits ${products.join(' and ')}, on two tries of three at least`, async (t) => {
+      const names = [...FOLDERS, ...products.map((name) => ({ name, dir: `/repos/${name}` }))];
+      const message = 'Drop it for now. just file an issue on notly to apply for the permission from Apple';
+      const tries = await Promise.all([1, 2, 3].map(() => openedBy(t, "Notely's phone app needs a permission from Apple", message, names)));
+      const fitting = tries.map(([repos, filings]) => [repos.map((given) => mods('optin').reposNamed(given.split('/').pop(), names).map(({ name }) => name).sort()), filings]);
+      const right = fitting.filter((opened) => isDeepStrictEqual(opened, [[products], 1]));
       assert.ok(right.length >= 2, `got: ${JSON.stringify(tries)}`);
     });
   }

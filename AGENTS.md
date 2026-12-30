@@ -35,7 +35,7 @@
 ├── defaults/             # settings.json: every setting with its default, the layer under ~/.workkit/settings.json and each repo's .workkit/settings.json (docs/project-state.md § The model)
 ├── packages/core/        # workkit-core, the npm package of the test runner and its library (`workkit test`, `workkit-core/test`) plus the kit's `workflow/lib/run.js` packed as `workkit-core/run` and its `workflow/lib/expand-workspaces.js`, `proc-state.js`, `owned-temp.js` and `whole-write.js` packed for the runner and its library, a workspace package at the kit's version
 ├── tower/                # mission control: api/ (the JSON API + its libs) + app/ (the OMEGA dashboard)
-├── scripts/              # the kit repo's own hook scripts, no verb, each named for its event (.workkit/settings.json): after-release.js, after-publish.js, after-ship.js; consumers.js, what the first two share
+├── scripts/              # the kit repo's own hook scripts, no verb, each named for its event (.workkit/settings.json): after-release.js, after-ship.js, after-ship-core.js; consumers.js, what they share
 ├── jobs/                 # scheduled work: the 9am daily brief (morning.js), its launchd plist and Task Scheduler task template, install.js, lib/schedule.js and lib/task-scheduler.js
 ├── docs/                 # project-state.md (the spec) · agents.md (the crew contract) · hooks.md (the hook detail) · tests.md (the test bar and runner) · setup.md (the install walkthrough) · cloud.md (remote provisioning) · history-purge.md (the rewrite runbook)
 │   └── assets/           # the README's hero and its mark in two inks, rendered by the showcase repo (ITW-Creative-Works/showcase, private)
@@ -50,10 +50,10 @@
   - The steps in order, the plugin-only install, the home repo, opting a repo in and the layout: `docs/setup.md`.
   - Every mechanic: `workflow/README.md`.
 - A SHIP re-runs it: the kit repo's own `afterShip` hook, `scripts/after-ship.js`, runs `workkit setup` when a versioned ship's diff touched the setup surface, else `workkit publish` when it touched the dashboard's, so the install follows the kit.
-- After a kit release the kit repo's own `afterRelease` hook, `scripts/after-release.js`, heals each other opted-in repo on the roster `workkit repos` prints. After the publish its `afterPublish` hook, `scripts/after-publish.js`, puts the new `workkit-core` in each that names it. Both print a line per repo and commit nothing. Then the manager:
+- After a kit release the kit repo's own `afterRelease` hook, `scripts/after-release.js`, heals each other opted-in repo on the roster `workkit repos` prints. Its first `afterShip` hook, `scripts/after-ship-core.js`, puts the new `workkit-core` in each that names it, in the background, its lines in a log. Both commit nothing. Then the manager:
   - moves every other machine that runs the kit to the release;
   - checks each CHANGELOG entry that changes what a repo must do, and fixes by hand what the hooks did not;
-  - names each repo's state in the ship summary.
+  - names each repo's state in the ship summary, an update still going by its log.
 - The engine's stable filesystem address is `~/.claude/workkit` → this repo's `workflow/`.
   - The hooks resolve the engine from their own location instead, so they never wait on it.
   - Mechanics: `workflow/README.md` § How it is reached.

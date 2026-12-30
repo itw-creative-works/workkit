@@ -755,10 +755,12 @@ describe('triggers: a fix that needs an issue, and a repo named by ear', () => {
     assert.deepStrictEqual([got.repos, got.counts], [Array(9).fill('acme-web'), counts({ file: 9 })]);
   });
 
-  // The repo the reply names stands in his message only inside a longer name, but in the last row, where he got it wrong.
+  // The repo the reply names, by its product's name in one row, stands in his message only inside a longer name, but in the
+  // last row, where he got it wrong.
   for (const [message, repo, heardAs, wanted] of [
     ['file an issue in omega-docs', 'omega', 'omega', []], ['file an issue in omega-docs', 'omega', 'omega-docs', ['omega-docs']],
     ['file it in acme-website', 'acme-web', 'acme-web', []], ['file it in acme-website', 'acme-web', 'acme-website', ['acme-website']],
+    ['file it in acme-website', 'Acme', 'Acme', []],
     ['file an issue in note fly app', 'notifly-app', 'notifly-app', ['notifly-app']],
   ]) {
     test(`case 33: "${message}" over a reply that names ${repo}, the reader answering ${heardAs}, orders ${wanted.length ? `one in ${wanted}` : 'none'}`, async () => {

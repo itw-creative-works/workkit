@@ -14,6 +14,7 @@ user-invocable: true
   - At each prompt and stop in an opted-in repo, the `workflow:next` hook names the first stage still pending from the repo's real state, `Next: <stage> (<count>), then <later steps>, then <work>`.
     - The ship's steps come first, then the work: build the batch in hand, else plan a batch from the open issues no batch holds.
     - Put that line to the owner as one decision at the end of the reply, in the question shape (`skills/interview/SKILL.md` § How questions are asked), its choices only the line's steps and waiting, never a step of your own (`docs/hooks.md` § `workflow:next`).
+    - Where that prompt's entry says his yes to the step is kept, do what the entry says in place of that.
   - "ship" (or "release") and "deploy" each run every step the repo has, the deploy included (Step 5), with no question first (`docs/project-state.md` § Labels, the nod).
   - Each step runs only where the repo has it: no npm publish for a package npm does not take, no deploy without a deploy script. A step that already stands is skipped: the program commits only what is uncommitted, pushes only what origin lacks, and a rerun resumes past what it already did.
 - The stages, in order: `commit`, `push`, `merge`, `release`, `publish`, `deploy`. Each runs every stage before it, and bare `workkit ship` goes through the repo's last: `deploy` where it has a deploy script, else `publish`.
@@ -223,6 +224,8 @@ user-invocable: true
   - The batch plan needs no prune: the ship's close is a park, so the session's plan is caught up right after it.
 - A partly addressed issue stays open with a progress comment, a bare `gh issue comment` of its own, and is not named to `--close`; on a ship of a repo other than the session's own, `workkit issue comment <owner/name> <N>`, its body on stdin.
 - A ship of the kit repo itself: its `afterShip` hook reruns `workkit setup` or `workkit publish` when the diff touched their surface, and the manager then does what the kit's `AGENTS.md` asks after a kit release.
+  - Its update of `workkit-core` in the other repos runs on in the background once the ship has ended. Before it ships another repo on the roster, the manager waits until the log holds this version's lines and then `after-ship-core: exit <code>`, and fixes by hand each repo named there as needing attention.
+  - On `exit 1` no repo was updated, and the line above it says why. Where npm never showed the version, as after a ship that stopped before its publish, run `WORKKIT_VERSION=<x.y.z> node scripts/after-ship-core.js run` from the kit's root once it does.
 
 ## The owner's word is the invocation, and it authorizes that ship alone
 

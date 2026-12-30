@@ -586,6 +586,18 @@ describe('classic.UserPromptSubmit: a repo by the name he says', () => {
       expect(await order()).toEqual([['me/acme-web'], false])
     })
 
+    for (const [what, folders, opened, asked] of [
+      ['one folder it cuts short: a new issue there opens', ['notely-app'], ['me/notely-app'], null],
+      ['two: nothing opens, and the entry names both and has him asked which', ['notely-app', 'notely-kit'], [], ['notely-app', 'notely-kit']],
+    ] as const) {
+      test(`case f: an issue on "notly" over a reply that holds Notely as a product alone, the model answering Notely, with ${what}`, async ($, on) => {
+        const w = mkNamed(on, () => JSON.stringify({ file: 1, repos: ['Notely'], asks: {}, no: [] }), Object.fromEntries(folders.map((name) => [`/w/${name}`, `me/${name}`])))
+        replied(w, "Notely's phone app needs a permission from Apple.")
+        const told = contextOf(await prompt($, 'Drop it for now. just file an issue on notly to apply for the permission from Apple'))
+        expect([repos(w), fits(told, '[^"]+')?.map((name: string) => name.split('/').pop()) ?? null]).toEqual([[...opened], asked && [...asked]])
+      })
+    }
+
     // The two ways a reply is not one his message answers. Each makes its world over `files`, the model answering `says`, and
     // hands back `before`, his message to a reply that way, and `after`, the same once he saw that reply with workkit on, each
     // resolving what the agent was told.

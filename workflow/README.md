@@ -56,6 +56,7 @@
 | `lib/npm-script.js` | What npm's script shell does with the script npm hands it, shared by its test run and its deploy run: the script run with this process's streams (`sh`) or in the stead of `exec sh` (`plain`), and what npm appended to the package's own script (`addedTo`), CJS |
 | `lib/attach.js` | A call attached to a run: the tail of its log, painted in process, its look, the run under a supervisor already, and the view, the log reads and the path compare `watch.js` shares, CJS |
 | `lib/detach.js` | The detached runner's launcher (`node detach.js`, which `lib/runs.js` runs as a process of its own) and its supervisor: its checks and its ends, requiring `lib/run.js`, `lib/pulse.js`, `lib/tree.js`, `lib/write.js` and `lib/held.js`, and `lib/settings.js` only with `--root` |
+| `lib/start-in-background.js` | A Node program started in a session of its own, its output added to a log, and never waited for (`startInBackground`), CJS, requiring only `lib/run.js` and `lib/lock.js` |
 | `lib/command-log.js` | The command log: a `workkit` command that does work runs again as a child whose two streams reach the call's own as they come, and its run kept plain in its log file, CJS |
 | `lib/child-end.js` | The wait on a child as a shell waits on its foreground command: INT held off, HUP and TERM passed on, the end read as a shell's code, CJS, requiring only `lib/detach.js` |
 | `lib/bounded.js` | One program run to its end under a bound, both streams read; past the bound its whole tree is ended and it answers 124; and the one rule every millisecond variable is read by (`msOf`) and the gh bound (`ghTimeout`), CJS, requiring `lib/run.js`, `lib/detach.js`, `lib/tree.js` and `lib/platform.js` |
@@ -1115,6 +1116,7 @@
     - A try that finds the lock held asks `retireJudged` whether it is over: true when its mark's pid has ended (`markPid`, `pidAlive`). A lock whose holder ended is retired and claimed on the same try; one whose holder runs is never removed, and the taker answers false after the wait.
     - A folder whose mark names no holder (no mark, an older kit's `claim` alone, or `id.orphan`) is judged over only on the last try, after the whole wait, and only when it holds the same names this taker saw on its first failed try and no `id.<tag>` in it names a process that still runs (a taker before its claim); the taker then adopts it (`adoptLock`) and holds it.
       - A wait a deadline cut short adopts nothing.
+    - `isHeld(dir)` is whether a process that still runs holds the lock, or is taking or removing it. The daily cleanup starts nothing on it, the sweeps' judge (`slotLeft`) keeps the lock, and `scripts/after-ship-core.js` waits on it, a look a second.
     - `dropLock(dir)` retires the lock this process took on `dir` by its own mark (`retireLock`): its mark, its claim and the folder. A path it holds no tag for is left as it is.
   - `stateLockPath(userDir)` is the state mutex's path, `<user dir>/.state.lock`: the one spelling the heal's state step, the home slug's write, the command's site writes and the Discussions cache take it by.
   - `planLockPath(userDir)` in `batch/lib.js` is the batch plan's lock beside it, `<user dir>/.batch.lock`, one for every batch plan on the machine, taken through `takeLock` by `withPlanLock` alone. A taker that does not get it in time writes nothing ([`docs/hooks.md`](../docs/hooks.md) § `workflow:batch`, the lock).
@@ -1208,6 +1210,11 @@
     - A root the Windows table lacks is a tree already gone, and nothing is signalled. A process still alive 10 seconds (`GRACE_MS`) after the last signal rejects the end, naming it.
     - A reader that cannot start, runs past 60 seconds (`READ_MS`), exits nonzero or prints a table it cannot read rejects the end on one line naming the program. Of a nonzero exit's stderr, that line keeps the first line only.
     - A known limit there: a process a Git Bash member starts while a read is under way can be missed. Its Windows parent is already gone, and its Git Bash parent is ended before the next read, so the end resolves with that process alive.
+- `lib/start-in-background.js`:
+  - `startInBackground(log, script, args, { node })` starts `node <script> <args...>` detached and hidden, its stdin closed and both its streams added to `<log>`, whose folder it makes first.
+    - It answers null once the program has started, never waiting for its end, else why it could not: `no such file`, or the start's own error. A log it cannot open throws at once.
+    - `node` is the Node that runs it, the caller's own by default.
+  - Its callers: the daily cleanup's `start` (`lib/leftovers.js`), the starter of the 9am jobs (`morning-task.js`) and the kit repo's own `scripts/after-ship-core.js`.
 - `lib/git.js`:
   - `repoRoot(cwd)` is the git top level of `cwd`, trimmed. It is null outside a repo, or for a folder that is not there.
   - `headSha(cwd)` is HEAD's full sha, or null outside a repo or before its first commit.
@@ -1601,7 +1608,7 @@
     - workkit-core keeps the same rule and line in its own `test/lib/suite-timeout.js`, for `WORKKIT_SUITE_TIMEOUT`, since that package cannot require this file.
     - Its readers, each where it reads, so the throw ends that command: `WORKKIT_GH_TIMEOUT` (`ghTimeout`), `WORKKIT_LOCK_TIMEOUT` (5000, `lockTimeout` in `lib/lock.js`), `WORKKIT_PAGES_TIMEOUT` (180000, `kitOf` in `workkit/kit.js`), `WORKKIT_JOB_TIMEOUT` (900000, `jobTimeout` in `jobs/lib/machine.js`), `WORKKIT_HOME_POLL_INTERVAL` (5000, the categories poll in `home/services.js`).
     - And `WORKKIT_RUN_LAUNCH_TIMEOUT` (60000) and `WORKKIT_RUN_END_TIMEOUT` (30000) in `lib/run-lock.js`, `WORKKIT_RELEASE_TIMEOUT` (600000) and `WORKKIT_RELEASE_POLL_INTERVAL` (10000) in `releaseWait` (`ship/releases.js`).
-    - And `WORKKIT_CI_WATCH_INTERVAL` (10000, `ship/watch.js`, whose `WORKKIT_CI_WATCH_TRIES` is a count, a whole number of 1 or more, else 6), `WORKKIT_NPM_TIMEOUT` (300000) and `WORKKIT_NPM_POLL_INTERVAL` (5000) in `scripts/after-publish.js`, and `WORKKIT_TOWER_IDLE_TIMEOUT` (2700000, the tower API's start).
+    - And `WORKKIT_CI_WATCH_INTERVAL` (10000, `ship/watch.js`, whose `WORKKIT_CI_WATCH_TRIES` is a count, a whole number of 1 or more, else 6), `WORKKIT_NPM_TIMEOUT` (3600000) and `WORKKIT_NPM_POLL_INTERVAL` (30000) in `scripts/after-ship-core.js`, and `WORKKIT_TOWER_IDLE_TIMEOUT` (2700000, the tower API's start).
     - And `WORKKIT_CODE_LOOK_INTERVAL` (5000, `lookInterval` in `lib/code-watch.js`). A test run reads it and `WORKKIT_LOCK_TIMEOUT` first of all for their refusal alone, before its script starts and before it takes a start of a cloud session.
     - And `WORKKIT_CLOUD_POLL_INTERVAL` (5000), the wait between two looks at a cloud run's branches (`pollInterval` in `cloud/starts.js`). A run that is to go reads it for its refusal just before it takes its starts.
   - `ghTimeout(env, fallback)` is the bound of a `gh`, asked wherever a Node program of the kit starts one under a bound: `WORKKIT_GH_TIMEOUT` by `msOf`'s rule, else `fallback`.
@@ -3067,19 +3074,25 @@ workkit note fix the tower poller
       - `afterRelease` runs `node scripts/after-release.js` (`local`), which heals each other opted-in repo on this machine's roster (`rosterRoots`) through this checkout's `workflow/workkit.js` under `WORKKIT_AUTO_HEAL=1`, reading `git status --porcelain` and each listed file's content before and after, so a rewrite of a file already dirty counts as a change.
         - One `after-release: <path>: <state>` line per repo: `current`, `healed, N file(s) changed, uncommitted: they ride its next ship`, `needs attention (heal exit N)` and the heal's last 5 lines (heal exits 1 for an unfinished step as well as a failure), or `could not read its git status: <why>`, the next repo still tried.
         - Then a closing line with the version, the `current`, `healed` and `needs attention` counts and what is left by hand; it exits 0 whatever each repo's state, and 1 with one line only when it runs outside a repo, the roster does not parse, or `WORKKIT_VERSION` is unset (it runs only as the afterRelease hook).
-      - `afterPublish` runs `node scripts/after-publish.js` (`local`), which puts the `workkit-core` just published in each other opted-in repo of the roster that names it. The two hooks share their checks and the walk of the roster (`otherRepos`, `scripts/consumers.js`) and the lines of one that needs attention.
+      - `afterShip` first runs `node scripts/after-ship-core.js` (`local`), which puts the `workkit-core` just published in each other opted-in repo of the roster that names it, in the background, so no ship waits for npm.
+        - The hook starts itself again with `run` (`lib/start-in-background.js`), says where the log is, and ends. A ship with no version is its line and nothing else.
+        - The log is `after-ship-core.log`, placed as `logPathOf` places it. Its last line is `after-ship-core: exit <code>`.
+        - One run goes at a time, under the lock `~/.cache/workkit/after-ship-core.lock`. A second one waits as long as the first goes, looking once a second, then does its own; one that died is no wait.
+        - A hook cuts the log only while no run goes, so it holds the lines of both.
+        - `WORKKIT_VERSION=<x.y.z> node scripts/after-ship-core.js run` by hand does the work on the terminal. It shares its checks and the walk of the roster (`shippedRoot`, `otherRepos`, `scripts/consumers.js`) and the lines of a repo that needs attention with the kit repo's two other hooks.
         - A repo names it when its root `package.json` or a workspace package's holds it in `dependencies`, `devDependencies` or `optionalDependencies`, by a range from npm and not by a folder or an address. A peer range stays.
         - One `npm install workkit-core@^<version>` per repo, with a `--workspace` for each workspace package that names it. A repo with no `node_modules` gets the `package.json` and the lock file alone.
         - It passes `--ignore-scripts`, since npm would also run the build of each package linked from another repo's folder. A package with an install script that npm put in on the way is named in the repo's line.
-        - One `after-publish: <path>: <state>` line per repo that names it, the next repo tried whatever it says:
+        - One `after-ship-core: <path>: <state>` line per repo that names it, the next repo tried whatever it says:
           - `current`, or `updated in N package.json file(s), uncommitted: they ride its next ship`;
           - `installed <version>, which its package.json already asked for`, when only the installed copy was older;
           - `needs attention (<why>)`, with up to 5 of npm's lines when npm failed.
         - The second and third end with `; npm also moved <names>` when another package changed with it, read from the disk.
         - npm also refreshes the lock file's entries of packages linked from another folder, as any `npm install` there does.
-        - It first asks npm for the version every `WORKKIT_NPM_POLL_INTERVAL` ms (5000), for `WORKKIT_NPM_TIMEOUT` ms at most (300000). npm without it by then is one line and exit 1, so the ship's rerun starts the hook again.
-        - Then a closing line with the counts, exit 0 whatever each repo's state. The refusals are afterRelease's.
-      - `afterShip` runs `node scripts/after-ship.js` (`local`), which reruns `workkit setup` or `workkit publish` when a versioned ship's diff touched their surface.
+        - An installed copy counts as the version when it is that one or a later one. A repo that asks for a later one in any `package.json` is `current` too: a next ship's run was there, so one that goes late sets no repo back.
+        - It first asks npm for the version every `WORKKIT_NPM_POLL_INTERVAL` ms (30000), for `WORKKIT_NPM_TIMEOUT` ms at most (3600000). npm without it by then is one line and exit 1, no repo changed. Each repo is read again once npm has it.
+        - Then a closing line with the counts, exit 0 whatever each repo's state. The refusals of `run` are afterRelease's.
+      - Then it runs `node scripts/after-ship.js` (`local`), which reruns `workkit setup` or `workkit publish` when a versioned ship's diff touched their surface. The update goes on when that fails.
   - An optional `"ci": { "windows": true }` runs the kit's `ci.yml` suite on `windows-latest` beside `ubuntu-latest` (`.github/scripts/ci-legs.js`).
     - It is read off this file alone, on the runner (`repoOwnSettings`, `lib/settings.js`); absent, `null` or `false` is `ubuntu-latest` alone, the kit default.
     - Any other value fails the `scope` job with one line naming it, so the required `checks / test` fails.

@@ -691,6 +691,61 @@ describe('classic.UserPromptSubmit: what the agent is told of its asks', () => {
     })
   }
 
+  const COMMITTING = 'make a git commit'
+  const QA = `- **24. ${issueLink('acme/app', 33)} [qa]: the header overlaps on mobile:** it holds at every width now.`
+
+  for (const [what, yes, told] of [['a commit', 'commit', COMMITTING], ['a push', 'push', 'git push']]) {
+    test(`asked again, case 1: a yes to ${what} is told at each later message as never to be asked for again, until something used it`, async ($, on) => {
+      const w = mkChat(on, { model: MODELS.haiku, files: { ...heldFolder(REPO), [PASS_FILES.ship]: yes }, reader: (e: any) => readerReply(e) })
+      for (let i = 0; i < 2; i++) {
+        const [entry, ...more] = entries(await prompt($, 'the header looks good now'), told)
+        expect(more).toEqual([])
+        expect(entry).toMatch(/He said yes earlier.*Never ask him for any of these again/)
+      }
+      w.files.set(PASS_FILES.ship, `used 4242-Sun_Dec_20_09:14:03_2026 - ${yes}`)
+      expect(contextOf(await prompt($, 'the footer too'))).toBe('')
+    })
+  }
+
+  test('asked again, case 1: a ship he gave is not told at a later message, since the run that uses it holds it to its end', async ($, on) => {
+    mkChat(on, { model: MODELS.haiku, files: { ...heldFolder(REPO), [PASS_FILES.ship]: 'ship' }, reader: (e: any) => readerReply(e) })
+    expect(contextOf(await prompt($, 'the header looks good now'))).toBe('')
+  })
+
+  test('a yes that waits, case g: the entry of "298 Yes, after we\'re done." holds the yes and has its step done first, and so does a later message\'s line of the yeses nothing used yet', async ($, on) => {
+    const w = mkChat(on, { model: MODELS.haiku, files: heldFolder(REPO), reader: (e: any) => readerReply(e, { approve: /\[question 298\.1\]/ }) })
+    await managerStop($, w, '- **298.1 Commit the 12 files?**')
+    for (const message of ["298 Yes, after we're done.", 'the header looks good now']) {
+      const [entry] = entries(await prompt($, message), COMMITTING)
+      expect(entry).toMatch(/\bstep\b[^.]*\bdone\b/)
+    }
+  })
+
+  test('asked again, case 2: a check he has not answered is told at each later message, alone or beside another ask, until he answers it', async ($, on) => {
+    const w = mkChat(on, { model: MODELS.haiku, files: heldFolder(REPO), reader: (e: any) => readerReply(e) })
+    await managerStop($, w, QA)
+    for (let i = 0; i < 2; i++) {
+      const [entry] = entries(await prompt($, 'what does the build say'), 'Still waiting for his answer')
+      expect(entry).toContain('acme/app#33')
+      expect(entry).toContain('Put each to him again')
+    }
+    await managerStop($, w, COMMIT)
+    const [beside] = entries(await prompt($, 'what does the build say'), 'Still waiting for his answer')
+    expect(beside).toContain('Commit the 12 files?')
+    expect(beside).toContain('acme/app#33')
+    const [, waiting] = contextOf(await prompt($, '24 pass')).split('Still waiting for his answer')
+    expect(waiting).toContain('Commit the 12 files?')
+    expect(waiting).not.toContain('acme/app#33')
+  })
+
+  test('asked again, case 3: a message no model could read leaves each ask to be put to him, the check too', async ($, on) => {
+    const w = mkChat(on, { files: heldFolder(REPO) })
+    await managerStop($, w, `${QA}\n${COMMIT}`)
+    const [entry] = entries(await prompt($, '24 is fine by me and so is the other one'), 'No model could read his message')
+    expect(entry).toContain('Commit the 12 files?')
+    expect(entry).toContain('acme/app#33')
+  })
+
   test('case 59: nothing open and nothing answered: no entry', async ($, on) => {
     mkChat(on, { model: MODELS.haiku, files: heldFolder(REPO) })
     expect(contextOf(await prompt($, 'hello there'))).toBe('')

@@ -11,7 +11,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn, spawnSync } = require('./run');
+const { spawnSync } = require('./run');
 const { sayAs } = require('./say');
 const { today } = require('./day');
 const { nativePath, errorStop } = require('./platform');
@@ -19,8 +19,9 @@ const { readOrNull, namesIn, entriesIn } = require('./read');
 const { pidAlive } = require('./proc-state');
 const { removeCopy } = require('./remove-copy');
 const {
-  takeLock, dropLock, lockNames, markPid, removeOld, sweepMarkers, MARKER_KEEP_DAYS,
+  takeLock, dropLock, isHeld, removeOld, sweepMarkers, MARKER_KEEP_DAYS,
 } = require('./lock');
+const { startInBackground } = require('./start-in-background');
 const { dayOld, sweepLocks } = require('./run-lock');
 const { runPaths } = require('./run-paths');
 const { clearLeftSlots } = require('./saved-runs');
@@ -155,7 +156,7 @@ const STEPS = [
 ];
 
 /** Whether a run is going: its lock names a process still running, one still taking it included. */
-const going = () => lockNames(lockDir()).some((name) => pidAlive(markPid(name), spawnSync));
+const going = () => isHeld(lockDir());
 
 /** The last run as its log tells it: null with no line of one, `code` null for a run that never finished, `at` its last write in ms. */
 const lastRun = () => {
@@ -216,22 +217,11 @@ const start = async () => {
   const last = lastRun();
   if (last?.code === 0 && today(new Date(last.at)) === today()) return 0;
   if (last !== null) tellLast(last);
-  fs.mkdirSync(path.dirname(logFile()), { recursive: true });
   // The log for what the run cannot write itself: a stack before its first line, or its last.
-  const fd = fs.openSync(logFile(), 'a');
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [__filename, 'run'], {
-      detached: true, windowsHide: true, stdio: ['ignore', fd, fd],
-    });
-    child.once('error', (err) => {
-      tell(`the cleanup could not start: ${err.message}`);
-      resolve(1);
-    });
-    child.once('spawn', () => {
-      child.unref();
-      resolve(0);
-    });
-  }).finally(() => fs.closeSync(fd));
+  const why = await startInBackground(logFile(), __filename, ['run']);
+  if (why === null) return 0;
+  tell(`the cleanup could not start: ${why}`);
+  return 1;
 };
 
 const MODES = { start, run };

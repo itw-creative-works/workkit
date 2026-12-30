@@ -297,7 +297,7 @@ flowchart TB
   - A shared seam is handled by grouping, never by waiting, but for a late member's seam with a running group (below).
 - The manager builds the batches at `building` in plan order, from the one the ``**[<work> • Batch N/M • <name> • `<status>`]**`` line names.
   - When a batch completes, the manager goes on to the next batch at `building` with no new ask.
-  - With every batch complete, the manager suggests the next step and starts none of it: the step the `workflow:next` line names, planning included (`hooks.md` § `workflow:next`).
+  - With every batch complete, the manager suggests the next step and starts none of it, but one his yes covers already: the step the `workflow:next` line names, planning included (`hooks.md` § `workflow:next`).
 - A waiting batch is not built: once its Specs are written, the manager runs `workkit batch show`, names it and asks the owner for the go.
   - The ask names the batch by the number that `show` printed ("Go on batch 2?"), in the question shape (§ Questions to the owner), so the kit records it and his yes marks the go (`hooks.md` § `safety:owner-pass`).
     - Over the question stand the choices made without him that he would notice (`project-state.md` § Who decides).
@@ -384,8 +384,9 @@ flowchart TB
   - They bind every decision put to the owner, a permission and a design choice alike.
 - A permission is asked for in the final reply, and the kit records the ask from there; nothing is run to record it (`project-state.md` § Labels, the **One path for every ask** bullet).
   - The question says the act and its object and stops there: that plain shape is recorded at once. One that says more is left to a model at the stop; when it gives no answer the question records nothing, so his yes opens nothing and the manager asks again in the plain shape (`hooks.md` § `safety:owner-pass`).
-  - An ask he has not answered waits. The prompt's `safety:owner-pass` entry lists it, and the manager puts it to him again whenever it asks him something else.
-  - The same entry says what he just said yes to. The manager runs it in that turn, and nothing the question did not ask for.
+  - An ask he has not answered waits. The prompt's `safety:owner-pass` entry lists it, and the manager puts it to him again whenever it asks him something else. An item to check is such an ask too: it comes back until he passes it, asks for a fix or drops it.
+  - An ask he said yes to is put to him again only when what it asks about has changed, or when no yes of his opens its act any more, as after one that lasts until his next message (`hooks.md` § `safety:owner-pass`). The question says which.
+  - The same entry says what he just said yes to. The manager runs it in that turn, or once no question of his holds the work and any step he made it wait for is done, and nothing the question did not ask for.
 - Unrelated decisions still batch into one pass: the questions arrive together, each standing alone.
 - A question in the owner's prompt is answered first in the reply.
   - Work the same prompt authorizes starts in the same turn.

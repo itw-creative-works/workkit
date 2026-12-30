@@ -122,11 +122,27 @@ export function nextLine(state) {
 const stepsOr = () => andList(PIPELINE.map((stage) => stage.step), 'or');
 
 /**
- * The prompt's context entry for the next-step line, or null for no line.
- * @param {string|null} line the program's line (nextLine)
+ * The ship stage a next-step line opens on, whose words start with its name (PIPELINE); null for a work step.
+ * @param {string} line the program's line (nextLine)
  * @returns {string|null}
  */
-export function nextContext(line) {
+export const stageOf = (line) => STAGES.find((stage) => line.startsWith(`Next: ${stage} `)) ?? null;
+
+// How both of nextContext's entries end the rule never to copy the line.
+const STOP_PRINTS = 'The stop prints the line itself, as the repo then stands, under your final reply.';
+
+/**
+ * The prompt's context entry for the next-step line, or null for no line: its step put to the owner as a decision, or,
+ * where a yes of his covers it, run under that yes for the work he said it for. The yes of a commit or a push names no
+ * work and no repo, so whether this is that work is the agent's to tell.
+ * @param {string|null} line the program's line (nextLine)
+ * @param {string|null} [kept] what a yes of his that covers the line's first step is to (`the commit`, `the ship`), null for none
+ * @returns {string|null}
+ */
+export function nextContext(line, kept = null) {
   if (!line) return null;
-  return `workkit next: ${line}. It is a nudge: the owner's word decides each step, and a step the owner has not asked for is suggested, never started. Put the next step to the owner as one decision at the end of your final reply, in the interview skill's question shape (§ How questions are asked): each choice an owner word for a step this line names (commit, commit and push, push, ship, its work step), then waiting, never a ${stepsOr()} of your own, and never this line copied as text. Word the question so that a plain yes means choice a. The kit records the choices as asks, so his yes or his letter opens the step. The stop prints the line itself, as the repo then stands, under your final reply. A plan step proposes a batch from those open issues, inbox and specced alike, grouped by the work they share, and makes it on the owner's word. It starts from the priority:high ones and takes in every issue related to them, whatever its own priority; high ones that share nothing get a batch each, and with none high the normal ones lead, then the priority:low ones (docs/project-state.md § Queue semantics, the Batches bullet). A batch's issues are specced inside it; never a batch only to write Specs.`;
+  if (kept !== null) {
+    return `workkit next: ${line}. His yes to ${kept} is kept. When this is the work he said it for, run it under that yes once that work, and any step he made it wait for, is done and no question of his holds it, unless its run goes already. Until it ran, ask him for none of this line's steps: a final reply before then says in one short line that his yes is kept. Once it ran, a next step that his yes does not cover is put to him as one decision, in the interview skill's question shape (§ How questions are asked). Work he did not say it for is put to him the same way, and starts on his word alone. Never copy this line as text. ${STOP_PRINTS}`;
+  }
+  return `workkit next: ${line}. It is a nudge: the owner's word decides each step, and a step the owner has not asked for is suggested, never started. Put the next step to the owner as one decision at the end of your final reply, in the interview skill's question shape (§ How questions are asked): each choice an owner word for a step this line names (commit, commit and push, push, ship, its work step), then waiting, never a ${stepsOr()} of your own, and never this line copied as text. A step he said yes to already, which the entry of what you asked him for lists, is no choice there: it runs under that yes once no question of his holds the work. Word the question so that a plain yes means choice a. The kit records the choices as asks, so his yes or his letter opens the step. ${STOP_PRINTS} A plan step proposes a batch from those open issues, inbox and specced alike, grouped by the work they share, and makes it on the owner's word. It starts from the priority:high ones and takes in every issue related to them, whatever its own priority; high ones that share nothing get a batch each, and with none high the normal ones lead, then the priority:low ones (docs/project-state.md § Queue semantics, the Batches bullet). A batch's issues are specced inside it; never a batch only to write Specs.`;
 }

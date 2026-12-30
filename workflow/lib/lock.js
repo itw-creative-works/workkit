@@ -123,6 +123,13 @@ const markLives = (mark) => {
 };
 
 /**
+ * Whether a process that still runs holds the lock <dir>, or is taking or removing it: a mark in it names that process.
+ * @param {string} dir
+ * @returns {boolean} false for a lock whose holder ended, and for none
+ */
+const isHeld = (dir) => lockNames(dir).some(markLives);
+
+/**
  * Claim <dir> for <tag> (a run lock, a plain mutex): only the caller that makes
  * the folder and then creates its `claim` create-only holds it, since a `mkdir`
  * may answer 0 to two racing callers. Only into an empty folder, `id.<tag>`
@@ -428,5 +435,5 @@ const editMarker = async (file, home, edit, { create = false, deadline } = {}) =
 
 module.exports = {
   claimDir, lockMark, retireLock, adoptLock, retireJudged, lockTimeout, takeLock, dropLock, stateLockPath, removeOld, markerFolders, sweepMarkers,
-  writeMarker, editMarker, lockNames, lockTag, markPid, isFile, isDir, DAY_MS, MARKER_KEEP_DAYS,
+  writeMarker, editMarker, lockNames, lockTag, markPid, isHeld, isFile, isDir, DAY_MS, MARKER_KEEP_DAYS,
 };

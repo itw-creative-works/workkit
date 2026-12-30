@@ -365,7 +365,7 @@
     - Which words open each stage is no list here: each entry of `ACTS` names what it covers (`acts.js`, above; § `safety:owner-pass`).
     - A repo's deploy script (`deployName(text)`, over its root `package.json`'s text, null for none; the rule: [`project-state.md`](project-state.md) § Labels, the nod's deploy bullet), `UNPARSED` for a text that does not parse, and `unparsedRoot(root)`, the one sentence saying so, `the root package.json of <root> does not parse as JSON`, to which each caller adds its consequence.
     - What that script runs, and which npm event is the repo's deploy: `deploy-command.js`, above.
-    - And the pipeline the next-step line walks (`PIPELINE`, `nextLine`, `nextContext`, § `workflow:next`).
+    - And the pipeline the next-step line walks (`PIPELINE`, `nextLine`, `stageOf`, `nextContext`, § `workflow:next`).
     - It loads `text.js` for `plural` and `andList`.
     - `workflow/ship/next.js`, `workflow/ship/ship.js`, `workflow/ship/deploy.js`, `workflow/deploy-event.js`, `workflow/workkit/verbs.js`, `workflow/lib/hooks.js` and `workflow/lib/command-log.js` `require()` it.
 - Four hook files are shared homes as well:
@@ -517,10 +517,11 @@
     - A name counts only as his message holds it (`writtenAs`), letter case and the marks between its words aside:
       - the name, where it stands alone, and never as a part of a longer one (no `omega` in `omega-docs`);
       - the whole `owner/name` he wrote, where it stands only after an owner's `/`: for "file it in me/omega" an answer of `omega` is `me/omega`, and for "other/omega" it is that repo, never a listed `omega`.
-    - A name his message holds nothing of counts only where the agent's words name it as a repo of this machine's list (**A name he got wrong**, next). One neither text holds is dropped.
+    - A name his message holds nothing of counts only where the agent's words name it, as a repo of this machine's list or as a product whose name fits one (**A name he got wrong**, next). One neither text holds is dropped.
       - One his message holds only inside a longer name ("omega-docs", "acme-website") stays closed, whatever the agent's words name.
-  - **A name he got wrong** ("file an issue in Notify", said to a reply that names `notifly-app`) means the one repo of that reply it sounds like: the same word misheard or misspelled, never another word.
+  - **A name he got wrong** ("file an issue in Notly", said to a reply that names `notely-app`) means the one repo of that reply it sounds like: the same word misheard or misspelled, never another word.
     - The model judges the sound (`HEARD_RULE`), and answers the repo as the agent wrote it. Where two repos of the reply sound like it, or none, it answers the name as he wrote it, so nothing opens and he is asked which.
+    - **A product's name stands for its repo.** Where the reply names no such repo but a product ("Notely's phone app"), the model answers that name, and it counts as any name of his does (`reposNamed`, next): one repo it cuts short opens, and with two (`notely-app`, `notely-kit`) he is asked which, both named.
     - The reply's words tell how a repo he says is spelled, never which one he means. "file an issue for that" says none, so none opens, even where the reply names one alone: the agent asks him for it.
   - **What a name means** (`slugsOf` in `hooks/mods/ask-hook.js`, over `reposNamed` in `hooks/mods/optin.js`), the same for a name of his and one a question of the agent's holds:
     - an `owner/name` is that repo, on the roster or not;
@@ -578,6 +579,8 @@
   - A message sent before a turn's stop began answers none of the asks that stop recorded; an older ask it names is answered as ever. One sent while the stop still reads does answer them, since the reply is on his screen once its stop begins.
   - **Every yes and no is about one item.** "Yes to all except 7.1" is a yes to each other question, and "5.1 yes, 6.1 yes, 7.1 no" is a yes, a yes and a no.
     - A no beside an item, or on its line, is about that item alone, whatever word it uses ("52 no dont file it"), the deploy included. Only a no that stands with no item ("yes, but dont push") is about the act itself.
+  - **A yes or an order that waits for a step is one all the same**, for every act, the deploy too: "yes, after we're done", "ship it once ci is green", "once the tests pass:" on the line over "7.1 yes". It opens its grant at once, and the agent runs it once the step is done, a step of his own too.
+    - It is none where he keeps the answer itself open ("not yet", "later", "not until i try it", "hold on, let me test it first") or plans the act for another day ("lets ship next week"). A deploy given to an hour, a day or himself is none either ("deploy after lunch", "ill deploy it myself").
   - **The plain match** (`shortAnswer(text, open, said)` in `hooks/mods/answers.js`) settles a message made only of the table's short answers, but its last three, each on its own line or after a comma, "and" or "then". No model is asked, and every word's count is 0.
     - An answer is a `YES` word (the `FILLERS` may stand beside one), "no", a letter or, for a QA item alone, a word that says it passed ("pass", "looks good", "works"). "24 yes" is item 24's pass too, since he named it.
     - A yes with no letter takes choice `a.`, and "no" refuses every choice. A word for all of them (`ALL`) or the rest (`REST`) that leaves an item out ("7.1 no, the rest yes") means each other item of that reply, its QA items too.
@@ -594,7 +597,7 @@
       - a filing on a named repo is one request, so a yes to its `file` or its `create` is one to both, unless he refused the other ("yes file it, but not on workkit");
       - of two choices of one question the lowest stands.
     - **A message it reads wrong is fixed in its rules** (`READER_RULES`, `ITEM_RULES`, `HEARD_RULE`), with an example, never in code. The rules it misses most are said again after the message, since what stands last weighs most:
-      - a yes he takes back or puts off on a later line ("actually wait on that", "no", "once ci is green:" over it) is no yes;
+      - a yes he takes back or puts off on a later line ("actually wait on that", "no") is no yes, while one that waits for a step is a yes;
       - what he says beside a number is about that number alone, so the reader's `no` and its answer about the deploy hold only what stands with no item, but for a yes to a ship that keeps the deploy out ("1.1 yes but dont deploy"), which is `stay`;
       - an ask with no number is answered by the number of the question it repeats, and by no other: "3.1 yes" opens the filing the closing question asks for after "3.1 Clean up the loader?", never a deploy it asks for after "3.1 Should the header be blue?";
       - an item that names a repo is judged in two steps: first where its own words put the change, then what the message orders. One whose change goes here or in another repo is never a yes, not to "File it?" either;
@@ -1511,9 +1514,11 @@
   - An ask keeps its number until a later reply has an item of that number (`isRenumbered` in `hooks/mods/owner-pass.js`): items 1 to 3 leave an ask at 11.1 its number, and an item 11 takes it. The ask itself stays.
   - Each act but `file` and `create` holds one ask at a time for each target: a later reply asking again replaces the line, and within one reply each choice keeps its own. A filing or a creation is one ask for each question; the same question in the same words is the same ask, moved to the new reply.
   - A missing ship pass is left missing, so a session with none keeps its commits (§ `safety:ship-guard`).
-- **The prompt's entry** (`asksContext`): while an ask is open, or his message answered one, the agent is told what he just said yes to, which of those yeses nothing used yet, which end at his next message, and which asks still wait, each with its words. With neither, no entry.
-  - An ask that waits, and an unused yes to a creation, a deploy, a go or a QA pass, is told at every prompt, so a compaction does not lose it.
-  - A yes to a commit, a push, a ship or a filing is told once, at the message that gave it, and not again after a compaction. The grant itself stays in its pass until it is used.
+- **The prompt's entry** (`asksContext`): while an ask is open, a yes of his is unused, or his message answered one, the agent is told what he just said yes to, which of those yeses nothing used yet, which end at his next message, and which asks still wait, each with its words. With none of these, no entry.
+  - An ask that waits, one for a QA pass too, and an unused yes to a commit, a push, a creation, a deploy, a go or a QA pass, is told at every prompt, so a compaction does not lose it.
+    - Such a yes comes with `Never ask him for any of these again for the work he said it about, and run one he made wait for a step once that step is done.`
+  - After what this message said yes to stands `A yes his message makes wait for a step runs once that step is done, with no new yes.`, a ship's too.
+  - A yes to a ship or a filing is told once, at the message that gave it, and not again after a compaction. The grant itself stays in its pass until it is used. While a ship covers the next step, the next-step entry says so (§ `workflow:next`).
   - While a `deploy` nothing used yet is held, his own word or a yes, the entry says how to run it, after the line that says he gave it, at every prompt until the word is used:
     - with the steps before it covered by a ship held: ``His deploy covers every step before it too, so ask for none of them: run the workkit:ship skill for it, as for "ship". Its one call is `workkit ship deploy`, the same in every repo with workkit: each step still left, then the deploy. A part of it he named (one target) is in that skill's table.``
     - with the deploy alone covered, or the ship before it ended: ``His word covers the deploy alone: run the repo's own deploy script, `npm run deploy` (`npm run release` where the root has no `deploy`).``
@@ -1591,7 +1596,7 @@
     - Another answer of the same question is no such no: "Deploy it" picked over "Commit only" is the whole process. Nor is a no to a publish or a release, which takes no grant away.
   - **His no to a deploy.** A ship he says, or says yes to, runs the deploy too, unless he keeps it out; where nobody can tell what he says of it, the deploy stays shut.
     - A ship with its deploy kept out is written `ship:no-deploy` (`without` of `ship` in `ACTS`). A later `ship` of his opens the deploy again, whatever ask still waits, since a ship he orders answers every ask to ship.
-    - The reader answers one question about the deploy (§ Owner words): `go`, he orders it; `stay`, it stays out, waits or is his to run; null, he says nothing of it. `go` and null leave the deploy in the ship, a mention of one too ("ship it, the deploy guard is fixed"); `stay` opens every stage but the deploy.
+    - The reader answers one question about the deploy (§ Owner words): `go`, he orders it, once a step is done too; `stay`, it stays out, is put off or is his to run; null, he says nothing of it. `go` and null leave the deploy in the ship, a mention of one too ("ship it, the deploy guard is fixed"); `stay` opens every stage but the deploy.
     - It is asked wherever his message holds text beside its bare lines and a ship is in play: said in it, held and ended in no repo yet, or waiting as an ask. No list of words decides that, and what follows a slash command is text ("/ship minor"). A read made for this question alone changes nothing else: "ship" then "no release" still ships.
     - The deploy stays shut too (`shutsDeploy` in `hooks/mods/triggers.js`, `said.noDeploy`) where the reader was asked and gave no answer, a reply with no readable one of the three among them, and where:
       - his ship says no to a push;
@@ -3265,7 +3270,11 @@
   - The prompt and the stop run the same engine, `WORKKIT_ENGINE_DIR`'s when it is set (`engineDirOf`).
 - **The prompt**: the context entry, `workkit next: <line>.` followed by the nudge, decision and planning rules, worded in `nextContext` in `hooks/mods/stages.js`. The program runs once the batch refresh is over, and at a first message the day's heal too, since both write files it reads.
   - Which issues a planned batch starts from and takes in: [`project-state.md`](project-state.md) § Queue semantics, the Batches bullet.
-  - The decision rule has the agent word the question so that a plain yes means choice `a.`. The stop records its choices as asks, so his yes or his letter opens the step (§ `safety:owner-pass`).
+  - The decision rule has the agent word the question so that a plain yes means choice `a.`. The stop records its choices as asks, so his yes or his letter opens the step (§ `safety:owner-pass`). A step the asks' entry lists as given, a go on a batch among them, is no choice of it.
+  - **A step his yes covers** is no decision: where the ship pass opens the stage the line opens on (`stageOf`, `opening`), the entry says that the yes is kept, to run the step under it once that work, and any step he made it wait for, is done and no question of his holds it, and to ask him for none of the line's steps until it ran.
+    - A ship covers every stage the line can open on until it ended in that repo, one with no deploy and one on `agent:ok` too. A `commit` covers a line that opens on the commit, and a `push` one that opens on the push.
+    - A `commit` or `push` in the pass names no repo and no work, so the entry holds it to the work he said it for, and any other work is put to him as a decision.
+    - The pass is read once this message's passes are written, so a yes in this very message counts. The program runs beside that read, so no message waits longer for it.
   - No line, or a run that failed, is no entry.
 - **The stop**: at the manager's `classic.Stop`, after the notes, one `$.ui.log` line, the line itself. It is no note: nothing is held for the next prompt, which reads the repo again.
   - It is the last of the stop's own part (`duringStop`), and a message he sends meanwhile waits for that. So the line stands under its own reply.
@@ -3273,7 +3282,7 @@
   - A program that fails prints `workflow:next: the next step was not read (<its last stderr line, or "the feed program exited <code>">)` instead.
 - **Unchanged**: `workkit ship` and its stages, what opens each, and the owner words. "ship" (or "release", § Owner words) still runs every step the repo has, the deploy included; `agent:ok` never opens a deploy (§ `safety:owner-pass`).
 - **The gate**: § `workflow:work`, the gate; where it gives no repo it adds nothing, and its fire in the hooks log is `stood-down`.
-- The logic is plain functions: `nextPromptGather` and `nextStopGather` in `hooks/mods/next.js`, `PIPELINE`, `nextLine` and `nextContext` in `hooks/mods/stages.js`.
+- The logic is plain functions: `nextPromptGather` and `nextStopGather` in `hooks/mods/next.js`, `PIPELINE`, `nextLine`, `stageOf` and `nextContext` in `hooks/mods/stages.js`.
 
 ### `safety:vendor-guard`: tool.call (Edit/Write)
 

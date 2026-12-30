@@ -19,7 +19,7 @@ const { endTreeOf } = require('./tree');
 const { pidAlive } = require('./proc-state');
 const { msOf } = require('./bounded');
 const {
-  claimDir, lockMark, retireJudged, lockNames, lockTag, markPid, markerFolders, isFile, isDir, DAY_MS,
+  claimDir, lockMark, retireJudged, lockNames, lockTag, markPid, isHeld, markerFolders, isFile, isDir, DAY_MS,
 } = require('./lock');
 const { chomp } = require('../../hooks/mods/text.js');
 
@@ -319,7 +319,7 @@ const dayOld = (at) => {
  */
 const slotLeft = (lock) => {
   if (lockMark(lock)?.startsWith('gone.') || dayOld(path.join(lock, 'done'))) return true;
-  return dayOld(lock) && ![lockPid(lock), ...lockNames(lock).map(markPid)].some((pid) => pidAlive(pid, spawnSync));
+  return dayOld(lock) && !pidAlive(lockPid(lock), spawnSync) && !isHeld(lock);
 };
 
 /**

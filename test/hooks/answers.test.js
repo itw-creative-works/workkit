@@ -376,7 +376,7 @@ describe('answers: every yes and no is about one item', () => {
   }
 
   test('case 15: a yes the model does not approve opens nothing, though its line is only a yes', async () => {
-    for (const message of ['3.1 yes\nactually wait on that', '4.1 yes\nno', 'once ci is green:\n3.1 yes', '3.1 yes\n4.1 yes\nhold off']) {
+    for (const message of ['3.1 yes\nactually wait on that', '4.1 yes\nno', 'ask me again tomorrow:\n3.1 yes', '3.1 yes\n4.1 yes\nhold off']) {
       for (const reader of [{ refuse: /./ }, {}]) assert.deepStrictEqual((await settled(after(PAIR), message, reader, PAIR))[0], [], `${message}, ${JSON.stringify(reader)}`);
     }
   });

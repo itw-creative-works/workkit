@@ -1,9 +1,10 @@
 // Tests for workflow:next's one pipeline in hooks/mods/stages.js and its gatherer in hooks/mods/next.js:
 // nextLine(state), the first pending stage of commit, push, release, deploy, build and plan, then the later
-// ship stages the repo has, then the first pending work stage; nextContext(line), the prompt's context entry;
-// nextPromptGather(io, env, root, folder), the next-step program run once from the repo root within 8 seconds,
-// its line handed on as that entry, no line no entry. The program: test/scripts/ship-next.test.js; the prompt
-// and the stop through the hooks module: test/mods/next.test.ts.
+// ship stages the repo has, then the first pending work stage; nextContext(line, kept), the prompt's context entry;
+// nextPromptGather(io, env, root, folder, his), the next-step program run once from the repo root within 8 seconds,
+// its line handed on as that entry, no line no entry, and a step his yes in the ship pass covers as one never to be
+// asked for. The program: test/scripts/ship-next.test.js; the prompt and the stop through the hooks module:
+// test/mods/next.test.ts.
 
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
@@ -11,6 +12,7 @@ const { mods } = require('../lib/mods-inputs');
 
 const ROOT = '/next/repo';
 const ENV = { HOME: '/next/home' };
+const SESSION = 'sess-next';
 const LINE = 'Next: commit (4 files changed), then push, release, deploy';
 const NAMING_PASS = { number: 2, name: 'naming pass', status: 'building' };
 
@@ -20,14 +22,14 @@ const SHIPPED = {
 };
 const lineOf = (facts) => mods('stages').nextLine({ ...SHIPPED, ...facts });
 
-/** The engine calls the gatherer makes, in memory: each run kept, answered as the program prints `line`. */
-const world = (line) => {
+/** The engine calls the gatherer makes, in memory: each run kept, answered as the program prints `line`; the ship pass holds `pass`. */
+const world = (line, pass = null) => {
   const stdout = `${JSON.stringify({ line })}\n`;
   const runs = [];
   const logs = [];
   const io = {
     pluginRoot: '/kit',
-    read: async () => null,
+    read: async (path) => (path === mods('markers').passPath('ship', SESSION, mods('log').userDirOf(ENV)) ? pass : null),
     run: async (argv, opts) => {
       runs.push({ argv, opts });
       return { exitCode: 0, stdout, stderr: '' };
@@ -37,7 +39,10 @@ const world = (line) => {
   return { io, runs, logs };
 };
 
-const gather = (w) => mods('next').nextPromptGather(w.io, ENV, ROOT, null);
+const gather = (w, session = SESSION) => mods('next').nextPromptGather(w.io, ENV, ROOT, null, { session, passed: Promise.resolve() });
+// How an entry hands a step on: as a decision put to the owner, or as one his yes covers already.
+const ASKS = 'Put the next step to the owner as one decision';
+const keeps = (what) => `His yes to ${what} is kept`;
 
 describe('next: the line', () => {
   test('4 changed files, an origin, a version, no deploy script and batch 2 naming pass in hand: the ship stages, then the build', () => {
@@ -100,6 +105,52 @@ describe('next: the prompt\'s context entry', () => {
   });
 
   test('a program that answers no line: no entry', async () => {
-    assert.strictEqual(await gather(world(null)), null);
+    assert.strictEqual(await gather(world(null, 'ship')), null);
+  });
+});
+
+describe('next: a step his yes covers already', () => {
+  const PUSH = 'Next: push (2 commits), then release';
+  const RELEASE = 'Next: release (3 unreleased commits)';
+  const BATCH = 'Next: build batch 2 (naming pass)';
+
+  for (const [what, pass, line, yes] of [
+    ['his yes to a commit', 'commit', LINE, 'the commit'],
+    ['his yes to a push', 'push', PUSH, 'the push'],
+    ['his ship', 'ship', LINE, 'the ship'],
+    ['his ship', 'ship', PUSH, 'the ship'],
+    ['his ship', 'ship', RELEASE, 'the ship'],
+    ['a ship he keeps the deploy out of', 'ship:no-deploy', PUSH, 'the ship, with no deploy,'],
+    ['his deploy', 'ship:no-deploy\ndeploy', LINE, 'the deploy'],
+    ['a ship that ended in another repo alone', 'ship\nshipped /next/other', LINE, 'the ship'],
+  ]) {
+    test(`case 4: ${what} and "${line}": the entry says the yes to ${yes} is kept, and to ask for none of the line's steps`, async () => {
+      const entry = await gather(world(line, pass));
+      assert.ok(entry.startsWith(`workkit next: ${line}. ${keeps(yes)}`), `the line, then the yes, got: ${entry}`);
+      assert.ok(entry.includes("ask him for none of this line's steps"), `no ask, got: ${entry}`);
+      assert.ok(entry.includes('any step he made it wait for'), `a yes that waits, waits, got: ${entry}`);
+      assert.ok(entry.includes('Work he did not say it for'), `other work is put to him, got: ${entry}`);
+      assert.ok(!entry.includes(ASKS), `no decision to put to him, got: ${entry}`);
+    });
+  }
+
+  for (const [what, pass, line] of [
+    ['his yes to a commit and a line that opens on the push', 'commit', PUSH],
+    ['his ship and a line that opens on a batch', 'ship', BATCH],
+    ['a ship that ended in this repo', `ship\nshipped ${ROOT}`, LINE],
+    ['a commit he was asked for and has not answered', 'ask new 5.1a commit - 1 Commit the 12 files?', LINE],
+    ['a commit a run used up', 'used 42-now abc commit', LINE],
+    ['an empty pass', '', LINE],
+    ['no pass', null, LINE],
+  ]) {
+    test(`case 5: ${what}: the step is put to him`, async () => {
+      const entry = await gather(world(line, pass));
+      assert.ok(entry.includes(ASKS) && !entry.includes('is kept'), `the decision, got: ${entry}`);
+      assert.ok(entry.includes('A step he said yes to already'), `but for a step the asks\' entry lists as given, got: ${entry}`);
+    });
+  }
+
+  test('a chat with no session id holds no pass, so the step is put to him', async () => {
+    assert.ok((await gather(world(LINE, 'ship'), null)).includes(ASKS));
   });
 });
