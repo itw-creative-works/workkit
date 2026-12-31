@@ -313,7 +313,7 @@ describe('after-ship-core: the kit\'s hook that takes the other repos to the wor
     const hook = await asHook(t, w);
     assert.strictEqual(hook.lines.length, 1, `one line, got: ${hook.lines.join(' | ')}`);
     // The system's own code for it differs by platform, and a line may say it in words.
-    assert.match(hook.lines[0], /^after-ship-core: .*\b(EISDIR|EPERM|EACCES|directory|folder)\b/, 'the line is the script\'s and says why');
+    assert.match(hook.lines[0], /^after-ship-core: .*\b(EISDIR|EINVAL|EPERM|EACCES|directory|folder)\b/, 'the line is the script\'s and says why');
     assert.strictEqual(hook.code, 1, 'exit 1');
     assert.deepStrictEqual(['ship', 'one'].flatMap(w.changed), [], 'no repo has changed');
   });
