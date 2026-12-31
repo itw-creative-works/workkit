@@ -251,10 +251,10 @@ describe('ship plan: refusals', () => {
 
 /**
  * `publishTree` of `dir` called in a node of its own (shipCall) with the stub's npm first on PATH,
- * under `env` (a git world's own scratch home), each hook passing, its lines the ship's.
+ * under `env` (a git world's own scratch home), each hook passing, nothing published before, its lines the ship's.
  */
 const runPublish = (dir, stub, env = process.env) => {
-  const call = `({ publishTree }) => publishTree(${JSON.stringify(dir)}, { before: () => 0, after: () => 0 }, ${SHIP_SAY})`;
+  const call = `({ publishTree }) => publishTree(${JSON.stringify(dir)}, { before: () => 0, after: () => 0, isOut: () => false, landed: () => {} }, ${SHIP_SAY})`;
   const { answer, out, err } = shipCall({ ...env, PATH: pathWith(stub.binDir) }, dir, 'publish.js', call);
   return { code: answer.code, stdout: out, stderr: err };
 };

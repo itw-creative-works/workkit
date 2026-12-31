@@ -140,7 +140,7 @@
 | `changelog/job.js` | A repo's `workkit-checks.yml` as the heal writes it: the heal requires it, the commit gate runs it, `node job.js rewrite [template]` |
 | `ship/ship.js` | The ship, `workkit ship [<stage>]`: every stage up to the one named, each stage's write between its own hooks, the body detached with its log `ship.log` (the `ship/ship.js` entry) |
 | `ship/preflight.js` | The ship's checks before any write and before the root test: the work-guard's hold on the pull request a merge opens, the message rulings, the proof the commit takes, the release dry run, the caller check, the owner's word for each stage (`stageCovered`, over the guard's `opening`) |
-| `ship/progress.js` | The ship's progress file, `.workkit/state/ship.json`: the run's inputs, each step done and each hook's result, so a rerun resumes |
+| `ship/progress.js` | The ship's progress file, `.workkit/state/ship.json`: the run's inputs, each step done and each hook's result, so a rerun resumes, what a ship here published, so nothing is published twice, and the `after` hooks an earlier ship failed at |
 | `ship/merge.js` | The ship's branch path: the default branch, the pull request opened when none is, its merge as a merge commit, the clone moved onto it |
 | `ship/releases.js` | The ship's GitHub releases, which CI makes: the wait for each version CI owes and its afterRelease hooks (`releaseAll`), the caller check, the end of the ship's grant; `.github/scripts/ci-release.js` reads its notes and its catch-up walk |
 | `ship/release.js` | The ship's release commit's files, a library: the three edits in their order, after every check and the beforeRelease hooks; `treeVersion(root)`, the one read of a tree's version, the first of `VERSION_FILES` carrying one, when semver |
@@ -2405,14 +2405,14 @@
     - One ship runs per repo, under that lock: a second prints `ship: a ship is already running here (pid <n>); its output is in <log>`, exit 5.
     - A run that ends non-zero while the log's last line does not carry its code (`unfinished` in `lib/body.js`) is the body dying or the runner failing, so no answer: `ship: the ship did not finish, so there is no answer; its output is in <log>`, exit 4.
   - The body is `withHooks(root, 'Ship', ..., version)` (`lib/hooks.js`): `beforeShip` is its first act, and `afterShip` its last, once the stage asked for is done.
-    - `version` is `--version` when the stage asked for reaches `release`, a resumed run whose release commit is already made included; an earlier stage, or no `--version`, hands its pair none. Its progress file is removed on exit 0 (`ship/progress.js`).
+    - `version` is `--version` when the stage asked for reaches `release`, a resumed run whose release commit is already made included; an earlier stage, or no `--version`, hands its pair none. On exit 0 its progress file keeps only the two parts that outlive a run, and goes where both are empty (`ship/progress.js`).
     - On exit 0, a run reaching `release` or later ends the ship's grant after `afterShip` (`endShipGrant`); any stop keeps it, so the rerun goes on under the same word.
     - The deploy stage takes the `deploy` grant before its script runs and gives it back when the script fails (the `ship/deploy.js` entry), so a failed deploy reruns on the same word.
   - Inside, in order, each step only after the one before passed:
     - the default branch (`defaultBranch` in `ship/merge.js`), read when the stage reaches `push` or `--branch` is given: none is one line, exit 1, and so is a HEAD on no branch at `push`;
     - what the run still writes (`planOf`): a work commit, a release commit, a release wait, the branch it ships from and the stages whose write needs the owner's word (`merge` only off the default branch, `release` only while the version's release is owed);
     - with no message, `push` and every later stage skip the work commit and ship what is already committed, while a `commit` stage is `ship: the commit message goes on stdin, as a quoted here-doc; nothing was shipped`, exit 2;
-    - `ship: resuming at <step>` on a resumed run, then preflight (`ship/preflight.js`), then `--branch`'s branch;
+    - `ship: resuming at <step>` on a resumed run, then preflight (`ship/preflight.js`), then the `after` hooks an earlier ship failed at (`retryLeft`), then `--branch`'s branch;
     - the work commit (`ship/commit.js`); a `commit` stage ends there;
     - the push (`ship/push.js`); a HEAD with no commit is `ship: HEAD has no commit, so nothing was pushed`, exit 1;
     - with `--version` at `release` or later, the release commit (`ship/release.js`), `beforeRelease` before its first write, committed as `chore(release): <x.y.z>`, then pushed; a release commit git refuses puts back the files it wrote, so a rerun starts clean;
@@ -2423,8 +2423,10 @@
   - Every stage's write runs between its own hooks, keyed in the progress file by the sha or version it is for:
     - a failing `before<Stage>` is `ship: a before<Stage> hook failed; nothing was <committed|pushed|merged|written|published|deployed>`, exit 1, the write never run;
     - a failing `after<Stage>` is `ship: <what> stands; an after<Stage> hook failed`, exit 1, `<what>` naming it (`the commit <sha7>`, `the push of <sha7> to origin/<branch>`, `the merge of #<n>`, `the publish of <n> packages`, `the deploy`).
-    - A stage that writes nothing fires neither: no change to commit, a branch origin already holds, a merge on the default branch, versions npm already has, a repo with no `deploy` or `release` script (`ship: no deploy or release script, so nothing was deployed`).
+    - A stage that writes nothing fires neither: no change to commit, a branch origin already holds, a merge on the default branch, versions already out, a repo with no `deploy` or `release` script (`ship: no deploy or release script, so nothing was deployed`).
     - A rerun retries an `after` hook the progress file records failed, even where the stage now writes nothing.
+    - So does every next ship that reaches the hook's stage, whatever its inputs, first of all and for the version it failed for: `ship: running an earlier ship's after<Stage> hooks for <x.y.z>, which failed`, with no `for` where they see no version. `afterShip` counts among them.
+      - One that fails again never holds the new ship up, one of a step that stands already included. The ship does all its own steps and its `afterShip`, says `ship: an earlier ship's after<Stage> hooks for <x.y.z> failed again; the next ship runs them again`, and exits 0.
   - CI not green is `ship: CI did not answer green for <sha7> (the watch exited <code>), so no later stage ran`, exit 1.
   - Exits: 0 done, 1 a stop, 2 usage, 4 a ship that did not finish (no answer), 5 a ship already running here.
 - `ship/preflight.js`:
@@ -2448,14 +2450,17 @@
     - A held `deploy`, or a `ship` over the repo, covers the deploy stage; `ship:no-deploy` and `agent:ok` never do.
     - A stage no word covers is `ship: the owner's word does not cover <stage>: ask him in chat to <word>.`, then `opensLine(<word>)` (`docs/hooks.md` § `safety:owner-pass`), `<word>` the stage's own where it has one (`commit`, `push`, `deploy`), else `ship`.
       - A deploy whose earlier stages a word does cover, and one in a session with no id, name `workkit ship publish` instead of the ask (`docs/hooks.md` § `safety:owner-pass`, the refusal).
-    - The publish stage with no word over it passes when npm lacks no version it would publish (`publishOwed` in `ship/publish.js`), so a `deploy` grant alone runs the deploy of a finished ship.
+    - The publish stage with no word over it passes when every version it would publish is out, by the ship's own record or by npm (`publishOwed` in `ship/publish.js`), so a `deploy` grant alone runs the deploy of a finished ship.
     - An issue gh could not read is its own line, `ship: could not read issue #N (<why>), so its agent:ok label could not be checked` (`agentOkUnread`, the guard's wording too).
     - It uses nothing up: git's hooks still take the words at each commit and push, and the deploy stage takes its own.
 - `ship/progress.js`:
-  - `.workkit/state/ship.json` (`PROGRESS`): `{ inputs, steps: { <step>: <sha|version|true> }, hooks: { "<event>@<sha|version>": "done"|"failed" } }`, written whole at each change.
-  - A run whose inputs match the file's in all but the stage resumes it (`loadProgress`); any other run starts a fresh one. A file that is there and cannot be read stops the ship, naming it, and stays as it is.
-  - Where the file and the world disagree, the world wins: each stage asks the world first (a commit at HEAD, a branch origin holds, a release GitHub has, a version npm has).
-  - `fire` runs an event's hooks (`runHooks`) and records the result; `failedBefore` and `doneBefore` read it. The commit leaves the file out (`ship/commit.js`).
+  - `.workkit/state/ship.json` (`PROGRESS`): `{ inputs, steps: { <step>: <sha|version|true> }, hooks: { "<event>@<sha|version>": "done"|"failed" }, published: { "<package>": "<version>" }, left: ["<event>@<version>"] }`, written whole at each change.
+    - `published` holds the last version of each package a ship here published, written at each publish (`recordPublish`, read by `publishedBefore`). npm can take many minutes to show a version it took, and refuses it a second time.
+    - `left` holds the `after` hooks an earlier ship failed at and never got to pass, until one run of each passes (`leftOf`; `stillLeft` reads it). A mark with no version is its event alone: its hooks cannot tell one commit from another, so any later pass of the event takes it off, one with a version too.
+    - Both outlive the run, whatever the next one's inputs: once a run ends at its stage the file holds the two alone, and with both empty the file goes (`clearProgress`).
+  - A run whose inputs match the file's in all but the stage resumes it (`loadProgress`); any other run starts a fresh one, which takes the `after` hooks the file's own ship failed at into `left`. A file that is there and cannot be read stops the ship, naming it, and stays as it is.
+  - Where the file and the world disagree, the world wins: each stage asks the world first (a commit at HEAD, a branch origin holds, a release GitHub has, a version npm has). `published` alone is read before the world.
+  - `fire` runs an event's hooks (`runHooks`) and records the result (`recordHooks`); `failedBefore` and `doneBefore` read it. The commit leaves the file out (`ship/commit.js`).
 - `ship/merge.js`:
   - `defaultBranch(root)`: GitHub's answer, else `origin/HEAD`'s, else the one `git ls-remote --symref origin HEAD` names; null for none.
   - `landed(root, base)`: whether HEAD already sits in origin's default branch, origin fetched first.
@@ -2532,12 +2537,13 @@
     - On every return, a failed publish included, the run folder goes from its place, the copy in it, and its files in the background (`removeRun`).
       - A line `removeRun` says (the `lib/tree-copy.js` entry) opens `ship:` on stderr; the exit code stays the publish's.
     - A copy it cannot make or fill exits 1 with `ship: could not make a copy of <sha7> to publish from (<why>); nothing was published.`, never falling back to the folder.
-  - It is a library of the ship program, `publishTree(root, { before, after }, say)`, answering `{ code, published }`; it prints through the ship's `say`, the plan's lines included, so each of its lines opens `ship:`.
+  - It is a library of the ship program, `publishTree(root, { before, after, isOut, landed }, say)`, answering `{ code, published }`; it prints through the ship's `say`, the plan's lines included, so each of its lines opens `ship:`.
   - It says the plan through `say` (`report` in `plan.js`), then publishes it in order from the root: `npm publish`, `--workspace=<name>` in a workspaces repo, `--access public` when scoped.
-  - It asks npm first whether each version is already out: a `skipped` line, and the run goes on; every package already out is `ship: nothing to publish: every package is already on npm at its version`.
-  - `publishOwed(root, say)` beside it asks npm the same question for the ship's preflight: whether npm lacks a version the plan would publish, a read that fails counting as owed.
+  - A version a ship here published already (`isOut`, the progress file's `published`) is never published again: `ship: skipped <name> <version> already published by a ship here`. `landed` tells the file of each publish.
+  - It asks npm about every other one first: a version already out is a `skipped` line, and the run goes on; every package already out is `ship: nothing to publish: every package is already out at its version`.
+  - `publishOwed(root, isOut, say)` beside it asks both the same for the ship's preflight: whether a version the plan would publish is still not out, a read that fails counting as owed.
   - It stops at the first failed publish, naming what was and was not published.
-  - Right before its first `npm publish` (the first package npm lacks) it runs `before`, the ship's beforePublish hooks, once per run; every package already on npm, no `publish` line, or a refused plan runs none.
+  - Right before its first `npm publish` (the first package not out) it runs `before`, the ship's beforePublish hooks, once per run; every package already out, no `publish` line, or a refused plan runs none.
   - A run that published at least one package then runs `after`, the afterPublish hooks; a run that publishes nothing, or fails, runs none.
     - The ship runs both from the real repo root, a publish from a copy included, their `WORKKIT_VERSION` the tree's (`treeVersion` in `release.js`).
   - It never runs `prepare`.
@@ -2561,7 +2567,7 @@
       - Both are read by `msOf` in `lib/bounded.js` before gh is asked anything: a value outside its rule stops the stage with its line, `ship: <NAME> must be a positive whole number of milliseconds, got <value>`, and 1.
     - No release within the wait is `ship: no release v<x.y.z> after <n>ms; check the release job: <url>`, no hook run; the url is HEAD's caller run (`gh run list --commit <sha> --workflow workkit-checks.yml`), else the repo's Actions page.
     - A hook failing is `ship: v<x.y.z> was released; an afterRelease hook failed`, the release standing.
-    - The ship skips a version whose afterRelease hooks its progress file records done, so a rerun runs only what never passed.
+    - The ship skips a version whose afterRelease hooks its progress file records done, so a rerun runs only what never passed, and one whose hooks an earlier ship failed at, since it ran them again as it began.
   - `endShipGrant(root)` ends the ship's grant for its repo: `endShip` through `editSessionPass` (`lib/session-pass.js`) on the ship pass of the session in `CLAUDE_CODE_SESSION_ID`. The ship's body calls it once a run reaching `release` or later ends with exit 0.
     - The deploy's grant is its own stage's, taken as it starts (the `ship/deploy.js` entry).
     - No session id, or no pass file, writes nothing; a pass that cannot be written is `ship: the ship's grant for <root> could not be ended: <why>`, and the ship goes on.

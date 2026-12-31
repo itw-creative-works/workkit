@@ -114,9 +114,9 @@ const fixesIssues = async (root, message, say) => {
  * Every check that needs no root test, before any write.
  * @param {string} root - the repo root
  * @param {object} inputs - the run's inputs (ship.js)
- * @param {{commit: boolean, releaseCommit: boolean, releaseWait: boolean, branch: (string|null), words: string[], whole: (boolean|null)}} plan - what
+ * @param {{commit: boolean, releaseCommit: boolean, releaseWait: boolean, branch: (string|null), words: string[], isOut: function(object): boolean, whole: (boolean|null)}} plan - what
  *   the run still writes: a work commit, a release commit, a release wait, the branch it ships from, and the stages whose
- *   write needs the owner's word; `whole` is set here for a work commit, whether its scope leaves the index equal to the disk (scopeWhole)
+ *   write needs the owner's word; `isOut` answers for a version a ship here published (publishOwed); `whole` is set here for a work commit, whether its scope leaves the index equal to the disk (scopeWhole)
  * @param {function(string): void} say - the ship's line
  * @returns {Promise<number>} 0 passed, 1 a check failed, said
  */
@@ -165,7 +165,7 @@ const preflight = async (root, inputs, plan, say) => {
     if (coveredBy(stage).includes(AGENT_OK)) issues ??= await fixesIssues(root, inputs.message, say);
     if (await stageCovered(stage, held, root, issues ?? [], runs)) continue;
     // A finished ship's publish writes nothing again, so a later deploy needs no word for it.
-    if (stage === 'publish' && !publishOwed(root, say)) continue;
+    if (stage === 'publish' && !publishOwed(root, plan.isOut, say)) continue;
     say(uncovered(stage, {
       isRest: held !== null && await stageCovered('publish', held, root, issues ?? []),
       isSession: sessionPassPath('ship', g.env) !== null,

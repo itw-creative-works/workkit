@@ -188,7 +188,7 @@
 
     - The list is derived from the kit's command list (`COMMANDS`) and the ship's stages, but for the last two rows, and `defaults/settings.json` holds every event's `[]`. The read, marker, run and plan commands fire none: `ship items`, `ship plan` and `repos` among them.
     - A command's pair wraps its whole run through the one wrapper, `withHooks(root, name, work, version)`, so no command can forget it: `after` fires only on exit 0. A command's hooks belong to the repo it acts on (`enable <repo>`, `heal <repo>`).
-      - A ship stage's pair wraps that stage's write, and a stage that writes nothing fires neither: a push of a branch origin already holds, a publish of versions npm already has. A step inside the ship (its issue close) fires the ship's events, never `IssueClose`.
+      - A ship stage's pair wraps that stage's write, and a stage that writes nothing fires neither: a push of a branch origin already holds, a publish of versions already out. A step inside the ship (its issue close) fires the ship's events, never `IssueClose`.
       - A kit hook that starts a program by path (`workflow:public-mirror`, the daily heal, the setup `autoEnable` turns on) fires no command hooks: only a command run through `workkit` does. A plain `git commit` or `git push` fires none.
     - A failing `before` hook means the work did not run and nothing was written; a failing `after` hook is a stop, the work standing; either way the command exits 1 naming the event. A failing `afterCloudTest` is a line alone, and so is a failing install hook in a cloud session.
     - Each hook runs with six variables, every outer value dropped first, and one with no value unset:
@@ -200,8 +200,9 @@
       - In a shallow clone that holds no release commit below the version, the hooks first print a line saying `WORKKIT_PREVIOUS_TAG` is unset and `git fetch --unshallow` gives them the full history.
     - Every hook stays idempotent, since a rerun can run it again for the same thing:
       - a ship's rerun retries a hook its progress file records failed, and a release already out with no recorded hook runs its `afterRelease` again;
+      - every next ship first runs again the `after` hooks an earlier one failed at, `afterShip` among them, of each stage it reaches and for the version they failed for, before any write of its own;
       - a `before` hook runs again at every retry of its step.
-    - `afterCommit` runs once, after the work commit; the release commit fires `beforeRelease` instead. `afterPush` runs once per push, twice in a versioned ship (the work push and the release commit's push), so it never assumes one run per ship.
+    - But for such a retry, `afterCommit` runs once, after the work commit; the release commit fires `beforeRelease` instead. `afterPush` runs once per push, twice in a versioned ship (the work push and the release commit's push), so it never assumes one run per ship.
   - `ci`, its `windows`: `false` by default, and `true` runs the repo's CI suite on `windows-latest` beside `ubuntu-latest`, read off the repo's own file alone (§ The system works without the harness).
   - `batch`, the batch plan's two caps: `maxBatches`, the most batches not complete a plan holds (10 by default), and `maxSize`, the most issues one batch holds (40 by default).
     - `workkit batch add` refuses, each time before it asks GitHub, an add that would pass either ([`hooks.md`](hooks.md) § `workflow:batch`). Each is a whole number above 0; a larger one raises its cap, and there is no off switch.

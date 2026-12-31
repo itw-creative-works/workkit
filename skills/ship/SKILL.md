@@ -91,7 +91,7 @@ user-invocable: true
 - The `status:complete` items are the call's `--close N,M` and the message's `Fixes` lines. Every other open item whose code rides the tree is `--keep N,M`, its `[Unreleased]` entry kept through the release move.
 - At a `ship` or a `deploy`, nothing at `status:complete` after that, in a participating repo: nothing commits.
   - Say so, each waiting qa item in the cold-reader line.
-  - Skip Steps 1 to 3 and make the call with no message and `--version <the tree's version>`: it waits on CI's answer for the newest work commit, finds the release (or waits for it), reruns its `afterRelease` hooks, publishes where npm lacks the version, and runs the deploy where the repo has one (Step 5).
+  - Skip Steps 1 to 3 and make the call with no message and `--version <the tree's version>`: it waits on CI's answer for the newest work commit, finds the release (or waits for it), reruns its `afterRelease` hooks, publishes a version not out yet, and runs the deploy where the repo has one (Step 5).
   - With no message the program makes no commit, so uncommitted changes stay in the tree: say so, and the owner's "commit" commits them as code only.
 - At a `commit` or `commit and push`, and at a "commit and deploy", whose commit he ordered by name, the run goes on to the commit whatever the qa or complete stage of its items.
   - Each `status:complete` item takes its `Fixes` line; every qa, unproved or still-open item rides as code only, listed in the reply in the cold-reader line.
@@ -182,7 +182,8 @@ user-invocable: true
   - A cut-off call leaves it running: read the log, never poll `gh`.
   - At a terminal it runs in the foreground instead, for npm's one-time password and a deploy script.
 - Its exit codes: 0 done, 1 a stop, 2 a call it does not take, 4 a ship that did not finish (its log named, no `ship: exit` line in it): read the log for where it died, then rerun to resume, 5 a ship already running here (its pid and log named): wait for that one's exit line, never start a second.
-- A rerun with the same inputs resumes where the last one stopped (`ship: resuming at <step>`), retrying only a failed hook; what already stands is never redone.
+- A rerun with the same inputs resumes where the last one stopped (`ship: resuming at <step>`), retrying only a failed hook; what already stands is never redone, a version npm took but does not show yet included.
+  - A call with other inputs is a new ship. First it runs again the `after` hooks an earlier one failed at, of each stage it reaches, then its own steps. While they still fail it says `ship: an earlier ship's after<Stage> hooks ... failed again` at its end, with exit 0: name them in the reply and fix their cause.
 
 ## Step 5: Deploy (where the repo has one)
 

@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const { isSemver } = require('./semver');
 const {
-  loadProgress, record, fire, failedBefore, doneBefore, clearProgress,
+  loadProgress, record, recordHooks, fire, failedBefore, doneBefore, stillLeft, recordPublish, publishedBefore, clearProgress,
 } = require('./progress');
 const { preflight } = require('./preflight');
 const {
@@ -35,7 +35,7 @@ const {
   DEFAULT_STAGE, STAGES, UNPARSED, unparsedRoot,
 } = require('../../hooks/mods/stages.js');
 const { andList } = require('../../hooks/mods/text.js');
-const { withHooks } = require('../lib/hooks');
+const { runHooks, withHooks } = require('../lib/hooks');
 const {
   repoRoot, headSha, currentBranch, gitIn, gitLine, ignored,
 } = require('../lib/git');
@@ -135,6 +135,28 @@ const between = async (ctx, stage, { key, version = null, write }) => {
   }
   const done = await write();
   return done === null ? 1 : after(ctx, stage, done.key, version, done.what);
+};
+
+/**
+ * The after hooks an earlier ship failed at (`left`), but those of a stage this run does not reach; a ship's
+ * afterShip counts as its release's with a version, else as any stage's.
+ * @param {object} ctx the run
+ * @returns {{event: string, version: string|null, text: string}[]} each with its words for a line
+ */
+const leftHooks = ({ inputs, progress }) => progress.left
+  .map((name) => name.split('@'))
+  .map(([event, version = null]) => ({ event, version, text: `an earlier ship's ${event} hooks${version === null ? '' : ` for ${version}`}` }))
+  .filter(({ event, version }) => reaches(inputs, STAGES.find((stage) => eventName('after', stage) === event) ?? (version === null ? STAGES[0] : 'release')));
+
+/**
+ * Those hooks run again before this ship's own steps, so an older version's come first. One that fails again stays in
+ * `left` alone, never a failure of this run's own, so no stage stops at it, and the body tells it at the end.
+ */
+const retryLeft = (ctx) => {
+  for (const { event, version, text } of leftHooks(ctx)) {
+    say(`running ${text}, which failed`);
+    if (runHooks(ctx.root, event, version) === 0) recordHooks(ctx.progress, event, version ?? headSha(ctx.root), 0);
+  }
 };
 
 /** The work commit: the scope staged, proved and committed between the commit hooks. */
@@ -266,7 +288,8 @@ const releaseStage = (ctx) => {
   const { root, inputs, progress } = ctx;
   const { version } = inputs;
   if (!releaseOwed(inputs, progress.steps)) return 0;
-  const afterRelease = (v) => (doneBefore(progress, 'afterRelease', v) ? 0 : fire(progress, root, 'afterRelease', v, v));
+  // One still left was tried as this run began.
+  const afterRelease = (v) => (doneBefore(progress, 'afterRelease', v) || stillLeft(progress, 'afterRelease', v) ? 0 : fire(progress, root, 'afterRelease', v, v));
   if (releaseAll(root, version, afterRelease) !== 0) return 1;
   record(progress, 'release', version);
   return 0;
@@ -284,6 +307,8 @@ const publishStage = (ctx) => {
       return 1;
     },
     after: (n) => after(ctx, 'publish', key, version, `the publish of ${n} ${n === 1 ? 'package' : 'packages'}`),
+    isOut: ctx.plan.isOut,
+    landed: (pack) => recordPublish(progress, pack),
   }, say);
   if (code !== 0) return 1;
   if (published === 0 && retryAfter(ctx, 'publish', key, version, 'the publish') !== 0) return 1;
@@ -338,11 +363,12 @@ const startBranch = (root, name) => {
 /**
  * What the run still writes, for preflight: a work commit (none with no message, the
  * tree's changes left where they are), a release commit, a release wait, and each
- * stage whose write needs the owner's word; `whole` preflight sets. <base> is the default
+ * stage whose write needs the owner's word; `isOut` answers for a version a ship here published; `whole` preflight sets. <base> is the default
  * branch, or null when the run reaches no push; only a ship off it, from `branch`, merges.
  * A repo with no deploy script has no deploy to ask a word for.
  */
-const planOf = (root, inputs, steps, base) => {
+const planOf = (root, inputs, progress, base) => {
+  const { steps } = progress;
   const reach = (stage) => reaches(inputs, stage);
   const branch = inputs.branch ?? currentBranch(root);
   const made = standingCommit(root, steps) !== null;
@@ -358,7 +384,13 @@ const planOf = (root, inputs, steps, base) => {
     deploy: reach('deploy') && !steps.deploy && deployScript(root) !== null,
   };
   return {
-    commit, releaseCommit, releaseWait, branch, words: STAGES.filter((stage) => todo[stage]), whole: null,
+    commit,
+    releaseCommit,
+    releaseWait,
+    branch,
+    words: STAGES.filter((stage) => todo[stage]),
+    isOut: (pack) => publishedBefore(progress, pack),
+    whole: null,
   };
 };
 
@@ -375,10 +407,11 @@ const stages = async (ctx) => {
     say('HEAD is on no branch, so nothing was shipped');
     return 1;
   }
-  ctx.plan = planOf(root, inputs, progress.steps, base);
+  ctx.plan = planOf(root, inputs, progress, base);
   const last = STAGES.filter((stage) => progress.steps[stage] !== undefined).pop();
   if (progress.resumed && last !== undefined) say(`resuming at ${STAGES[STAGES.indexOf(last) + 1] ?? last}`);
   if (await preflight(root, inputs, ctx.plan, say) !== 0) return 1;
+  retryLeft(ctx);
   if (inputs.branch && startBranch(root, inputs.branch) !== 0) return 1;
   if (await commitStage(ctx) !== 0) return 1;
   if (!reach('push')) return 0;
@@ -408,24 +441,31 @@ const stages = async (ctx) => {
 /**
  * The body: between beforeShip, its first act, and afterShip, its last, both
  * seeing the version only when the run reaches its release; once the run ends at
- * its stage, the progress file removed, and at release or later the ship's grant
- * ended, so any stop keeps the grant for the rerun.
+ * its stage, the run's record dropped (clearProgress), and at release or later the ship's grant
+ * ended, so any stop keeps the grant for the rerun. An earlier ship's hook that still fails is one line: this ship is done.
  * @param {object} inputs parseArgs' answer with the message
  * @returns {Promise<number>}
  */
 const body = async (inputs) => {
   const root = repoRoot(process.cwd());
-  let progress = null;
+  const version = reaches(inputs, 'release') ? inputs.version : null;
+  const ctx = {
+    root, inputs, progress: null, cloud: isCloud(), plan: null,
+  };
+  let ended = null;
   const code = await withHooks(root, 'Ship', async () => {
-    progress = loadProgress(root, inputs);
-    return stages({
-      root, inputs, progress, cloud: isCloud(), plan: null,
-    });
-  }, reaches(inputs, 'release') ? inputs.version : null);
+    ctx.progress = loadProgress(root, inputs);
+    ended = await stages(ctx);
+    return ended;
+  }, version);
+  // With the stages done the code is afterShip's own.
+  if (ended === 0) recordHooks(ctx.progress, eventName('after', 'ship'), version ?? headSha(root), code);
   if (code !== 0) return code;
   if (reaches(inputs, 'release')) await endShipGrant(root);
-  if (progress !== null) clearProgress(progress);
-  return code;
+  const still = leftHooks(ctx);
+  if (still.length > 0) say(`${andList(still.map(({ text }) => text))} failed again; the next ship runs them again`);
+  clearProgress(ctx.progress);
+  return 0;
 };
 
 /**

@@ -1,5 +1,5 @@
 // workflow/ship/publish.js: the ship's publish, a library of the ship program (ship.js):
-// the plan plan.js prints, then each `publish` line in plan order, asking npm first
+// the plan plan.js prints, then each `publish` line in plan order, asking the ship's record, then npm, first
 // and stopping at the first failure (the rules and the lines: workflow/README.md, `ship/publish.js`);
 // the caller's `before` (the beforePublish hooks) runs before its first publish, its
 // `after` (the afterPublish hooks) after a run that published. It publishes what HEAD
@@ -36,26 +36,32 @@ const onRegistry = (root, { name, version }, say, then = 'publishing anyway, npm
 };
 
 /**
- * Whether npm lacks a version the plan of `root` would publish, so a publish stage still writes there and needs the
+ * Whether a version the plan of `root` would publish is not out yet, so a publish stage still writes there and needs the
  * owner's word. A plan that cannot be made, its line said, and a registry read that fails both count as owed.
  * @param {string} root - the repo root
+ * @param {function({name: string, version: string}): boolean} isOut - whether a ship here published a version already (publishedBefore)
  * @param {function(string): void} say - the ship's line
  * @returns {boolean}
  */
-const publishOwed = (root, say) => {
+const publishOwed = (root, isOut, say) => {
   const { code, result } = report(root, say, () => {});
-  return code !== 0 || result.publish.some((p) => !onRegistry(root, p, say, 'the publish counts as owed'));
+  return code !== 0 || result.publish.some((p) => !isOut(p) && !onRegistry(root, p, say, 'the publish counts as owed'));
 };
 
 /**
  * Publish the plan's `publish` lines in order from `root`; the first failure
- * stops the run. `hooks.before` runs once, before the first package npm lacks,
- * and a run that published at least one package ends on `hooks.after`.
+ * stops the run. `hooks.before` runs once, before the first package not out,
+ * and a run that published at least one package ends on `hooks.after`. `hooks.isOut` answers for a
+ * version a ship here published, which npm can take minutes to show; `hooks.landed` hears each publish.
  * @returns {{code: number, published: number}}
  */
 const publishAll = (root, result, hooks, say) => {
   let published = 0;
   for (const [i, p] of result.publish.entries()) {
+    if (hooks.isOut(p)) {
+      say(`skipped ${p.name} ${p.version} already published by a ship here`);
+      continue;
+    }
     if (onRegistry(root, p, say)) {
       say(`skipped ${p.name} ${p.version} already on npm`);
       continue;
@@ -71,10 +77,11 @@ const publishAll = (root, result, hooks, say) => {
       return { code: 1, published };
     }
     published += 1;
+    hooks.landed(p);
     say(`published ${p.name} ${p.version}`);
   }
   if (published === 0) {
-    if (result.publish.length > 0) say('nothing to publish: every package is already on npm at its version');
+    if (result.publish.length > 0) say('nothing to publish: every package is already out at its version');
     return { code: 0, published };
   }
   return { code: hooks.after(published), published };
@@ -131,8 +138,9 @@ const copyOf = (top, sha, say) => {
  * The repo at `top` published: in place when its folder equals HEAD, else from a
  * copy of HEAD, the copy removed on every exit. Never the live folder of a repo that differs.
  * @param {string} top - the repo root
- * @param {{before: () => number, after: (published: number) => number}} hooks - the
- *   beforePublish and afterPublish hooks, each 0 passed, a failure said by the caller
+ * @param {{before: () => number, after: (published: number) => number, isOut: (pack: object) => boolean, landed: (pack: object) => void}} hooks -
+ *   the beforePublish and afterPublish hooks, each 0 passed, a failure said by the caller; and the ship's record of
+ *   what it published, asked (publishedBefore) and told (recordPublish)
  * @param {function(string): void} say - the ship's line
  * @returns {{code: number, published: number}} the exit code and the packages published
  */

@@ -1695,7 +1695,7 @@
     - The refusal: `ship: the owner's word does not cover <stage>: ask him in chat to <word>.`, then `opensLine(<word>)` (below), `<word>` the stage's own where it has one (`commit`, `push`, `deploy`), else `ship`.
       - A deploy refused under `ship:no-deploy` or `agent:ok`, which cover every stage before it, names the call to run in the ask's place: ``run `workkit ship publish`, which runs every stage before it``.
       - A session with no id names that call too, then `DEPLOY_AT_TERMINAL` in `opensLine`'s place: `This session has no id, so no word of his in chat can reach this check. He can run the deploy from his own terminal, where it asks for none.`
-    - The publish stage needs a word only while npm lacks a version the plan would publish (`publishOwed` in `workflow/ship/publish.js`), a read that fails counting as lacking.
+    - The publish stage needs a word only while a version the plan would publish is not out, by the ship's own record of what it published, then by npm (`publishOwed` in `workflow/ship/publish.js`), a read that fails counting as not out.
     - Each stage asks only where it still writes: `merge` only off the default branch, where a merge happens, and `release` only while the version's release is owed.
   - `agent:ok` covers the ship, commit through publish, from wherever it is: before the first commit, a ship is also covered when every issue the message's `Fixes` lines name, one at least, is read and carries `agent:ok`.
     - That commit opens the repo's `agent:ok <root>` grant (`openShip`), and every later stage it covers runs under it, a rerun included, until that repo's ship ends (`endShip` drops the line).
@@ -2239,7 +2239,7 @@
   - It runs after the commit gate, `safety:ship-guard`, `safety:commit-language` and `safety:commit-attribution`, when the real message's subject is exactly `chore(release): <x.y.z>`.
   - `releaseCommitVerdict({ subject, root, facts })` reads the project off disk and runs the two lookups below.
   - The version shape is `VERSION_RE`, the one `safety:commit-language` accepts in a release subject.
-- An `npm publish` is not judged here. The ship's publish asks npm itself (`onRegistry` in `workflow/ship/publish.js`) and skips a version already out.
+- An `npm publish` is not judged here. The ship's publish asks its own record of what it published, then npm itself (`publishedBefore` in `workflow/ship/progress.js`, `onRegistry` in `publish.js` there), and skips a version already out.
 - It asks npm for every package with publish intent, each at its own `package.json` version.
   - It asks for the GitHub release `v<x.y.z>` once.
 - The project is the package.json at the git toplevel.

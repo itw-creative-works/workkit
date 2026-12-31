@@ -102,7 +102,7 @@ describe('git vars: a copy\'s work leaves the caller\'s index alone', () => {
     w.git('add', 'index.js');
     // An npm of the case's own first on PATH, so no publish could reach the real one.
     const env = { ...w.env, PATH: pathWith(makeNpmStub().binDir), GIT_INDEX_FILE: indexOf(w.repo) };
-    const { answer, err } = shipCall(env, w.repo, 'publish.js', `({ publishTree }) => publishTree(${JSON.stringify(w.repo)}, { before: () => 0, after: () => 0 }, ${SHIP_SAY})`);
+    const { answer, err } = shipCall(env, w.repo, 'publish.js', `({ publishTree }) => publishTree(${JSON.stringify(w.repo)}, { before: () => 0, after: () => 0, isOut: () => false, landed: () => {} }, ${SHIP_SAY})`);
     assert.strictEqual(answer.code, 0, `exit 0: ${err}`);
     assert.deepStrictEqual(staged(w), ['index.js'], 'the edit is still staged');
   });

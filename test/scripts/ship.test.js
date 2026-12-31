@@ -116,7 +116,7 @@ describe('ship: the stages on the default branch', () => {
     assert.deepStrictEqual(orderOf(w, 'publish'), ['publish fixture'], 'the package published once');
     assert.deepStrictEqual(orderOf(w, 'afterShip'), ['afterShip 1.2.0 v1.2.0 v1.1.0'], 'afterShip saw the version shipped');
     assert.ok(heldLines(w).includes(`shipped ${rootOf(w)}`), `the grant ended after the run, got: ${heldLines(w)}`);
-    assert.strictEqual(progressOf(w), null, 'ship.json is gone once the run ends at its stage');
+    assert.deepStrictEqual(progressOf(w), { published: { fixture: '1.2.0' }, left: [] }, 'ship.json keeps only what was published once the run ends at its stage');
   });
 
   test('ship push --version 1.2.0 reaches no release: no release commit, and beforeShip and afterShip see no version, tag or previous tag', () => {
