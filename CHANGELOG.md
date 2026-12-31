@@ -35,8 +35,6 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#705](../../issues/705) - Opening a chat starts no program of workkit. The first message brings the notes, the issue counts and the daily heal, a later one what GitHub had not answered. The `Next:` line stands under its own reply, and a message stopped with Esc loses nothing. Open chats need one `/reload-plugins`.
 
 ### Fixed
-- (no issue) - A ship run again right after a publish no longer publishes the same version twice. npm can take many minutes to show a new version, and refused the second one, so the run stopped there. A deploy after such a ship no longer asks for your word again either ([#501](../../issues/501)).
-- (no issue) - A ship with another version or message no longer forgets a step hook that failed in the ship before it. The hook runs again first, for the version it failed for, and the ship says so while it still fails ([#501](../../issues/501)).
 - [#700](../../issues/700) - `workkit proof red` no longer deletes files of your repo through a link. It could where git does not ignore `node_modules`: each changed file there was gone after the proof, with nothing said. A folder replaced by a link to a place outside the repo was emptied the same way.
 - [#694](../../issues/694) - The changelog check reads code blocks as GitHub does: one opened with `~~~`, with a longer run, or behind a list marker ends only at its own closing line, so an entry shown inside it as a sample is not judged.
 - [#694](../../issues/694) - Every check on a `gh` call now works wherever the chat's shell stands. From a scratch folder or somebody else's clone, a chat could close your issue with no `Proof:` line, or file one while holding no work folder. A repo without workkit is still left alone.
@@ -70,6 +68,12 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#701](../../issues/701) - On a Mac, `workkit prove` and `workkit proof red` no longer turn your Touch ID off. The run's own keychain was named `login`, and macOS tried its empty password on your account. It has a name of its own now.
 - [#700](../../issues/700) - Moving an issue to `status:building` copies your repo once, however many chats are open. Each chat busy at that moment used to copy it, which slowed a Mac for a day. Several moves at once share a copy. No chat gets another's clean-up note. Each open chat needs one `/reload-plugins`.
 - [#700](../../issues/700) - The copies of your repo that `workkit proof red` reads no longer pile up. The daily cleanup removes one nobody claimed an issue on for 7 days, unless an issue of it is being built. `"snapshot": { "keepDays": 30 }` changes the days, and `false` turns that off.
+
+## [0.130.3] - 2026-12-30
+
+### Fixed
+- (no issue) - A ship run again right after a publish no longer publishes the same version twice. npm can take many minutes to show a new version, and refused the second one, so the run stopped there. A deploy after such a ship no longer asks for your word again either ([#501](../../issues/501)).
+- (no issue) - A ship with another version or message no longer forgets a step hook that failed in the ship before it. The hook runs again first, for the version it failed for, and the ship says so while it still fails ([#501](../../issues/501)).
 
 ## [0.130.2] - 2026-12-30
 
