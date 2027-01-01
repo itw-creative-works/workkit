@@ -9,7 +9,7 @@
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
   mkWorld, firstPrompt, managerStop, contextOf, hooksLog, kitLogs, heals, stopNotesKey, planBatch, planIssue,
-  HOME, REPO, SID, OPTED_IN, HEAL, SET_UP, SWITCH_ON, SESSION_NOW as NOW,
+  WORLD, HOME, REPO, SID, OPTED_IN, HEAL, SET_UP, SWITCH_ON, SESSION_NOW as NOW,
 } from '../lib/mod-world.ts'
 import { heldFolder, planPath, workFolder, workMarker, WORK_MARKER } from '../lib/mod-batch.ts'
 import { gate, turns, until } from '../lib/mod-clock.ts'
@@ -31,7 +31,7 @@ const STAMP = `workkit:${SID}:reload-guard`
 const OWED = `workkit:${SID}:state-owed`
 const HOLDS = 'workkit: this chat holds the work folder harness. Say "continue" to resume its queue'
 // A plugin's checkout with a release, so a version asked at the opening would be a program.
-const DEV = '/w/dev'
+const DEV = `${WORLD}/dev`
 
 const chat = { session_id: SID, cwd: REPO, transcript_path: TRANSCRIPT }
 const open = ($: any, source = 'startup') => $.classic.SessionStart({ source, ...chat } as any)

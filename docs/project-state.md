@@ -1233,7 +1233,8 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 | `.cache.json` | DISPOSABLE: the cached GitHub node ids and the upstream-news cursor. Safe to delete; every reader rebuilds what it does not find |
 | `jobs/` | Scheduled-job state (marks, caches). Machine-local by definition; never a record |
 | `cloud/` | MACHINE-WRITTEN: `test-task.json`, the address and the token of the task long test runs go to, readable by the owner alone ([`tests.md`](tests.md) § A run in the cloud) |
-| `logs/` | MACHINE-WRITTEN: the machine commands' logs, `setup.log`, `update.log`, `doctor.log` and `publish.log`, each one whole plain run replaced by the next, never holding a token or a sign-in code (`workflow/README.md` § The one command), and the daily cleanup's `leftovers.log` (above). Scratch, never a record |
+| `awake/` | MACHINE-WRITTEN: the list of what keeps this computer awake, a file per hold in `holds/`, and the running manager's record and lock, both gone once nothing holds (`workflow/README.md`, the `awake/` entry) |
+| `logs/` | MACHINE-WRITTEN: the machine commands' logs, `setup.log`, `update.log`, `doctor.log` and `publish.log`, each one whole plain run replaced by the next, never holding a token or a sign-in code (`workflow/README.md` § The one command), the daily cleanup's `leftovers.log` (above), and `awake.log`, a line per hold taken or dropped. Scratch, never a record |
 | `morning.d/` | HAND-WRITTEN: the owner's own scripts, which the local morning runs last, in name order (`jobs/README.md` § The morning on this machine) |
 | `tower/` | The clone of the home repo: the ONE git repo in the global layer, and the subject of everything below |
 

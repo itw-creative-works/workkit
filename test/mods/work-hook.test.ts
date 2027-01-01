@@ -7,7 +7,7 @@
 // real one does, else the world plays it (workFeedRun); its own take, release and keep: test/scripts/work/feed.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, firstPrompt, contextOf, denyOf, hooksLog, managerStop, HOME, OPTED_IN, REPO, SESSION_NOW as NOW, SID, TOOL_SPY } from '../lib/mod-world.ts'
+import { mkWorld, firstPrompt, contextOf, denyOf, hooksLog, managerStop, WORLD, HOME, OPTED_IN, REPO, SESSION_NOW as NOW, SID, TOOL_SPY } from '../lib/mod-world.ts'
 
 const FEED = '/workflow/work/feed.js'
 const MARKERS = `${HOME}/.workkit/markers/claude-work`
@@ -21,7 +21,7 @@ const HOLDS = (work: string) => `workkit: this chat holds the work folder ${work
 const HOLDS_NONE = 'workkit: this chat holds no work folder yet; its first edit or new issue takes a released one that fits or starts one, and says which'
 const HOUR = 3600e3
 // A second opted-in repo, whose work folder a chat of REPO may hold.
-const LIB = '/w/lib'
+const LIB = `${WORLD}/lib`
 const BOTH = { [REPO]: OPTED_IN, [LIB]: OPTED_IN }
 const LIB_TOOLS = `${LIB}/.workkit/state/tools`
 const toolsMarker = (held = true) => `${JSON.stringify({ folder: LIB_TOOLS, held })}\n`

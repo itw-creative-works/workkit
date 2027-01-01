@@ -11,6 +11,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('./run');
 const { endOf, errLine, writeErr } = require('./say');
+const { PIPE_CLOSED, isClosedPipe } = require('./closed-pipe');
 const { readJsonOrNull } = require('./read');
 const { isDir } = require('./lock');
 const { physical } = require('./link');
@@ -70,12 +71,13 @@ const relSlashed = (root, file, paths = path) => paths.relative(root, file).spli
 /**
  * A command's stop on a variable it could not read: one line on stderr, then 1.
  * A path nativePath could not read is named with the fix, no folder guessed in its
- * place; a time value msOf refused is msOf's own line.
+ * place; a time value msOf refused is msOf's own line. A write nobody reads any more (isClosedPipe) says nothing and is 141.
  * @param {*} err what the command's run threw
- * @returns {number} 1
- * @throws {*} err itself, whole, when it is neither
+ * @returns {number} 1, or PIPE_CLOSED for that write
+ * @throws {*} err itself, whole, when it is none of them
  */
 const unreadPathStop = (err) => {
+  if (isClosedPipe(err)) return PIPE_CLOSED;
   if (err?.code === REFUSED_MS) {
     writeErr(`${err.message}\n`);
     return 1;
@@ -89,14 +91,14 @@ const unreadPathStop = (err) => {
 
 /**
  * A program's stop on the error its top caught: a path nativePath could not
- * read, or a time value msOf refused, is unreadPathStop's line, any other error
- * is one plain line on stderr, and each is 1.
+ * read, a time value msOf refused and a write nobody reads any more are
+ * unreadPathStop's, any other error is one plain line on stderr and 1.
  * @param {*} err what the program's run threw
  * @param {(err: *) => string} [lineOf] the plain line, without its newline; the message by default
- * @returns {number} 1
+ * @returns {number} 1, or PIPE_CLOSED for that write
  */
 const errorStop = (err, lineOf = (e) => e.message) => {
-  if ([UNREAD_PATH, REFUSED_MS].includes(err?.code)) return unreadPathStop(err);
+  if (isClosedPipe(err) || [UNREAD_PATH, REFUSED_MS].includes(err?.code)) return unreadPathStop(err);
   writeErr(`${lineOf(err)}\n`);
   return 1;
 };

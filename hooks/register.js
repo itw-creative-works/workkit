@@ -1,6 +1,6 @@
 /**
  * hooks/register.js: the workkit hooks module, the thirty-two in-process
- * hooks on fourteen events (docs/hooks.md § The hooks module); ten guards run in
+ * hooks on sixteen events (docs/hooks.md § The hooks module); ten guards run in
  * the `gh` and `git` shims, git's hooks and npm's script shell instead. With hooks/engine.js
  * (the engine's readers), one of the two files that touch `$`: each hook's logic is
  * plain functions in hooks/mods/<name>.js, and this file gathers their facts
@@ -38,7 +38,7 @@ import { pad, userDirOf } from './mods/log.js';
 import { crewClass, isAdvise } from './mods/manager.js';
 import { absolutePath, sessionPath, windowsKit } from './mods/markers.js';
 import { nextPromptGather, nextStopGather } from './mods/next.js';
-import { workkit } from './mods/noun.js';
+import { holdAwakeGather, letSleepGather, workkit } from './mods/noun.js';
 import { dirOf, repoNames, rootOf } from './mods/optin.js';
 import { ownerReader } from './mods/owner-reader.js';
 import { passContext } from './mods/pass.js';
@@ -313,6 +313,8 @@ async function dropSessionKeys($, sid) {
 
 // A hook that never refuses passes the event on when it fails.
 const passOn = ($, e, next) => next(e);
+// A noun's method that failed rejects its caller's call with the failure's own words.
+const rejected = ($, e, next) => ({ deny: next.error.message });
 const NOT_INPUT = new Set(['tool', 'tool_use_id', 'agentId']);
 // A guard chain that failed before its answer refuses, naming the failure's kind.
 const failClosed = ($, e, next) => (next.called ? next(e) : { deny: `${GUARDS_FAILED}${next.error.kind}` });
@@ -405,11 +407,22 @@ export function register(on) {
   // The `workkit` noun, in every folder and under WORKKIT_HOOKS_OFF=1: it only answers the kit's rules.
   on('engine.create', async ($, e, next) => ({ ...(await next(e)), workkit }));
 
-  // The noun's one method that runs a program. A stream with no pieces, since Claude Code holds his next message back while
+  // The noun's one method that runs a caller's program. A stream with no pieces, since Claude Code holds his next message back while
   // a plain call of a noun still goes, as it does for a $.process.run.
   on('workkit.runBeside', async function* ($, { argv, ...init }) {
     return { value: await runBeside($, argv, init) };
   });
+
+  // The noun's two methods on the computer's keep-awake list, which they read and empty through `$`. A failure rejects the
+  // caller's own call: with no .catch the hook would be skipped, and the noun's empty place would answer.
+  on('workkit.holdAwake', async ($, { holds }) => {
+    const env = await envOf($);
+    return { value: await holdAwakeGather(ioOf($, env), env, holds) };
+  }).catch(rejected);
+  on('workkit.letSleep', async ($, { ids }) => {
+    const env = await envOf($);
+    return { value: await letSleepGather(ioLoud($, env), env, ids) };
+  }).catch(rejected);
 
   on('classic.PostToolUse', { tool_name: ['Edit', 'Write'] }, async ($, e, next) => {
     const env = await envOf($);

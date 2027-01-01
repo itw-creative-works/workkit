@@ -127,6 +127,17 @@ ${HELP_PROVE}  supervise -- <command> [args...]
                        supervised one, else the one live narrowed run, or the
                        one named (a narrowed run by its pid); --end ends the
                        named run, or the one live run
+  awake                list what keeps this computer awake: each program that
+                       asked workkit, since when and how it ends, and on a Mac
+                       what macOS and other apps hold beside them
+  awake hold --pid <pid> --what <words> [--screen]
+                       keep this computer awake until the process <pid> ends:
+                       $$ in a shell script, or $(cat /proc/$$/winpid) in one
+                       Git Bash runs on Windows. The list names it by <words>;
+                       --screen keeps the screen on too
+  awake release --pid <pid>
+                       let go what was held for the process <pid>, before it
+                       ends
   public intake        take each new issue on the paired public repo into this
                        repo's inbox, linked, with the intake comment on it
   public mirror <N>... | --all

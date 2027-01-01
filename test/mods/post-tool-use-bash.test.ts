@@ -10,17 +10,17 @@
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
   mkWorld, firstPrompt, hooksLog, contextOf, GH_JOURNAL as JOURNAL, REPO, REPO_SHA1, HOME, SID, OPTED_IN, OPTED_OUT, heals, starts, SET_UP, SWITCH_ON, setUpLine, madeLine,
-  HEAL, BROKEN, faultLine,
+  HEAL, BROKEN, faultLine, WORLD, sha1Of,
 } from '../lib/mod-world.ts'
 import { ghEntry, journalText } from '../lib/mod-fixtures.mjs'
 
-const TMP = '/w/tmp'
+const TMP = `${WORLD}/tmp`
 // The snapshot folder of the session repo: HOME's .cache/workkit/snapshot, the SHA-1 of the root.
 const SNAP = `${HOME}/.cache/workkit/snapshot/${REPO_SHA1}`
 const LIVE = { [`${SNAP}/tree/src/x.js`]: 'module.exports = 1;\n', [`${SNAP}/head`]: `${'c'.repeat(40)}\n`, [`${SNAP}/issues`]: '5\n' }
-const OTHER = '/w/other'
+const OTHER = `${WORLD}/other`
 // The second repo's gh journal, keyed by the SHA-1 of its root.
-const OTHER_JOURNAL = `${HOME}/.workkit/markers/claude-gh-journal/733f07a1e1c6941aaa32abd5c1fa4661beb0e6cd`
+const OTHER_JOURNAL = `${HOME}/.workkit/markers/claude-gh-journal/${await sha1Of(OTHER)}`
 // The store name of tool use toolu_1's record, in the session's store.
 const RECORD = `workkit:${SID}:call:toolu_1`
 const journalsOf = (w: any) => w.store.get(RECORD)?.journals
@@ -136,8 +136,8 @@ describe('classic.PostToolUse Bash: workflow:snapshot, the Contract cases', () =
 // Session folder in REPO (A); OTHER (B) a second opted-in repo; DECLINED (C) a repo whose settings do not opt in.
 // Each journal is keyed by the SHA-1 of its repo's root, as the shim writes it.
 const TWO = { repos: { [REPO]: OPTED_IN, [OTHER]: OPTED_IN } }
-const DECLINED = '/w/declined'
-const DECLINED_JOURNAL = `${HOME}/.workkit/markers/claude-gh-journal/7e6d42fc08b693d805752f4fd83db71b66490cd7`
+const DECLINED = `${WORLD}/declined`
+const DECLINED_JOURNAL = `${HOME}/.workkit/markers/claude-gh-journal/${await sha1Of(DECLINED)}`
 const CLAIM_B = (n: number, over: any = {}) => ghEntry({ numbers: [n], add: ['status:building'], repo: 'acme/other', cwd: OTHER, ...over })
 const INTO_B = `cd ${OTHER} && gh issue edit 7 --add-label status:building`
 const takes = (w: any) => snapshotRuns(w).map((x: any) => x.args)
@@ -198,10 +198,13 @@ describe('classic.PostToolUse Bash: every journal of the gh journal folder', () 
     expect(snapshotRuns(w)).toEqual([])
   })
 
-  test('case 7: a folder of two journals: the record names A\'s then B\'s, each with its length', async ($, on) => {
-    const w = world(on, { ...TWO, files: { [OTHER_JOURNAL]: journalText(CLAIM_B(6)), [JOURNAL]: journalText(CLAIM(4)) } })
+  test('case 7: a folder of two journals: the record names both in name order, each with its length', async ($, on) => {
+    const [a, b] = [journalText(CLAIM(4)), journalText(CLAIM_B(6))]
+    const w = world(on, { ...TWO, files: { [OTHER_JOURNAL]: b, [JOURNAL]: a } })
     await call($, INTO_B)
-    expect(journalsOf(w)).toEqual([{ journal: JOURNAL, bytes: 69 }, { journal: OTHER_JOURNAL, bytes: 71 }])
+    const both = [{ journal: JOURNAL, bytes: a.length }, { journal: OTHER_JOURNAL, bytes: b.length }]
+    // A journal's name is its root's SHA-1, so which comes first is the drive's to say.
+    expect(journalsOf(w)).toEqual(JOURNAL < OTHER_JOURNAL ? both : both.reverse())
   })
 
   test('case 1.5: a call made while no journal exists keeps a record of no journals, and the repo\'s first journal, which the call writes, is read from its start', async ($, on) => {
@@ -341,7 +344,7 @@ describe('classic.PostToolUse Bash: workflow:snapshot, the claim and the release
 
 // The session in NEW, a folder outside every repo until `git init` runs there; the world's heal stands for the
 // engine, which alone decides whose repo it is.
-const NEW = '/w/new'
+const NEW = `${WORLD}/new`
 const outside = (on: any, opts: any = {}) => world(on, {
   repos: { [REPO]: OPTED_IN }, cwd: NEW, dirs: [NEW], files: SWITCH_ON, standards: { state: 'undecided', heal: SET_UP }, ...opts,
 })
@@ -501,7 +504,7 @@ describe('classic.PostToolUse Bash: workkit sets itself up in the owner\'s repo 
 
 describe('classic.PostToolUse Bash: a plain folder the chat started in (the Contract cases)', () => {
   // A chat started in NEW, a folder in no repo; the world's `--start` stands for the engine.
-  const ELSEWHERE = '/w/elsewhere'
+  const ELSEWHERE = `${WORLD}/elsewhere`
   const HELD = `${NEW}/notes.txt`
   const chatInNew = async ($: any, on: any, files: any = SWITCH_ON) => {
     const w = world(on, {

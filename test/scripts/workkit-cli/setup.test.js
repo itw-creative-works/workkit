@@ -1,12 +1,13 @@
 // Tests for workflow/workkit.js: `setup`, its site question, its site publish,
-// and the schedule on each system.
+// the schedule on each system, and npm's script shell, on Windows a program that
+// also keeps the computer awake and is built again while it does.
 // The shared prologue is ./helpers.js.
 
 const path = require('path');
 const fs = require('fs');
 const assert = require('node:assert/strict');
 const {
-  describe, test, WORKKIT_DIR: W,
+  describe, test, start, waitTimedOut, SPAWN_TIMEOUT, WORKKIT_DIR: W,
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, NODE_DIR, WINDOWS_CSC, shellPath, gitPath, which, joinPath, stubToolJs, spawnSync, nodeTempEnv,
@@ -14,7 +15,9 @@ const {
 const {
   isCall, fmtCalls, recordArgvJs, readArgv,
 } = require('../../lib/argv-log');
-const { handLock, claimNaming, tagOf } = require('../../lib/supervise');
+const {
+  handLock, claimNaming, tagOf, ended,
+} = require('../../lib/supervise');
 const { BOB, BOBS, plantGh } = require('../workflow-standards/own-world');
 const {
   WORKFLOW_DIR, LABEL, cleanup, mkWorld, withNpm, runCli, ACTED, mkRepo, seedSettings, inNode,
@@ -688,9 +691,10 @@ describe('workkit setup: npm script-shell', () => {
 
   // The Windows branch driven from any machine: the kit handed to the step names
   // the system and a SYSTEMROOT holding a stand-in compiler that writes its -out:
-  // file, read in either slash. The node keeps its real SystemRoot: a Windows Node
-  // started with another aborts before the step runs.
-  const winWorld = (world, { compiler = true } = {}) => {
+  // file, read in either slash, or with no `output` ends well and writes none. The node keeps its
+  // real SystemRoot: a Windows Node started with another aborts before the step runs.
+  const NEW_PROGRAM = 'the new program';
+  const winWorld = (world, { compiler = true, output = true } = {}) => {
     const { npmrc, env } = withNpm(world);
     // The engine address the built executable hands every call through.
     fs.mkdirSync(world.claudeHome, { recursive: true });
@@ -703,7 +707,7 @@ describe('workkit setup: npm script-shell', () => {
       stubToolJs(cscDir, 'csc.exe', [
         recordArgvJs(JSON.stringify(cscLog)),
         'for (const a of process.argv.slice(2)) {',
-        "  if (a.startsWith('-out:')) require('fs').writeFileSync(a.slice(5).replace(/\\\\/g, '/').replace(/^[A-Za-z]:/, ''), '');",
+        `  if (${output} && a.startsWith('-out:')) require('fs').writeFileSync(a.slice(5).replace(/\\\\/g, '/').replace(/^[A-Za-z]:/, ''), '${NEW_PROGRAM}');`,
         '}',
       ].join('\n'));
     }
@@ -720,23 +724,50 @@ describe('workkit setup: npm script-shell', () => {
     file: 'workkit/npm-shell.js', fn: 'scriptShell', args, quiet, ...call,
   });
 
-  test("Windows: builds the script shell with the machine's compiler and points npm at it in git's spelling; a second run is current", { skip: skipStubCompiler() }, () => {
+  /** What each program named for the script shell in the world's machine folder holds, by its name. */
+  const programsIn = (world) => Object.fromEntries(fs.readdirSync(world.workflowHome).filter((name) => name.includes('script-shell'))
+    .map((name) => [name, fs.readFileSync(path.join(world.workflowHome, name), 'utf8')]));
+
+  /** An old program in the script shell's place, older than its source. */
+  const plantOldExe = (world) => {
+    const exe = path.join(world.workflowHome, 'script-shell.exe');
+    fs.mkdirSync(world.workflowHome, { recursive: true });
+    fs.writeFileSync(exe, 'the old program');
+    const stale = fs.statSync(path.join(WORKFLOW_DIR, 'script-shell.cs')).mtimeMs / 1000 - 3600;
+    fs.utimesSync(exe, stale, stale);
+  };
+
+  test("Windows: builds the script shell with the machine's compiler and points npm at it in git's spelling; a second run is current; one older than its source is replaced", { skip: skipStubCompiler() }, () => {
     const world = mkWorld();
     const { npmrc, cscCalls, call } = winWorld(world);
     const exe = path.join(world.workflowHome, 'script-shell.exe');
     const first = scriptShell(world, call);
     assert.strictEqual(first.code, 0, `exit 0, got: ${first.said}`);
-    assert.ok(fs.existsSync(exe), `the executable is built in the machine's own folder, got: ${first.said}`);
+    assert.deepStrictEqual(programsIn(world), { 'script-shell.exe': NEW_PROGRAM }, `the executable stands in the machine's own folder, got: ${first.said}`);
     const calls = cscCalls();
     assert.strictEqual(calls.length, 1, `the compiler ran once: ${fmtCalls(calls)}`);
     assert.ok(calls[0].includes('-target:exe'), `as a console program: ${fmtCalls(calls)}`);
-    assert.ok(calls[0].includes(`-out:${windowsForm(exe)}`), `into the executable, in its Windows form: ${fmtCalls(calls)}`);
+    assert.ok(calls[0].includes(`-out:${windowsForm(path.join(world.workflowHome, 'new-script-shell.exe'))}`), `beside the executable, never over one that may be running, in its Windows form: ${fmtCalls(calls)}`);
     assert.strictEqual(calls[0][calls[0].length - 1], windowsForm(path.join(fs.realpathSync(WORKFLOW_DIR), 'script-shell.cs')), `from the kit's source, in its Windows form: ${fmtCalls(calls)}`);
     assert.strictEqual(npmrcShell(npmrc), gitPath(exe), "npm names the executable in git's spelling");
     assert.ok(first.said.includes('npm: built'), `it says what it built, got: ${first.said}`);
     const second = scriptShell(world, call);
     assert.ok(second.said.includes('npm: script-shell is current'), `a second run is current, got: ${second.said}`);
     assert.strictEqual(cscCalls().length, 1, 'and compiles nothing');
+    plantOldExe(world);
+    const third = scriptShell(world, call);
+    assert.deepStrictEqual(programsIn(world), { 'script-shell.exe': NEW_PROGRAM }, `the new one took its place and the old one is gone, got: ${third.said}`);
+    cleanup(world.root);
+  });
+
+  test('Windows: a new program that cannot take the place, since the compiler left none: the old one stands there again, and a warning names it', { skip: skipStubCompiler() }, () => {
+    const world = mkWorld();
+    const { cscCalls, call } = winWorld(world, { output: false });
+    plantOldExe(world);
+    const { err, said } = scriptShell(world, call);
+    assert.strictEqual(cscCalls().length, 1, `the compiler ran, got: ${said}`);
+    assert.deepStrictEqual(programsIn(world), { 'script-shell.exe': 'the old program' });
+    assert.match(err, /script-shell\.exe/);
     cleanup(world.root);
   });
 
@@ -783,5 +814,49 @@ describe('workkit setup: npm script-shell', () => {
     assert.strictEqual(code, 1, `doctor asks for attention, got: ${err}`);
     assert.ok(err.includes('is missing or older than script-shell.cs; run `workkit update`'), `naming the fix, got: ${err}`);
     cleanup(world.root);
+  });
+
+  // The program itself, which only Windows builds and runs.
+  const skipWithoutExe = () => (!IS_WINDOWS && 'only Windows builds and runs script-shell.exe') || NO_CSC || false;
+
+  /** The program built into the world's machine folder by the machine's own compiler, by its path. */
+  const builtExe = (world) => {
+    const { code, said } = inNode(world, { file: 'workkit/npm-shell.js', fn: 'scriptShellExe' });
+    assert.strictEqual(code, 0, `built or current, got: ${said}`);
+    return path.join(world.workflowHome, 'script-shell.exe');
+  };
+
+  /** The program at `exe` once it says it holds the computer awake, its input left open. */
+  const holding = async (t, exe) => {
+    const program = start(exe, ['--hold'], { stdin: 'open' });
+    t.after(() => program.end('SIGKILL'));
+    await t.waitFor(() => assert.strictEqual(program.stdout().trim(), 'held', `stderr: ${program.stderr()}`), { timeout: SPAWN_TIMEOUT });
+    return program;
+  };
+
+  /** Closes the program's input and waits for its end: its exit code. */
+  const letGo = async (program) => {
+    program.child.stdin.end();
+    const { status } = await program.done;
+    return status;
+  };
+
+  test('case 34: Windows: script-shell.exe --hold prints held, and ends 0 when its input closes, not before', { skip: skipWithoutExe() }, async (t) => {
+    const program = await holding(t, builtExe(mkWorld()));
+    await assert.rejects(t.waitFor(() => assert.ok(ended(program.child)), { interval: 10, timeout: 300 }), waitTimedOut, 'it holds while its input is open');
+    assert.strictEqual(await letGo(program), 0);
+  });
+
+  test('case 35: Windows: a running script-shell.exe --hold older than its source: the new one is built, and the running one goes on', { skip: skipWithoutExe() }, async (t) => {
+    const world = mkWorld();
+    const exe = builtExe(world);
+    const old = fs.statSync(path.join(WORKFLOW_DIR, 'script-shell.cs')).mtimeMs / 1000 - 3600;
+    fs.utimesSync(exe, old, old);
+    const running = await holding(t, exe);
+    builtExe(world);
+    assert.ok(fs.statSync(exe).mtimeMs / 1000 > old, 'a new one stands in its place');
+    const next = await holding(t, exe);
+    assert.strictEqual(ended(running.child), false, 'the running one goes on');
+    assert.deepStrictEqual([await letGo(running), await letGo(next)], [0, 0]);
   });
 });

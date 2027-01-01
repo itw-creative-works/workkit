@@ -4,7 +4,7 @@
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
-  mkWorld, firstPrompt, contextOf, hooksLog, HOME, REPO, PLAIN, SID, OPTED_IN, heals, starts, SET_UP, SWITCH_ON, setUpLine, madeLine,
+  mkWorld, firstPrompt, contextOf, hooksLog, WORLD, HOME, REPO, PLAIN, SID, OPTED_IN, heals, starts, SET_UP, SWITCH_ON, setUpLine, madeLine,
 } from '../lib/mod-world.ts'
 import { heldFolder } from '../lib/mod-batch.ts'
 
@@ -238,7 +238,7 @@ describe('classic.PostToolUse: the generated marks are read before a write lands
 })
 
 describe('classic.PostToolUse: test-bar (safety:test-bar suite)', () => {
-  const OTHER = '/w/other'
+  const OTHER = `${WORLD}/other`
   const body = "const fs = require('fs');\nconst dir = fs.mkdtempSync('thing-');\n"
   const fired = (w: any) => hooksLog(w).filter((l: any) => l.hook === 'safety:test-reminder' || l.hook === 'safety:test-bar')
     .map((l: any) => `${l.hook} ${l.verdict}`)
@@ -272,7 +272,7 @@ describe('classic.PostToolUse: test-bar (safety:test-bar suite)', () => {
 
 describe('classic.PostToolUse: workkit sets itself up in the owner\'s repo (the Contract cases)', () => {
   // A chat in REPO writing a file of OTHER, which has not answered; the world's heal stands for the engine.
-  const OTHER = '/w/other'
+  const OTHER = `${WORLD}/other`
   const file = `${OTHER}/lib/thing.js`
   const beside = (over: any = {}) => ({
     repos: { [REPO]: OPTED_IN, [OTHER]: null },

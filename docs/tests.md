@@ -74,6 +74,8 @@
 - Loading `test/lib/platform.js` takes the kit's git shim off the suite's own PATH. On a Mac its `SYSTEM_PATH` puts git's own folder first, since `/usr/bin/git` takes four times git's own start; a case about the shim puts it on a PATH itself.
 - `homeEnv` lays these under what a case gives, so a case's own value wins:
   - `QUIET_GIT`, the door's (§ The kit's runner);
+  - `WORKKIT_TEST_SHARE=off`, so a test run a case starts takes no part of its own in the workers all runs share (§ The kit's runner, the share);
+  - `WORKKIT_AWAKE=off`, so a supervised run a case starts asks nothing to keep the computer awake. `test/lib/harness.js` sets it for the suite's own process too, and a case about the ask turns it on for its own machine folder (`test/lib/awake-world.js`, below).
   - `WORKKIT_GH_TIMEOUT` and `WORKKIT_LOCK_TIMEOUT`, each `SPAWN_TIMEOUT`: the kit's bounds on a `gh` and on a lock are what every other wait has, so a slow machine fails no case. A case about either bound sets a short one of its own.
   - on Windows this process's `TEMP`, which a started program gets anyway: the kit reads Git Bash's `/tmp` from it, in code the suite's own process runs too.
 - A path in a world's env is spelled for the program it is handed to: `shellPath` for a bash, native for a node a case starts itself.
@@ -101,7 +103,7 @@
   - the test files that may hold a shell `#!` line or start `bash` or `sh`;
   - the programs a kit Node file outside `test/` may start by name;
     - A name is seen as a literal at the start, under a `program:` key or as any `<name>.exe` literal, or held in a constant of the same file: a literal, either arm of a choice of two, a template's or a `path.join`'s last part, and an array's first element below a destructure (`const [cmd] = ...`).
-    - A constant whose value starts with another name (`awake`, `opener()`) is followed to that name's constant, read the same way.
+    - A constant whose value starts with another name (`opener()`) is followed to that name's constant, read the same way.
     - A start handed a function's parameter stays unseen.
   - the shell files that stay.
   - A use off a list fails its case, naming the file; so does a listed test file that no longer uses a shell, and a listed program no kit Node file is seen starting ("on the list, started nowhere"), so no list goes stale.
@@ -137,6 +139,8 @@
     - A run's paths as a case names them: `runPathsUnder` in `test/lib/run-paths.js`, and `repoMarkerPath` beside the record paths in `test/lib/suite-record.js`.
     - A chat holding a work folder, planted on disk as `workkit work new` leaves it (the folder's session.md and the chat's work marker): `holdWork(root, session, machine, work)` in `test/lib/held-work.js`; `mkShipWorld` plants `harness` for its session unless `held: false`.
     - A test run that goes to the cloud, with nothing asked of Anthropic or GitHub: `cloudWorld({ suites, ... })` in `test/lib/cloud-world.js` is a computer with one repo, the home repo as a bare one on disk, a `gh` that calls it private, and a server for the task's address that starts the real `session.js`.
+    - A real keep-awake manager on a list of the case's own: `mkWorld(t, vars)` in `test/lib/awake-world.js` is a machine folder and a Claude home with the ask turned on and a look every 100 ms, its manager ended with the case.
+      - `idle` starts a program to own a hold, `named` makes a process a chat, `ask` and `letGo` make the asks, `kept` waits for the manager and its one keep-awake child, and `skipWithoutKeeper()` is the skip value where no such program runs.
     - The session's ship pass as a real-git or ship-command case plants and reads it in `test/lib/ship-pass.js`:
       - `grantLines` (a pass text's grants and asks, its records left out), `heldLines` (the planted pass's `grantLines`) and `recordLines` (its records, the `used` and `kept` lines, in order);
       - a run's record, one form for every act: `usedLine` and `keptLine` write one, `recordOf` reads its parts, and `outerRun` is the outermost of the runs a program saw in `WORKKIT_RUN`;
@@ -151,6 +155,7 @@
       - a `$.clock.sleep` throws there, since it spends the 10 seconds a hook has of its own: the module pauses through a node that only waits (`pauseOf`). A `$.clock.after` spends none, and its function runs once that clock comes to its moment.
       - The world answers a program either way it starts, `$.process.run` or a child left running, `$.process.spawn` (`answersPrograms` in `test/lib/mod-programs.ts`). `w.runsGoing` holds the runs not over yet, which in Claude Code hold his next message back.
       - His interrupt is a plugin seated above the kit that settles the event while the kit still runs beneath it, which aborts the kit's `next.signal`: `INTERRUPTS_PROMPT` and `INTERRUPTS_STOP` in `test/lib/mod-interrupt.ts`.
+    - Every made-up path of the wiring suites' world is spelled from `WORLD` (`test/lib/mod-fixtures.mjs`): `/w`, on Windows `C:/w`, since a folder there is on a drive, and the one spelling the world keeps (`norm` in `test/lib/mod-world.ts`). Only a plugin the engine runs from its own text names `/w/...` whole, which the engine puts on that drive.
     - The git reads the wiring suites' world answers from plain state live in `test/lib/mod-git.ts`, beside `mod-world.ts`: `ok`, a run's answer; `touchedGit`, a touched-file list's reads; `commitGit`, the reads behind a commit the gate judges; and `checkAttr`, `git check-attr -z --stdin` answered from a root's `.gitattributes` text.
     - The issue format in that world lives in `test/lib/mod-format.ts`: the look at a chat's first message, answered from the world's `gh.changed` (`isLook`, `lookAnswer`; `looks` and `inboxReads` count the two reads apart), an issue of its answer (`changedIssue`), its line (`lookLine`), and the form a prompt hands over (`FORM`, `formIn`).
     - A `workflow/lib` export asked under a world's env: `kitUnder(env, file, name, asks)` in `test/lib/kit-under.js` calls `<name>` of `workflow/lib/<file>` once per ask, each ask an argument list, all in one node of its own under `env`, so the machine folder, the temp folder and git's config it reads are the world's.
@@ -159,6 +164,7 @@
     - A job's function called in this process under a world's env: `underEnv(over, fn)` in `test/lib/under-env.js` awaits `fn` with the keys of `over` laid on `process.env`, and puts every key back after, however `fn` ended; it is built on `savedEnv(keys)` there, which records each key's value and answers the function that puts every key back, deleting one that was unset.
     - A Node below the kit's floor, and a count of a call's Node starts: `olderNode` and `recordingNode` in `test/lib/node-fakes.js` (`AGENTS.md` § Tests), the second also older than the floor with `older: '<version>'`. A case that builds a PATH and needs a `node` puts `NODE_DIR` (`test/lib/platform.js`) on it.
     - A program run at a real terminal: `atTerminal(script, args, { cwd, env, answers })` in `test/lib/terminal.js` starts it under `expect`, each `[pattern, reply]` answer typed with Enter at its prompt, and answers `spawnSync`'s result, the terminal's whole output on stdout; a case without `expect` skips with that file's `NO_TERMINAL`.
+      - `startAtTerminal(script, args, { cwd, env })` is the same start without waiting, its prompts unanswered, for a case that acts while the program runs: the harness start handle, its status the program's.
     - The heal started by its suites: `heal` in `test/scripts/workflow-standards/helpers.js` always applies `seededEnv(env)`, which seeds a scratch workflow home and Claude home and throws when either would land in the machine's own `~/.workkit` or `~/.claude`; `finishedPid()` beside it is the pid of a node child that ran and is gone, for a temp file a killed write left.
     - The `schtasks` a Task Scheduler case puts first on a PATH: `schtasksStub(dir, { exists, create, createErr })` in `test/lib/schtasks-stub.js`, a Node stand-in recording each call (`calls()`, `creates()`), answering `/query` and `/create` by the state `set()` changes, and keeping a copy of the file `/create /xml` named (`kept()`).
     - `run` of `lib/runs.js` driven the same way, as npm's script shell (`workflow/script-shell.js`) calls it, so a signal to the call reaches that node:
@@ -752,7 +758,7 @@ describe('the popup', () => {
   - Otherwise the processor time gained across the check's reads counts once it reaches 1 percent of one processor over the check's length.
   - On Linux a process's time includes the children it has waited for, so a short-lived child's time reaches its parent.
 - The run's processes are the command and every process under it by parent, a child in its own session included.
-  - The supervisor and its `caffeinate` are never among them.
+  - The supervisor is never among them, nor the manager that keeps the computer awake for it.
 - A read of the processes that fails puts one line in the log, `detach: could not read the run's processes (<message>), so the checks are off`, and the run goes on to its own end.
 - The verdicts:
   - output or work: alive, and nothing happens;
@@ -774,7 +780,8 @@ describe('the popup', () => {
   - The checks stay on, so a frozen run is tried again at its next frozen verdict.
   - With the command itself gone, the log gets the failure as `detach: <message>` (a refused signal: `detach: could not signal <pids> (<message>)`), then the closing line, and the code is recorded as always.
 - A busy run is never ended, however long it takes.
-- On macOS every supervised run holds the machine awake (`caffeinate -i`), so idle sleep does not pause it.
+- On a Mac and on Windows every supervised run, the CI watch's too, keeps the computer awake until it ends, so idle sleep does not pause it. `workkit awake` lists it (`workflow/README.md`, the `awake/` entry).
+  - An ask that could not be made is one line in the log, `detach: the computer may sleep during the run (<why>)`, and the run goes on.
 - On Windows no processor time is read, so there is no frozen and no look.
   - An end there has no terminate signal, only the forced end. It reads the Windows process table (PowerShell from `System32` under `SystemRoot`, never through PATH) and Git Bash's own (`ps -el`), and ends each process of the run once, forced, a suite an `npm test` started inside it included (`endTreeOf` in `workflow/lib/tree.js`).
     - A read that fails, or runs past its 60 seconds, fails the end as above. How it reads, what bounds it and its one known limit are in the mechanics below.

@@ -1,9 +1,9 @@
 // Tests for `workkit supervise -- <command>`: the command runs detached under the
 // supervisor, its output the call's and in `.workkit/logs/run.log`, the call exiting with
-// its code, 124 on a frozen end or 125 on a look, a script with no #! line run by the
-// shell, 126 and 127 for a file it cannot run or find; one supervised run per repo,
-// inside a git repo only; a narrowed npm test or a second supervise inside it
-// runs under it alone, and a root npm test inside it holds the suite slot; the call
+// its code, 124 on a frozen end or 125 on a look, the run going on when the call's
+// reader leaves, a script with no #! line run by the shell, 126 and 127 for a file it
+// cannot run or find; one supervised run per repo, inside a git repo only; a narrowed
+// npm test or a second supervise inside it runs under it alone, and a root npm test inside it holds the suite slot; the call
 // paints the plain log's lines when the color gate says yes.
 // The world is test/lib/supervise-world.js.
 
@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, alive, pidIn, run, start, waitTimedOut,
+  describe, test, mkTmp, alive, pidIn, run, start, waitTimedOut, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, NO_EXEC_BIT, BASH, NO_RC, jsPath, joinPath,
@@ -19,7 +19,7 @@ const {
 const { skipWithoutWrapper, wiredNpmEnv } = require('../lib/script-shell');
 const { workkitBin } = require('../lib/workkit-bin');
 const {
-  CHECK_MINUTES, skipOnWindows, FROZEN_LINE, pidOf, reap, silent, busy, read, lastLine, realOf,
+  CHECK_MINUTES, skipOnWindows, FROZEN_LINE, pidOf, reap, silent, busy, ended, read, lastLine, realOf,
 } = require('../lib/supervise');
 const {
   COLOR_ON, mkWorld, runLog, suiteLog, workkitStart, workkit, linesToLast, touches, prints, waitsFor,
@@ -95,6 +95,25 @@ describe('workkit supervise: the run and its code', () => {
     const log = read(runLog(w));
     assert.ok(log.includes('supervised-out\n') && log.includes('supervised-err\n'), `the run log holds both, got: ${JSON.stringify(log)}`);
     assert.strictEqual(lastLine(log), 'supervise: exit 3', 'the run log ends with the exit line');
+  });
+
+  test('a call whose reader leaves: it waits for the run all the same, and the run goes on to its own end, its code the log\'s last line', async (t) => {
+    const w = mkWorld();
+    const pidFile = path.join(w.out, 'cmd.pid');
+    const go = path.join(w.out, 'go');
+    const call = workkitStart(['supervise', '--', 'node', '-e', waitsFor(pidFile, go, { lines: ['supervised-out'], after: 'more', code: 4 })], { cwd: w.repo, env: w.env });
+    try {
+      await t.waitFor(() => assert.ok(call.stdout().includes('supervised-out'), `the call shows the run, got: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
+      call.child.stdout.destroy();
+      await assert.rejects(t.waitFor(() => assert.ok(ended(call.child)), { interval: 1, timeout: 1000 }), waitTimedOut, `the call ended with its reader, stderr: ${call.stderr()}`);
+      fs.writeFileSync(go, '');
+      await call.done;
+      assert.strictEqual(call.stderr(), '', 'nothing of it on stderr');
+      assert.strictEqual(lastLine(read(runLog(w))), 'supervise: exit 4', 'the run log ends with the exit line');
+    } finally {
+      reap(pidIn(pidFile));
+      await call.end('SIGKILL');
+    }
   });
 
   test('a command that freezes: the call exits 124 and its last line is the frozen line', { skip: skipOnWindows() }, async () => {

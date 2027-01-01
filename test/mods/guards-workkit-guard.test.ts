@@ -5,10 +5,10 @@
 // workkit batch. A deeper .workkit, the machine folder and a repo that has not opted in are never judged.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, hooksLog, contextOf, TOOL_SPY, REPO, HOME, SID, OPTED_IN, denyOf } from '../lib/mod-world.ts'
+import { mkWorld, hooksLog, contextOf, TOOL_SPY, WORLD, REPO, HOME, SID, OPTED_IN, denyOf } from '../lib/mod-world.ts'
 import { heldFolder, planPath, workFolder } from '../lib/mod-batch.ts'
 
-const OTHER = '/w/other'
+const OTHER = `${WORLD}/other`
 const CALLER = `${REPO}/.github/workflows/workkit-checks.yml`
 // The kit's own checkout: its top holds the kit's command, KIT_FILE (workflow/lib/repo.js,
 // which this runtime cannot load), the file isKitCheckout reads; the chat holds a work folder, so safety:work-guard passes a write outside .workkit/.

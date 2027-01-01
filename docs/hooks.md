@@ -737,7 +737,7 @@
     - Its `readRange(path, offset, length)` is the engine's ranged read (`$.fs.read` with `offset` and `length`): the file's bytes from `offset`, at most `length`, null for a file it cannot read.
     - Its `write` is the engine's, which makes the file's missing folders.
     - Its `list(path)` is a folder's names under the one listing rule (`workflow/lib/read.js`): in name order, none for a folder that is not there or is no folder, a rejection for any other read error. `entries(path)` beside it answers the entries (`{ name, kind }`) under that rule, for the reload guard's surfaces.
-    - `ioLoud` beside it is `ioOf` with a `write` and a `storeSet` that reject on a failure, for the callers that report their own failed write: a Bash call's record, `workflow:batch`'s refresh marker, and `workflow:crew`'s crew record.
+    - `ioLoud` beside it is `ioOf` with a `write` and a `storeSet` that reject on a failure, for the callers that report their own failed write: a Bash call's record, `workflow:batch`'s refresh marker, `workflow:crew`'s crew record, and a hold `$.workkit.letSleep` lets go.
       - The guard chains use `ioOf`, but the chain after a Bash call takes `ioLoud`'s `write` alone, for `docs:change-tracker`'s fingerprint marker.
       - Its `storeSet(name, value)` is `$.store.set` under the session's key, rejecting with the engine's error, and with `no session id` where it has no session.
     - The Node io (`ioIn` in `workflow/lib/io.js`) answers both the same way, for the `gh` shim's gate and git's hooks.
@@ -811,7 +811,8 @@
 | Handler | Its hooks, in order |
 |---|---|
 | `engine.create` | the `$.workkit` noun (`hooks/mods/noun.js`) added beside what the steps beneath built, in every folder and under `WORKKIT_HOOKS_OFF=1` (§ `$.workkit`, below) |
-| `workkit.runBeside` | no hook of its own: the noun's one method that runs a program, answered here (§ `$.workkit`, below) |
+| `workkit.runBeside` | no hook of its own: the noun's one method that runs a caller's program, answered here (§ `$.workkit`, below) |
+| `workkit.holdAwake` and `workkit.letSleep` | no hook of their own: the noun's two methods on the computer's keep-awake list, answered here; one that fails rejects its caller's call (§ `$.workkit`, below) |
 | `classic.PostToolUse` (Edit/Write) | `docs:board-guard`, `docs:changelog-guard`, `docs:session-guard`, `safety:test-reminder`, `safety:test-bar`, through `writeChecks` in `hooks/mods/script-write.js`: the first block wins, and the hooks after it do not run; `~/.claude/AGENTS.md` in no opted-in repo, from a `cwd` in one, gets only `docs:session-guard`'s reminder; then `workflow:standards` |
 | `classic.SessionStart` | the `git` shim's folder first on PATH (§ `safety:tree-guard`); then the start held for the chat's first message, and `workflow:reload-guard`'s stamp on `startup` or `resume`, or, after a compaction, the start's steps at once, then `workflow:crew`, no context |
 | the start's steps | `workflow:standards`' setup, `workflow:work`'s take, each waited for, no context; the engine floor line, their first context; `docs:state-check`, `workflow:standards`, `workflow:reload-guard`'s texts of the plugins after a `startup` or `resume` (no context), `docs:session`, its context last |
@@ -996,8 +997,8 @@
   - Every other handler's `.catch` passes the event on.
 - **`$.workkit`, the kit's noun.** The module's one `engine.create` hook adds `workkit` (`hooks/mods/noun.js`) beside what the steps beneath built, so a plugin beside the kit calls the kit's rules instead of copying them.
   - Each method is an event, `workkit.<method>`: one plain-data argument and the kit's own export over the same input, with no rule of its own.
-    - The answer is a string (`ghRepo`, `workFolderOf` and `codeFamily` also null, `runSaid`, `placeAt`), a boolean (`stagesCall`, `gone`, `orderCovers`, `runFailed`, `testName`, `testPath`, `parked`, `ownerOrigin`, `ownerPrompt`), word lists (`commandsIn`, `buildingRead`), a stream with no pieces whose `result` is the answer (`runBeside`), or an object.
-      - The objects: a list of writes (`writesOf`), `buildingIssues` (also null), `generatedReads`, `generated`, `runRead`, `runThrown`, `placeReads` and `place`.
+    - The answer is a string (`ghRepo`, `workFolderOf` and `codeFamily` also null, `runSaid`, `placeAt`), a boolean (`stagesCall`, `gone`, `orderCovers`, `runFailed`, `testName`, `testPath`, `parked`, `ownerOrigin`, `ownerPrompt`), word lists (`commandsIn`, `buildingRead`), a stream with no pieces whose `result` is the answer (`runBeside`), nothing (`letSleep`), or an object.
+      - The objects: a list of writes (`writesOf`), `buildingIssues` (also null), `generatedReads`, `generated`, `runRead`, `runThrown`, `placeReads`, `place` and `holdAwake`.
     - `tempDir({ env, platform })`: the temp folder the kit keeps per-session files under (`tempDirOf`, § Platforms).
     - `sessionKey({ sessionId })`: a session id as a marker's file name, every character but a letter or a digit as `_` (`sessionKey`).
     - `passPath({ pass, sessionId, env, platform })`: the session's `findings`, `ship` or `repos` owner pass (`passPath`) in the machine folder, `userDirOf(shellEnvOf(env, platform))`.
@@ -1033,17 +1034,21 @@
       - `runFailed` is whether a run failed as the kit reads one (`failed`: it did not start, exited past 0, or its stdout came back cut), and `runSaid` the line naming it.
     - `runBeside({ argv, cwd, env, timeoutMs })`: a program nothing waits for, 30 seconds unless `timeoutMs` says else. It is no rule but the kit's own way to leave one running (`runBeside` in `hooks/engine.js`, above).
       - It answers a stream with no pieces, whose `result` is the run: `for await (const _ of child);`, then `await child.result`. One that could not start or was still going at its limit comes as `runThrown` answers it.
-      - No method of the noun has a `$`, and the engine lets a module keep none, so `hooks/register.js` answers it in a hook on its event, `workkit.runBeside`.
+      - No method of the noun has a `$`, and the engine lets a module keep none, so `hooks/register.js` answers it in a hook on its event, `workkit.runBeside`, as it answers `holdAwake` and `letSleep` on theirs.
       - A plugin seated above the kit's tier reaches no hook of the kit's, so it gets no run.
+    - `holdAwake({ holds })`: the computer kept awake for as long as the holds stand, all of them asked at once, `{ id, what, until, quiet, screen, strict }` each (`workflow/README.md`, the `awake/` entry). Each names its `id`, and ends with Claude Code at the latest.
+      - It answers `{ held, isSupported, why }`. `isSupported` is false on a system that cannot hold, and with the ask turned off; `why` is a line for a person for any other ask that is not held, else null.
+      - Holds that all stand, each with the same `until`, while the manager's sign of life is under 30 seconds old, are answered from their files with no program started, so a caller asks again as often as it likes. Any other ask runs `workflow/awake/awake.js hold --json`, and Claude Code owns its holds.
+    - `letSleep({ ids })`: each of these holds that is there let go. It writes the hold's file empty, since the engine deletes none, and starts no program.
     - `testName({ path })`, `testPath({ path })` and `codeFamily({ path })`: whether a path is a test file by name, a test file at all (by name, or under a `test/`, `tests/` or `__tests__/` folder), and a code file's comment family, `js`, `hash` or null (`isTestName`, `isTestPath` and `codeFamily` in `hooks/mods/test-reminder.js`).
     - `ownerOrigin({ origin })` and `ownerPrompt({ text, origin })`: whether a prompt's origin can be the owner's, and whether a submitted prompt is his, `origin` null when none was seen (`isOwnerOrigin` and `isOwnerPrompt` in `hooks/mods/frame.js`, § Owner words).
     - `unwrapped({ text })`: the prompt with every block wrapped in a tag pair taken out, the innermost first, until nothing changes (`unwrapped` in `hooks/mods/frame.js`).
   - `env` holds the variables the rules read, as the caller read them, each a string or absent: `WORKKIT_USER_DIR`, `HOME`, `USERPROFILE`, `TMPDIR`, `TMP`, `TEMP`, `LOCALAPPDATA`, for `ghHostsPath` `GH_CONFIG_DIR`, `XDG_CONFIG_HOME` and `APPDATA`, and for `ghRepo` `GH_HOST` and `CLAUDE_CODE_REMOTE`. `platform` is `win32` on Windows, any other string elsewhere.
-    - The noun reads no variable and touches no `$`, so it answers the same in every environment, but for `runBeside`.
+    - The noun reads no variable and touches no `$`, so it answers the same in every environment, but for the three methods `hooks/register.js` answers: `runBeside`, `holdAwake` and `letSleep`.
   - The paths and rules behind it are the kit's own and may change; the noun follows them, since each method only calls the export that holds the path, the name or the rule.
-  - One export is a contract of its own: a program no `$` reaches, such as a scheduled job outside any session, loads `tempDirOf(env, platform)` from `hooks/mods/markers.js` by path, through the kit's engine link, to find its marker folder.
-    - That export's file, name and form are held like a noun method's; a change to any of them is a change to this contract.
-  - The contract is `types/index.d.ts` (`Workkit`, `WorkkitEnv`, `WorkkitPlace`, `WorkkitSession`, `WorkkitPass`, `WorkkitOrigin`, `WorkkitWrite`, `WorkkitIssue`, `WorkkitGeneratedReads`, `WorkkitGenerated`), named in `.claude-plugin/plugin.json` as `"types"`; `noun.js` types `workkit` from it.
+  - One file is a contract of its own: a Node program no `$` reaches, such as a scheduled job outside any session, loads `holdAwake`, `letSleep` and `keepHeld` from `workflow/awake/hold.js` by path, through the kit's engine link, to keep the computer awake.
+    - That file's place, those names and their answers are held like a noun method's; a change to any of them is a change to this contract.
+  - The contract is `types/index.d.ts` (`Workkit`, `WorkkitEnv`, `WorkkitPlace`, `WorkkitSession`, `WorkkitPass`, `WorkkitOrigin`, `WorkkitWrite`, `WorkkitIssue`, `WorkkitGeneratedReads`, `WorkkitGenerated`, `WorkkitHold`, `WorkkitHeld`), named in `.claude-plugin/plugin.json` as `"types"`; `noun.js` types `workkit` from it.
   - A consumer lists `workkit@workkit` under `dependencies` in its own `plugin.json` and calls `await $.workkit.workMarkerPath({ sessionId, env, platform })`.
     - The engine lays the contract into the consumer's `.claude-plugin/types/workkit/index.d.ts`; a consumer whose dependency is not installed or is off does not load.
   - The noun stays on `$` in every folder and under `WORKKIT_HOOKS_OFF=1`: it only answers from the plain data it is handed, and each consumer keeps its own switch.
@@ -1086,7 +1091,7 @@
   - `CLAUDE_CODE_REMOTE` (the cloud session flag the setup pester reads);
   - `GH_HOST`, `GH_CONFIG_DIR`, `XDG_CONFIG_HOME` and `APPDATA` (the hosts gh knows and its config folder, for `ghRepoSlug`, § Platforms);
   - and `PATH`, which `classic.SessionStart` sets again through `$.env.set` with the `git` shim's folder first.
-  - `claude plugin validate .` lists them, with the fourteen events (`engine.create` among them), every `$` call and the noun the module adds (`adds to $: workkit`).
+  - `claude plugin validate .` lists them, with the sixteen events (`engine.create` among them), every `$` call and the noun the module adds (`adds to $: workkit`).
   - Each folder the shell spelled (`TMPDIR`, `/tmp` when unset, `WORKKIT_USER_DIR`, `WORKKIT_CLAUDE_HOME` and `HOME`) is read as the folder Git Bash means by it (`shellEnvOf` in `hooks/mods/markers.js`).
     - On Windows `/tmp/<rest>` is the Windows temp folder plus the rest: the first native `TMP` or `TEMP`, else `%LOCALAPPDATA%\Temp`.
     - On Windows `/c/<rest>` is `C:/<rest>`.

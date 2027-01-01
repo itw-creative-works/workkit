@@ -58,7 +58,7 @@ const COMMAND_TABLE = [
   ['changelog', 'allow', { verbs: ['lint'] }], ['tower', 'none'], ['enable', 'allow', { event: 'Enable' }], ['decline', 'allow'],
   ['heal', 'allow', { event: 'Heal' }], ['state', 'allow'], ['repos', 'allow'], ['note', 'allow', { event: 'Note' }],
   ['prove', 'none'], ['supervise', 'none'],
-  ['watch', 'allow'],
+  ['watch', 'allow'], ['awake', 'allow'],
 ];
 
 // The stand-in source line that records the call's own arguments to `logFile`.

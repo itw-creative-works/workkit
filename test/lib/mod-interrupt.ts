@@ -6,11 +6,12 @@
 // Beside it, one prompt he interrupts at a named moment (interruptAt), and the ways a prompt never reaches Claude (LOST).
 
 import { gate, until } from './mod-clock.ts'
+import { WORLD } from './mod-world.ts'
 
 /** The world's file that says his interrupt is due. */
-export const INTERRUPTING = '/w/interrupting'
+export const INTERRUPTING = `${WORLD}/interrupting`
 // The one that says what it cut off is over.
-const SETTLED = '/w/settled'
+const SETTLED = `${WORLD}/settled`
 
 /**
  * One prompt he interrupts, under INTERRUPTS_PROMPT. The moment is the first thing `isAt(what, w)` holds for of what the world

@@ -1,7 +1,8 @@
 // workflow/script-shell.cs: npm's script shell on Windows. npm starts its shell
 // as a plain program, so this one hands the call to script-shell.sh under Git's
 // bash, with npm's process id and its start, which bash cannot see behind it; `--started <pid>`
-// prints a process's start, the run ids' read of it (procStart in workflow/lib/run-id.js).
+// prints a process's start, the run ids' read of it (procStart in workflow/lib/run-id.js), and
+// `--hold [screen]` keeps this computer awake until its input closes (workflow/awake/keep.js).
 // `workkit setup` builds it with the compiler every Windows ships, into the machine's own folder.
 
 using System;
@@ -48,12 +49,36 @@ class ScriptShell {
     }
   }
 
+  // SetThreadExecutionState's flags: the state stands until this thread ends, the computer stays awake, the screen stays on.
+  const uint Continuous = 0x80000000;
+  const uint SystemRequired = 0x00000001;
+  const uint DisplayRequired = 0x00000002;
+
+  [DllImport("kernel32.dll")]
+  static extern uint SetThreadExecutionState(uint flags);
+
+  // Keeps this computer awake, the screen on too when asked, until the input closes, which the end of the program that
+  // started this one does: `held` printed and 0 at the end, 1 when Windows refuses.
+  static int Hold(bool screen) {
+    uint flags = Continuous | SystemRequired;
+    if (screen) flags |= DisplayRequired;
+    if (SetThreadExecutionState(flags) == 0) return 1;
+    Console.Out.WriteLine("held");
+    byte[] unread = new byte[256];
+    using (Stream input = Console.OpenStandardInput()) {
+      while (input.Read(unread, 0, unread.Length) > 0) { }
+    }
+    return 0;
+  }
+
   static int Main(string[] args) {
     if (args.Length == 2 && args[0] == "--started") {
       string start = StartOf(args[1]);
       if (start != null) Console.Out.WriteLine(start);
       return 0;
     }
+    if (args.Length == 1 && args[0] == "--hold") return Hold(false);
+    if (args.Length == 2 && args[0] == "--hold" && args[1] == "screen") return Hold(true);
     string bash = FindBash();
     if (bash == null) {
       Console.Error.WriteLine("script-shell: no bash.exe on PATH outside the Windows folder and none beside git.exe, so npm's script shell cannot start Git Bash");

@@ -3,7 +3,7 @@
 // e.parentModel, passes everything else on, and refuses in advise mode.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, hooksLog, LADDER, DEFAULTS, HOME, REPO, PLAIN, MODELS, OPTED_IN } from '../lib/mod-world.ts'
+import { mkWorld, hooksLog, LADDER, DEFAULTS, WORLD, HOME, REPO, PLAIN, MODELS, OPTED_IN } from '../lib/mod-world.ts'
 
 const FAST = LADDER.ladder[DEFAULTS.manager.tiers.fast as keyof typeof LADDER.ladder]
 const settings = (manager: unknown) => JSON.stringify({ enabled: true, manager })
@@ -61,8 +61,8 @@ describe('agent.spawn: the Contract cases', () => {
 
 describe('agent.spawn: the debug log of WORKKIT_MANAGER_DEBUG=1', () => {
   test('case 18: a log that can be read keeps its line and gains one; one that cannot is not written, and the model is picked all the same', async ($, on) => {
-    const log = '/w/tmp/claude-manager-resolver.log'
-    const w = mkWorld(on, { env: { WORKKIT_MANAGER_DEBUG: '1', TMPDIR: '/w/tmp' }, files: { [log]: 'an older decision\n' } })
+    const log = `${WORLD}/tmp/claude-manager-resolver.log`
+    const w = mkWorld(on, { env: { WORKKIT_MANAGER_DEBUG: '1', TMPDIR: `${WORLD}/tmp` }, files: { [log]: 'an older decision\n' } })
     await spawn($, 'workkit:worker')
     const kept = w.files.get(log) as string
     expect(kept.split('\n').slice(0, -1)).toEqual(['an older decision', expect.stringContaining('worker')])
@@ -172,9 +172,9 @@ describe('agent.spawn: the layers read off disk (manager-resolver suite)', () =>
 
   test('with no WORKKIT_MANAGER_USER_SETTINGS the user layer is the machine folder, WORKKIT_USER_DIR first', async ($, on) => {
     const w = mkWorld(on, {
-      env: { WORKKIT_USER_DIR: '/w/wh' },
+      env: { WORKKIT_USER_DIR: `${WORLD}/wh` },
       files: {
-        '/w/wh/settings.json': settings({ tiers: { workhorse: 'haiku' } }),
+        [`${WORLD}/wh/settings.json`]: settings({ tiers: { workhorse: 'haiku' } }),
         [`${HOME}/.workkit/settings.json`]: settings({ tiers: { workhorse: 'sonnet' } }),
       },
     })

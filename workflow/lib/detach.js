@@ -3,9 +3,10 @@
  * shell that started it. Two stages: the launcher truncates the log, starts a
  * supervisor copy of itself in its own session, prints its pid and exits; the supervisor runs
  * the command into the log, WORKKIT_SUPERVISED=1 set on it, and writes its exit
- * code to the done file. With a root it reads the run every tests.check minutes
- * (lib/pulse.js); an `end` file beside the done file ends the run.
- * Usage: node detach.js <log> <done> [--root <root>] -- <cmd> [args...]   (lib/runs.js runs it)
+ * code to the done file, holding the computer awake meanwhile (awake/hold.js). With a
+ * root it reads the run every tests.check minutes (lib/pulse.js); an `end` file
+ * beside the done file ends the run.
+ * Usage: node detach.js <log> <done> [--root <root>] [--what <words>] -- <cmd> [args...]   (lib/runs.js runs it)
  */
 
 const fs = require('fs');
@@ -20,7 +21,8 @@ const { removeHeld } = require('./held');
 const SUPERVISE = '--supervise';
 const ROOT = '--root';
 const CHECK = '--check';
-const USAGE = 'usage: detach.js <log> <done> [--root <root>] -- <cmd> [args...]';
+const WHAT = '--what';
+const USAGE = 'usage: detach.js <log> <done> [--root <root>] [--what <words>] -- <cmd> [args...]';
 
 // Set to 1 on the command a supervisor runs.
 const SUPERVISED = 'WORKKIT_SUPERVISED';
@@ -83,28 +85,21 @@ const INT_CODE = signalCode('SIGINT');
 
 /**
  * The argument list, or null when it is not
- * `<log> <done> [<flag> <value>] -- <cmd> [args...]`.
+ * `<log> <done> [<flag> <value>] [--what <words>] -- <cmd> [args...]`.
  * @param {string[]} argv
- * @param {string} flag the one optional flag, `--root` or `--check`
- * @returns {{log: string, done: string, value: (string|null), cmd: string, args: string[]}|null}
+ * @param {string} flag the stage's own optional flag, `--root` or `--check`
+ * @returns {{log: string, done: string, value: (string|null), what: (string|null), cmd: string, args: string[]}|null}
  */
 const parse = (argv, flag) => {
-  const [log, done] = argv;
-  const flagged = argv[2] === flag;
-  const value = flagged ? argv[3] : null;
-  const [sep, cmd, ...args] = argv.slice(flagged ? 4 : 2);
-  if (!log || !done || (flagged && !value) || sep !== '--' || !cmd) return null;
-  return { log, done, value, cmd, args };
+  const [log, done, ...rest] = argv;
+  // The next flag's value taken off the list: null when the flag is not there, '' for one with no value.
+  const taken = (name) => (rest[0] === name ? rest.splice(0, 2)[1] || '' : null);
+  const value = taken(flag);
+  const what = taken(WHAT);
+  const [sep, cmd, ...args] = rest;
+  if (!log || !done || value === '' || what === '' || sep !== '--' || !cmd) return null;
+  return { log, done, value, what, cmd, args };
 };
-
-/**
- * The command that holds the machine awake while `pid` lives: `caffeinate`
- * on macOS, null on every other platform.
- * @param {number} pid
- * @param {string} platform a `process.platform` value
- * @returns {string[]|null}
- */
-const awakeCommand = (pid, platform) => (platform === 'darwin' ? ['caffeinate', '-i', '-w', String(pid)] : null);
 
 /**
  * The launcher: with a root, reads its tests.check first, a bad value exit 2
@@ -135,7 +130,8 @@ const launch = (argv) => {
   }
   fs.writeFileSync(job.log, '');
   removeHeld(job.done);
-  const supervisor = spawn(process.execPath, [__filename, SUPERVISE, job.log, job.done, ...check, '--', job.cmd, ...job.args], {
+  const what = job.what === null ? [] : [WHAT, job.what];
+  const supervisor = spawn(process.execPath, [__filename, SUPERVISE, job.log, job.done, ...check, ...what, '--', job.cmd, ...job.args], {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
@@ -225,17 +221,25 @@ const pulseOf = ({ out, pid, minutes, samples }, on) => {
 };
 
 /**
- * Starts the command that holds the machine awake while this process lives,
- * where the platform has one; a failed start is one line in the log.
- * @param {function} say writes one line to the log
+ * Asks for the computer to stay awake until let go (keepHeld, awake/hold.js), loaded only
+ * here, since the cloud brief's copy of this file starts no run and has no awake/ beside it.
+ * Nothing an ask does reaches the run: one not held, or that throws, is one line through <say>.
+ * @param {string|null} what the hold's words, null for a supervised run named by this process's folder
+ * @param {function(string): void} say writes one line to the log, or to a typed ship's stderr (runForeground, lib/attach.js)
+ * @returns {function(): void} lets go, once the ask has its answer
  */
-const holdAwake = (say) => {
-  const awake = awakeCommand(process.pid, process.platform);
-  if (awake === null) return;
-  const [cmd, ...args] = awake;
-  const holder = spawn(cmd, args, { stdio: 'ignore', windowsHide: true });
-  holder.on('error', (err) => say(`detach: ${cmd}: ${err.message}, so the machine may sleep during the run`));
-  holder.unref();
+const keepAwake = (what, say) => {
+  const ask = async () => {
+    const { keepHeld } = require('../awake/hold');
+    return keepHeld({ what: what ?? require('./run-paths').whatOf(process.cwd(), 'run') });
+  };
+  const asked = ask().catch((err) => ({ why: err.message.split('\n')[0], letGo: () => {} }));
+  asked.then(({ why }) => {
+    if (why !== null) say(`detach: the computer may sleep during the run (${why})`);
+  }).catch(() => { /* a log that takes no line, on a full disk, loses the line and not the run */ });
+  return () => {
+    asked.then(({ letGo }) => letGo());
+  };
 };
 
 /**
@@ -246,7 +250,7 @@ const holdAwake = (say) => {
  * ends the run (ENDED_CODE). An end writes an `ending` file beside the done
  * file first. An ended run records its own code, never the command's, once its
  * whole tree is gone; an end that fails with the command alive records nothing,
- * removes `end` and `ending`, and the run goes on.
+ * removes `end` and `ending`, and the run goes on. The computer is held awake (keepAwake) until the code is recorded.
  * @param {string[]} argv
  * @returns {number|undefined} a usage code, or nothing while the command runs
  */
@@ -265,17 +269,19 @@ const supervise = (argv) => {
   const timers = [];
   let finished = false;
   let ending = false;
+  // The mark a `test` event reads (script-shell.js): already supervised, it runs
+  // in the foreground and is never detached again.
+  const env = { ...process.env, [SUPERVISED]: '1' };
+  const child = spawn(job.cmd, job.args, { stdio: ['ignore', out, out], env, windowsHide: true });
+  // Asked once the command runs, so no command waits for an ask to start.
+  const letSleep = keepAwake(job.what, say);
   const finish = (code) => {
     if (finished) return;
     finished = true;
     timers.forEach(clearInterval);
     writeWhole(job.done, `${code}\n`);
+    letSleep();
   };
-  holdAwake(say);
-  // The mark a `test` event reads (script-shell.js): already supervised, it runs
-  // in the foreground and is never detached again.
-  const env = { ...process.env, [SUPERVISED]: '1' };
-  const child = spawn(job.cmd, job.args, { stdio: ['ignore', out, out], env, windowsHide: true });
   child.on('error', (err) => {
     say(`detach: ${job.cmd}: ${err.message}`);
     finish(startFailed);
@@ -334,12 +340,13 @@ const supervise = (argv) => {
   return undefined;
 };
 
+// Ahead of the run: what the supervisor loads for its ask requires this file in turn.
+module.exports = {
+  signalCode, exitOf, startFailed, notRunnable, codeOf, isSupervised, END_SIGNALS, INT_CODE, keepAwake,
+};
+
 if (require.main === module) {
   const argv = process.argv.slice(2);
   const code = argv[0] === SUPERVISE ? supervise(argv.slice(1)) : launch(argv);
   if (code !== undefined) process.exitCode = code;
 }
-
-module.exports = {
-  awakeCommand, signalCode, exitOf, startFailed, notRunnable, codeOf, isSupervised, END_SIGNALS, INT_CODE,
-};

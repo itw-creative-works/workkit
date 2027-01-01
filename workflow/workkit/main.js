@@ -8,6 +8,7 @@
 
 const path = require('path');
 const { writeErr } = require('../lib/say');
+const { endOnClosedPipe } = require('../lib/closed-pipe');
 const { nativePath, unreadPathStop } = require('../lib/platform');
 
 // The commands with a file of their own here, and the function each runs;
@@ -126,29 +127,13 @@ const run = async (argv) => {
   return code;
 };
 
-// The code a shell gives a command whose reader went away (128 + SIGPIPE's 13).
-const PIPE_CLOSED = 141;
-
-/**
- * A reader that closed early (`| head`) ends the command quietly with 141,
- * whether the failed write threw in a timer, a stream's error event or a
- * promise no one awaited; any other uncaught error ends it as Node's default does.
- */
-const endOnClosedPipe = () => {
-  process.on('uncaughtException', (err) => {
-    if (err && err.code === 'EPIPE') process.exit(PIPE_CLOSED);
-    writeErr(`${err && err.stack ? err.stack : err}\n`);
-    process.exit(1);
-  });
-};
-
 /**
  * The command: print the help asked, refuse a word the command list does not
  * hold, hand a logged command to the command log, else route it here.
  * @param {string[]} argv the command's arguments
  * @returns {Promise<number>} the code the command ends with; 1 with one line
  *   for a kit missing one of the command's own files, a path nativePath could
- *   not read or a time value msOf refused; 141 when its reader closed early
+ *   not read or a time value msOf refused; 141 when its reader or its terminal is gone
  */
 const main = async (argv) => {
   // The command starts loud whatever its caller set; update --auto quiets itself.
@@ -157,7 +142,6 @@ const main = async (argv) => {
   try {
     return await run(argv);
   } catch (err) {
-    if (err && err.code === 'EPIPE') return PIPE_CLOSED;
     const missing = missingOf(err);
     if (missing === null) return unreadPathStop(err);
     writeErr(`workkit: the kit is incomplete: ${nativePath(missing)} is missing\n`);

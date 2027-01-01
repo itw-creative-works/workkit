@@ -29,7 +29,7 @@ const say = sayAs('detach');
  * The launcher in a process of its own, `node detach.js`, gone once it printed
  * the supervisor's pid: so the supervisor has no live parent, and no end of a
  * process tree by parent links reaches the run through this call.
- * @param {string[]} argv `<log> <done> [--root <root>] -- <cmd> [args...]`
+ * @param {string[]} argv `<log> <done> [--root <root>] [--what <words>] -- <cmd> [args...]`
  * @param {object} env the launcher's environment, which the supervisor inherits
  * @returns {Promise<{code: number, pid?: number}>}
  */
@@ -79,15 +79,15 @@ const answered = (rc, answers = {}) => ({
  * Until the pid is written a HUP, INT or TERM retires the pidless lock and ends the process
  * with its code, an INT once run has handed its caller `int`; after it, INT ends the whole run,
  * HUP and TERM the process alone. Under a supervisor already the command runs here. A test
- * run's `start`, its id: at the take the run left on the lock is saved, at launch the id recorded.
- * @param {{log: string, lock: string, root: (string|null), argv: string[], start?: string}} job
+ * run's `start`, its id: at the take the run left on the lock is saved, at launch the id recorded. `what` names its keep-awake hold.
+ * @param {{log: string, lock: string, root: (string|null), argv: string[], start?: string, what?: string}} job
  * @param {{launch?: function(string[], object): ({code: number, pid?: number}|Promise<object>), endRun?: function}} [seams]
  *   the launcher, `node detach.js` apart by default (one that answers a promise holds the run between the take and the pid write), and the interrupt's endRun (endOnInt's)
  * @returns {Promise<{rc: number, held: (number|null), code: (number|null), look: boolean, int: boolean}>}
  *   the exit code; a live holder's pid with 3; the code the command recorded; a look; an interrupt
  */
 const run = async ({
-  log, lock, root, argv, start,
+  log, lock, root, argv, start, what,
 }, { launch = launchApart, endRun = runLock.endRun } = {}) => {
   // Refused here, before anything starts, so a Ctrl-C always ends a started run.
   runEndTimeout();
@@ -129,9 +129,9 @@ const run = async ({
     let started = { code: 1 };
     try {
       fs.mkdirSync(path.dirname(log), { recursive: true });
+      const flags = [...(root === null ? [] : ['--root', root]), ...(what === undefined ? [] : ['--what', what])];
       // The run's own lock, so a call inside it under the same lock runs in its stead.
-      started = await launch([log, path.join(lock, 'done'), ...(root === null ? [] : ['--root', root]), '--', ...argv],
-        { ...process.env, WORKKIT_RUN_LOCK: lock });
+      started = await launch([log, path.join(lock, 'done'), ...flags, '--', ...argv], { ...process.env, WORKKIT_RUN_LOCK: lock });
     } catch (err) {
       console.error(`detach: ${err.message}`);
     }

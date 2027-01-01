@@ -22,6 +22,7 @@ const { recordArgvJs, readArgv } = require('../lib/argv-log');
 const { underEnv, savedEnv } = require('../lib/under-env');
 const { ioOf } = require('../lib/io-streams');
 const { speak } = require('../lib/speak');
+const { atTerminal, NO_TERMINAL } = require('../lib/terminal');
 const {
   driveSpin, drivePoll, framesIn, MESSAGE, POLL_MESSAGE,
 } = require('../lib/spin-call');
@@ -686,8 +687,8 @@ describe('workflow/lib/platform: nativePath on Windows, asked from any system', 
     assert.doesNotMatch(res.stderr, /^ {4}at /m, `no stack line, got: ${res.stderr}`);
   });
 
-  // A child that hands errorStop the error `lines` leave in `err` and prints what it returned on stdout.
-  const errorStopRun = (lines) => {
+  // A program that hands errorStop the error `lines` leave in `err` and prints what it returned on stdout.
+  const errorStopEntry = (lines) => {
     const entry = path.join(mkTmp('twins-error-stop-'), 'entry.js');
     fs.writeFileSync(entry, [
       `const { errorStop } = require(${jsPath(path.join(KIT, 'workflow', 'lib', 'platform.js'))});`,
@@ -695,8 +696,9 @@ describe('workflow/lib/platform: nativePath on Windows, asked from any system', 
       'let err;',
       ...lines,
     ].join('\n'));
-    return run(process.execPath, [entry], { env: { ...process.env, PATH: EMPTY_PATH } });
+    return entry;
   };
+  const errorStopRun = (lines) => run(process.execPath, [errorStopEntry(lines)], { env: { ...process.env, PATH: EMPTY_PATH } });
 
   test('the one stop, errorStop: nativePath\'s error for HOME is the one line naming HOME and the fix, and 1', () => {
     const res = errorStopRun([
@@ -727,6 +729,33 @@ describe('workflow/lib/platform: nativePath on Windows, asked from any system', 
     assert.strictEqual(res.status, 0, `it returned, it did not throw, got: ${res.output}`);
     assert.strictEqual(res.stdout, '1', 'it returned 1');
     assert.strictEqual(res.stderr, 'site-repos: the roster broke; nothing was written\n', 'lineOf\'s line for the error');
+  });
+
+  test('the one stop, errorStop: a write into a closed pipe, EPIPE or Windows\' EOF, is 141 with nothing said; the same codes of anything else are the line and 1', () => {
+    const res = errorStopRun([
+      "const calls = [['EPIPE', 'write'], ['EOF', 'write'], ['EPIPE', 'spawnSync gh'], ['EOF', 'read']];",
+      'const codes = calls.map(([code, syscall]) => errorStop(Object.assign(new Error(`${syscall} ${code}`), { code, syscall })));',
+      'process.stdout.write(codes.join());',
+    ]);
+    assert.strictEqual(res.status, 0, `it returned, it did not throw, got: ${res.output}`);
+    assert.strictEqual(res.stdout, '141,141,1,1', 'what it returned for each');
+    assert.strictEqual(res.stderr, 'spawnSync gh EPIPE\nread EOF\n', 'a line for the two that are no write alone');
+  });
+
+  // The EIO of a terminal that went away is the ship suite's (test/scripts/ship.test.js).
+  const DISK_ERROR = [
+    "err = Object.assign(new Error('EIO: i/o error, write'), { code: 'EIO', syscall: 'write' });",
+    'process.stdout.write(`${errorStop(err)}\\n`);',
+  ];
+
+  test('the one stop, errorStop: a failing disk\'s EIO, where no terminal went away, is its line and 1', () => {
+    const res = errorStopRun(DISK_ERROR);
+    assert.deepStrictEqual({ out: res.stdout, err: res.stderr }, { out: '1\n', err: 'EIO: i/o error, write\n' });
+  });
+
+  test('the one stop, errorStop: the same EIO at a terminal that is still there is its line and 1 too', { skip: NO_TERMINAL }, () => {
+    const res = atTerminal(errorStopEntry(DISK_ERROR), [], { env: process.env });
+    assert.match(res.stdout, /^EIO: i\/o error, write\r?\n1\r?\n/m, `what the terminal showed, got: ${res.stdout}`);
   });
 });
 

@@ -32,6 +32,7 @@ const { rosterRoots, ROSTER_UNPARSED } = require('./settings');
 const { sweepRuns } = require('./proof-dir');
 const { sweepSnapshots } = require('./snapshot');
 const { sweepBranches } = require('../cloud/parcel');
+const { awakePaths } = require('../../hooks/mods/awake.js');
 const { cacheDirOf } = require('../../hooks/mods/log.js');
 const { shellEnvOf } = require('../../hooks/mods/markers.js');
 const { STATE_DIR } = require('../../hooks/mods/settings.js');
@@ -96,9 +97,10 @@ const sweepWrites = (dir, say) => {
   for (const temp of leftTempsIn(dir)) clear(temp, 'its write was cut off', say);
 };
 
-/** The killed writes' temp files in the machine folder, the two that hold a secret among them. */
+/** The killed writes' temp files in the machine folder, the two that hold a secret and the keep-awake list among them. */
 const sweepMachine = (say) => {
-  for (const dir of [home(), `${home()}/logs`, `${home()}/identity`, `${home()}/cloud`]) sweepWrites(dir, say);
+  const { state, holds } = awakePaths(home());
+  for (const dir of [home(), `${home()}/logs`, `${home()}/identity`, `${home()}/cloud`, path.dirname(state), holds]) sweepWrites(dir, say);
 };
 
 /** Each roster repo's test runs and temp files. */

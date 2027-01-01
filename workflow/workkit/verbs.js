@@ -3,8 +3,8 @@
  * whole run to a Node program of the kit: the commands with verbs, each
  * `<verb> <sub>` its `<verb>/<sub>.js`, bare `ship` and each stage its
  * `ship/ship.js`, and `tower`, `enable`, `decline`, `heal`, `state`, `prove`,
- * `supervise`, `watch` and `note`. Each program speaks for itself, and its
- * code is the command's.
+ * `supervise`, `watch`, `note` and `awake`. Each program speaks for itself, and
+ * its code is the command's.
  * Usage: const { route, commandDir } = require('./verbs');
  */
 
@@ -72,7 +72,7 @@ const tower = (kit, args) => {
 
 /**
  * Run <verb> with <args>: one of the commands with verbs, or one of
- * the nine that hand the run to their program.
+ * the ten that hand the run to their program.
  * @param {object} kit
  * @param {string} verb
  * @param {string[]} args the words after the verb
@@ -85,7 +85,7 @@ const route = (kit, verb, args) => {
   // Only the first argument reaches the heal.
   if (verb in STANDARDS_FLAGS) return runProgram(kit, verb, kit.files.standards, [...STANDARDS_FLAGS[verb], commandDir(verb, args)]);
   if (verb === 'tower') return tower(kit, args);
-  if (['prove', 'supervise', 'watch', 'note'].includes(verb)) return runProgram(kit, verb, kit.files[verb], args);
+  if (['prove', 'supervise', 'watch', 'note', 'awake'].includes(verb)) return runProgram(kit, verb, kit.files[verb], args);
   throw new Error(`workkit: no route for the command ${verb}`);
 };
 

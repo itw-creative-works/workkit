@@ -257,7 +257,7 @@ describe('markers: the marker paths', () => {
   });
 });
 
-describe('markers: shellDirOf and tempDirOf, the folder Git Bash means by a path and by ${TMPDIR:-/tmp}; tempDirOf(env, platform) is loaded by path from hooks/mods/markers.js by a program outside the kit', () => {
+describe('markers: shellDirOf and tempDirOf, the folder Git Bash means by a path and by ${TMPDIR:-/tmp}', () => {
   // The Windows inputs are handed over, so every branch runs on any platform.
   const WIN = { TEMP: 'D:\\a\\_temp', LOCALAPPDATA: 'C:\\Users\\x\\AppData\\Local' };
 
@@ -630,9 +630,9 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
     }
   });
 
-  test('the noun holds these thirty-three methods and no other', () => {
+  test('the noun holds these thirty-five methods and no other', () => {
     assert.deepStrictEqual(Object.keys(noun()).sort(), [
-      'buildingIssues', 'buildingRead', 'codeFamily', 'commandsIn', 'generated', 'generatedReads', 'ghHostsPath', 'ghRepo', 'gone', 'orderCovers', 'ownerOrigin', 'ownerPrompt',
+      'buildingIssues', 'buildingRead', 'codeFamily', 'commandsIn', 'generated', 'generatedReads', 'ghHostsPath', 'ghRepo', 'gone', 'holdAwake', 'letSleep', 'orderCovers', 'ownerOrigin', 'ownerPrompt',
       'parked', 'passPath', 'place', 'placeAt', 'placeReads', 'planPath', 'runBeside', 'runFailed', 'runRead', 'runSaid', 'runThrown', 'sessionFile', 'sessionKey', 'stagesCall', 'tempDir',
       'testName', 'testPath', 'unwrapped', 'workFolderOf', 'workMarkerPath', 'writesOf',
     ]);

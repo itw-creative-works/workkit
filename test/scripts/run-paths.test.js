@@ -1,8 +1,9 @@
 // Tests for workflow/lib/run-paths.js, the Node home of a run's log and lock: runPaths for the
 // suite, the supervised run, the CI watch and a narrowed run's slot, each log in the log folder
-// when git ignores it there and under the machine's markers otherwise; runsWhere, the runs whose lock
-// passes a check; testSlots, the slots whose lock folder stands; clearSlot (lib/saved-runs.js), one
-// slot's log and record removed and another's kept.
+// when git ignores it there and under the machine's markers otherwise, and the words that name each
+// run on the list of what keeps the computer awake; runsWhere, the runs whose lock passes a check;
+// testSlots, the slots whose lock folder stands; clearSlot (lib/saved-runs.js), one slot's log and
+// record removed and another's kept.
 
 const fs = require('fs');
 const path = require('path');
@@ -59,6 +60,13 @@ describe('runPaths', () => {
     await answers(runPaths(root, 'run'), { log: marker(repo, 'claude-run.log'), lock: marker(repo, 'claude-run-lock') }, 'run');
     await answers(runPaths(root, 'ci'), { log: marker(repo, 'claude-ci.log'), lock: marker(repo, 'claude-ci-watch-lock') }, 'ci');
     await answers(runPaths(root, 'test', SLOT), { log: marker(repo, 'claude-test.log', `.${SLOT}`), lock: marker(repo, 'claude-test-lock', `.${SLOT}`) }, 'test');
+  });
+
+  test('what each run is called on the list of what keeps the computer awake: its kind and its repo\'s folder, a narrowed test run as the suite is', async () => {
+    const { root, repo } = repoOf(true);
+    const named = await Promise.all([['suite'], ['test', SLOT], ['run'], ['ci'], ['ship']].map(async (asked) => (await runPaths(root, ...asked)).what));
+    const wanted = ['Test run', 'Test run', 'Supervised run', 'CI watch', 'Ship'].map((kind) => `${kind} in ${path.basename(repo)}`);
+    assert.deepStrictEqual(named, wanted);
   });
 });
 

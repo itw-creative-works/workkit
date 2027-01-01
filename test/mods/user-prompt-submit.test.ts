@@ -4,7 +4,7 @@
 // origin that says who sent it, the opt-in gate and its log verdicts, and the per-session markers kept in $.store.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, hooksLog, contextOf, passRequests, kitLogs, managerStop, readerReply, row, HOME, REPO, SID, MODELS, OPTED_IN, OPTED_OUT, UNANSWERED, stopNotesKey } from '../lib/mod-world.ts'
+import { mkWorld, hooksLog, contextOf, passRequests, kitLogs, managerStop, readerReply, row, WORLD, HOME, REPO, SID, MODELS, OPTED_IN, OPTED_OUT, UNANSWERED, stopNotesKey } from '../lib/mod-world.ts'
 import { heldFolder } from '../lib/mod-batch.ts'
 import { turns } from '../lib/mod-clock.ts'
 import { INTERRUPTS_PROMPT, LOST } from '../lib/mod-interrupt.ts'
@@ -274,8 +274,8 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
     const w = mkWorld(on, {
       reader: () => reply({}),
       files: {
-        [`${HOME}/.workkit/.repos.json`]: JSON.stringify({ repos: { '/w/omega': 'enabled' } }),
-        '/w/omega/.git/config': '[remote "origin"]\n\turl = https://github.com/acme/omega.git\n',
+        [`${HOME}/.workkit/.repos.json`]: JSON.stringify({ repos: { [`${WORLD}/omega`]: 'enabled' } }),
+        [`${WORLD}/omega/.git/config`]:'[remote "origin"]\n\turl = https://github.com/acme/omega.git\n',
       },
     })
     await prompt($, 'omega')
@@ -289,10 +289,10 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
       repos: { [REPO]: '{ "enabled": true, "public": "acme/public" }\n' },
       reader: () => JSON.stringify({ file: 1, repos: ['repo', 'public', 'omega'], no: [] }),
       files: {
-        [`${HOME}/.workkit/.repos.json`]: JSON.stringify({ repos: { [REPO]: 'enabled', '/w/public': 'enabled', '/w/omega': 'enabled' } }),
+        [`${HOME}/.workkit/.repos.json`]: JSON.stringify({ repos: { [REPO]: 'enabled', [`${WORLD}/public`]: 'enabled', [`${WORLD}/omega`]: 'enabled' } }),
         [`${REPO}/.git/config`]: gitConfig('acme/repo'),
-        '/w/public/.git/config': gitConfig('acme/public'),
-        '/w/omega/.git/config': gitConfig('acme/omega'),
+        [`${WORLD}/public/.git/config`]:gitConfig('acme/public'),
+        [`${WORLD}/omega/.git/config`]:gitConfig('acme/omega'),
       },
     })
     await prompt($, 'file it in repo, in public and in omega')
@@ -429,7 +429,7 @@ describe('classic.UserPromptSubmit: a repo by the name he says', () => {
    */
   const mkNamed = (on: any, says: any, more: Record<string, string> = {}, opts: any = {}) => {
     const folders = {
-      '/w/acme-web': 'me/acme-web', '/w/field-notes': 'me/field-notes', '/w/omega': 'me/omega', '/w/omega-docs': 'me/omega-docs', ...more,
+      [`${WORLD}/acme-web`]: 'me/acme-web', [`${WORLD}/field-notes`]: 'me/field-notes', [`${WORLD}/omega`]: 'me/omega', [`${WORLD}/omega-docs`]: 'me/omega-docs', ...more,
     }
     return mkWorld(on, {
       reader: (e: any) => (typeof says === 'function' ? says(e) : JSON.stringify({ no: [], ...says })),
@@ -467,14 +467,14 @@ describe('classic.UserPromptSubmit: a repo by the name he says', () => {
   }
 
   test('case 74: two folders the name fits: the commit beside it opens, no repo does, and the entry names both and has him asked which', async ($, on) => {
-    const w = mkNamed(on, { commit: 1, file: 1, repos: ['acme'] }, { '/w/acme-app': 'me/acme-app' })
+    const w = mkNamed(on, { commit: 1, file: 1, repos: ['acme'] }, { [`${WORLD}/acme-app`]: 'me/acme-app' })
     const told = contextOf(await prompt($, 'commit it, and file one in acme'))
     expect([w.files.get(SHIP), repos(w)]).toEqual(['commit', []])
     expect(fits(told, 'acme')?.map((name: string) => name.split('/').pop())).toEqual(['acme-app', 'acme-web'])
   })
 
   test('case 37: two folders of one name with different origins: the name alone on its line grants neither; its owner/name grants that one', async ($, on) => {
-    const w = mkNamed(on, {}, { '/w/fork/omega': 'other/omega' })
+    const w = mkNamed(on, {}, { [`${WORLD}/fork/omega`]: 'other/omega' })
     await prompt($, 'omega')
     expect(repos(w)).toEqual([])
     await prompt($, 'other/omega')
@@ -482,7 +482,7 @@ describe('classic.UserPromptSubmit: a repo by the name he says', () => {
   })
 
   test('two repos fit a name alone on its line too, which orders one there: the entry names both and has him asked which', async ($, on) => {
-    mkNamed(on, {}, { '/w/fork/omega': 'other/omega' })
+    mkNamed(on, {}, { [`${WORLD}/fork/omega`]: 'other/omega' })
     expect(fits(contextOf(await prompt($, 'omega')), 'omega')).toHaveLength(2)
   })
 
@@ -561,12 +561,12 @@ describe('classic.UserPromptSubmit: a repo by the name he says', () => {
     test('case 31: a chat whose project is one repo and whose shell stands in acme-web: "81 fix" on a finding in its own repo changes no pass, and on one in acme-web opens one there', async ($, on) => {
       // The chat's project is read from its crew record, which the first prompt's own steps write, here slowly.
       const holds = (what: any) => (String(what).endsWith('/claude-crew-record/sess_1') ? turns(20) : undefined)
-      const w = mkNamed(on, yesToEach, { [REPO]: 'acme/repo' }, { repos: { [REPO]: OPTED_IN, '/w/acme-web': OPTED_IN }, holds })
+      const w = mkNamed(on, yesToEach, { [REPO]: 'acme/repo' }, { repos: { [REPO]: OPTED_IN, [`${WORLD}/acme-web`]: OPTED_IN }, holds })
       const transcript = { transcript_path: `${HOME}/transcripts/sess-1.jsonl` }
       await sessionStart($, transcript)
       const there = async (repo: string) => {
         replied(w, finding(repo))
-        await prompt($, '81 fix', { cwd: '/w/acme-web', ...transcript })
+        await prompt($, '81 fix', { cwd: `${WORLD}/acme-web`, ...transcript })
         return everyPass(w)
       }
       expect(await there('repo')).toEqual([])
@@ -591,7 +591,7 @@ describe('classic.UserPromptSubmit: a repo by the name he says', () => {
       ['two: nothing opens, and the entry names both and has him asked which', ['notely-app', 'notely-kit'], [], ['notely-app', 'notely-kit']],
     ] as const) {
       test(`case f: an issue on "notly" over a reply that holds Notely as a product alone, the model answering Notely, with ${what}`, async ($, on) => {
-        const w = mkNamed(on, () => JSON.stringify({ file: 1, repos: ['Notely'], asks: {}, no: [] }), Object.fromEntries(folders.map((name) => [`/w/${name}`, `me/${name}`])))
+        const w = mkNamed(on, () => JSON.stringify({ file: 1, repos: ['Notely'], asks: {}, no: [] }), Object.fromEntries(folders.map((name) => [`${WORLD}/${name}`, `me/${name}`])))
         replied(w, "Notely's phone app needs a permission from Apple.")
         const told = contextOf(await prompt($, 'Drop it for now. just file an issue on notly to apply for the permission from Apple'))
         expect([repos(w), fits(told, '[^"]+')?.map((name: string) => name.split('/').pop()) ?? null]).toEqual([[...opened], asked && [...asked]])
@@ -676,9 +676,9 @@ describe('classic.UserPromptSubmit: a repo by the name he says', () => {
     })
 
     for (const [what, name, folders, opts] of [
-      ['the home repo', 'home-kit', { '/w/home-kit': 'me/home-kit' }, { files: { [`${HOME}/.workkit/settings.json`]: JSON.stringify({ site: { repo: 'me/home-kit' } }) } }],
-      ['the public pair of the chat\'s repo', 'open-kit', { '/w/open-kit': 'me/open-kit' }, { repos: { [REPO]: '{ "enabled": true, "public": "me/open-kit" }\n' } }],
-      ['a name two folders share', 'acme-web', { '/w/fork/acme-web': 'other/acme-web' }, {}],
+      ['the home repo', 'home-kit', { [`${WORLD}/home-kit`]: 'me/home-kit' }, { files: { [`${HOME}/.workkit/settings.json`]: JSON.stringify({ site: { repo: 'me/home-kit' } }) } }],
+      ['the public pair of the chat\'s repo', 'open-kit', { [`${WORLD}/open-kit`]: 'me/open-kit' }, { repos: { [REPO]: '{ "enabled": true, "public": "me/open-kit" }\n' } }],
+      ['a name two folders share', 'acme-web', { [`${WORLD}/fork/acme-web`]: 'other/acme-web' }, {}],
     ] as const) {
       test(`case 25: "81 fix" on a finding that names ${what}, and a yes to all the model is asked about: no pass changes, no filing left open either`, async ($, on) => {
         const w = mkNamed(on, yesToEach, folders as any, opts)
@@ -1121,8 +1121,8 @@ describe('classic.SessionStart + UserPromptSubmit: workflow:reload-guard (reload
 describe('classic.SessionStart + UserPromptSubmit: workflow:reload-guard\'s plugin notice', () => {
   const INSTALLED = `${HOME}/.claude/plugins/installed_plugins.json`
   const MARKETS = `${HOME}/.claude/plugins/known_marketplaces.json`
-  const MARKET = '/w/market'
-  const HARNESS = '/w/harness'
+  const MARKET = `${WORLD}/market`
+  const HARNESS = `${WORLD}/harness`
   // installed_plugins.json as Claude Code writes it, one user record per `<name>@acme` id at its version.
   const installed = (versions: Record<string, string>) => JSON.stringify({
     version: 2,
@@ -1160,7 +1160,7 @@ describe('classic.SessionStart + UserPromptSubmit: workflow:reload-guard\'s plug
   })
 
   test('a marketplace plugin removed from installed_plugins.json and loaded from a CLAUDE_CODE_PLUGIN_DIRS folder at another version: told under its name', async ($, on) => {
-    const dev = '/w/dev/omega'
+    const dev = `${WORLD}/dev/omega`
     const w = mkWorld(on, {
       env: { CLAUDE_CODE_PLUGIN_DIRS: dev }, dirs: [MARKET, dev],
       files: { [INSTALLED]: installed({ omega: '1.0.0' }), [MARKETS]: markets },

@@ -7,17 +7,17 @@
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
   mkWorld, journaledCall, journalText, planBatch, planIssue, ghEntry, kitLogs, feedRequests, feedAnswer,
-  GH_JOURNAL, REPO, SID, OPTED_IN,
+  GH_JOURNAL, WORLD, HOME, REPO, SID, OPTED_IN,
 } from '../lib/mod-world.ts'
 import { planFile, planPath, workFolder } from '../lib/mod-batch.ts'
 
-const OTHER = '/w/other'
+const OTHER = `${WORLD}/other`
 // SID holding REPO's work folder, whose plan holds one building batch.
 const PLAN = planFile(REPO, planBatch('first', 'building', planIssue(12), planIssue(13)))
 const flip = (n: number, label: string, repo = 'acme/repo') => ghEntry({ repo, numbers: [n], add: [label] })
 const planWrites = (w: any) => w.fsOps.filter((o: any) => o.op === 'write' && o.path.endsWith('/batch.json'))
 const batchLines = (w: any) => kitLogs(w).filter((l: string) => l.startsWith('workflow:batch'))
-const LOCKED = 'batch: the plan lock at /w/home/.workkit/.batch.lock was not free; nothing was written'
+const LOCKED = `batch: the plan lock at ${HOME}/.workkit/.batch.lock was not free; nothing was written`
 
 describe('classic.PostToolUse Bash: workflow:batch hands the call\'s events to the program', () => {
   test('a claim, a qa flip of the batch\'s last issue and a close: the program runs once with claim, park and park, each with its line\'s time, the session and its work folder, and the hook writes no plan', async ($, on) => {

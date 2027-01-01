@@ -8,7 +8,7 @@
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
   mkWorld, planBatch, planIssue, kitLogs, feedRequests, feedAnswer,
-  HOME, REPO, SID, MODELS, OPTED_IN, SESSION_NOW,
+  WORLD, HOME, REPO, SID, MODELS, OPTED_IN, SESSION_NOW,
 } from '../lib/mod-world.ts'
 import {
   planFile, planPath, heldFolder, workFolder, workMarker, batchList, WORK_MARKER, BATCH_LIST, BATCH_FRESH,
@@ -231,7 +231,7 @@ describe('classic.UserPromptSubmit: workflow:batch, the refresh', () => {
 
 describe('classic.UserPromptSubmit: workflow:batch, the session\'s project root', () => {
   test('the shell standing in another opted-in repo with a plan of its own: the line is the held work folder\'s plan, never the folder\'s repo\'s', async ($, on) => {
-    const OTHER = '/w/other'
+    const OTHER = `${WORLD}/other`
     const theirs = Object.entries(planFile(OTHER, planBatch('theirs', 'building', planIssue(7, 'acme/other')))).filter(([path]) => path !== WORK_MARKER)
     mkWorld(on, {
       cwd: OTHER,
@@ -244,7 +244,7 @@ describe('classic.UserPromptSubmit: workflow:batch, the session\'s project root'
   })
 
   test('the project a repo that has not opted in, the chat holding an opted-in repo\'s work folder: the line is that folder\'s plan', async ($, on) => {
-    const PLAIN_REPO = '/w/plainrepo'
+    const PLAIN_REPO = `${WORLD}/plainrepo`
     mkWorld(on, {
       cwd: PLAIN_REPO,
       repos: { [REPO]: OPTED_IN, [PLAIN_REPO]: null },
@@ -255,7 +255,7 @@ describe('classic.UserPromptSubmit: workflow:batch, the session\'s project root'
   })
 
   test('the chat holding the work folder of a repo that has not opted in, its project opted in: no batch line', async ($, on) => {
-    const PLAIN_REPO = '/w/plainrepo'
+    const PLAIN_REPO = `${WORLD}/plainrepo`
     mkWorld(on, {
       repos: { [REPO]: OPTED_IN, [PLAIN_REPO]: null },
       files: planFile(PLAIN_REPO, ...THREE),

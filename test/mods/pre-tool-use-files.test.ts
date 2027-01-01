@@ -6,12 +6,12 @@
 // The verdicts' own cases are test/hooks/vendor-guard.test.js, generated.test.js and capture-guard/.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, hooksLog, toolSpied, TOOL_SPY, REPO, HOME, OPTED_IN } from '../lib/mod-world.ts'
+import { mkWorld, hooksLog, toolSpied, TOOL_SPY, WORLD, REPO, HOME, OPTED_IN } from '../lib/mod-world.ts'
 import { CAPTURE_READ as READ } from '../lib/mod-fixtures.mjs'
 import { heldFolder } from '../lib/mod-batch.ts'
 
 const NOW = 1800000000000
-const TMPDIR = '/w/tmp'
+const TMPDIR = `${WORLD}/tmp`
 const CAPTURE = `${REPO}/.workkit/capture.md`
 
 const TAIL = 'Edit the SOURCE, not the output; a bug in a dependency gets fixed upstream, never patched in place.'
@@ -207,7 +207,7 @@ describe('classic.PreToolUse Read/Grep: safety:capture-guard', () => {
   })
 
   test('a .workkit Grep where no capture file exists: exit 0', { plugins: [TOOL_SPY] }, async ($, on) => {
-    const bare = '/w/bare'
+    const bare = `${WORLD}/bare`
     const w = world(on, {
       repos: { [REPO]: OPTED_IN, [bare]: OPTED_IN },
       cwd: bare,

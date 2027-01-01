@@ -3,7 +3,7 @@
 // background removal of an ended run's folder, a file or run folder aged by its mtime
 // for the sweeps, and a preload that keeps a run's own home from being made.
 // Consumers: the lib-record, twins, workflow:snapshot, proof-guard, commit-gate/marker, review-covers, detach, records, lock, saved-runs,
-// leftovers, proof-dir, tree-copy, red-proof, red-proof --head, red-proof-run, prove and publish-plan suites, test/lib/red-snapshot.js and test/lib/red-proof-world.js.
+// awake/manager, leftovers, proof-dir, tree-copy, red-proof, red-proof --head, red-proof-run, prove and publish-plan suites, test/lib/red-snapshot.js and test/lib/red-proof-world.js.
 
 const fs = require('fs');
 const path = require('path');

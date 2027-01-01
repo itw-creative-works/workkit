@@ -1,13 +1,14 @@
 /**
  * workflow/lib/run-paths.js: where a detached run logs and locks, CJS: the
  * suite's, the supervised run's, the CI watch's, the ship's and a narrowed run's slot, keyed
- * by the root as `git rev-parse --show-toplevel` prints it; the slots a repo
- * holds, the runs whose lock a check answers for, a slot removed, and the
- * record beside a lock of the test run it holds.
+ * by the root as `git rev-parse --show-toplevel` prints it, and the words its
+ * keep-awake hold goes by; the slots a repo holds, the runs whose lock a check
+ * answers for, a slot removed, and the record beside a lock of the test run it holds.
  * Usage: const { runPaths, testSlots, runsWhere, removeSlot } = require('./run-paths');
  *        const { logPathOf } = require('./run-paths');   (a log of any name, the command log's)
  */
 
+const path = require('path');
 const { ignored } = require('./git');
 const { settingsAt } = require('./settings');
 const { home } = require('./records');
@@ -16,13 +17,13 @@ const { removeHeld } = require('./held');
 const { markerPath } = require('../../hooks/mods/markers.js');
 const { logPlaceOf } = require('../../hooks/mods/commit-gate.js');
 
-// Each run's lock, a marker folder, and its log's name.
+// Each run's lock, a marker folder, its log's name, and its kind in words.
 const RUNS = {
-  suite: { lock: 'claude-suite-lock', log: 'suite.log' },
-  run: { lock: 'claude-run-lock', log: 'run.log' },
-  ci: { lock: 'claude-ci-watch-lock', log: 'ci.log' },
-  test: { lock: 'claude-test-lock', log: 'test.log' },
-  ship: { lock: 'claude-ship-lock', log: 'ship.log' },
+  suite: { lock: 'claude-suite-lock', log: 'suite.log', words: 'Test run' },
+  run: { lock: 'claude-run-lock', log: 'run.log', words: 'Supervised run' },
+  ci: { lock: 'claude-ci-watch-lock', log: 'ci.log', words: 'CI watch' },
+  test: { lock: 'claude-test-lock', log: 'test.log', words: 'Test run' },
+  ship: { lock: 'claude-ship-lock', log: 'ship.log', words: 'Ship' },
 };
 
 /** A `logs.dir` that names no folder inside the repo; its message is the line that says so. */
@@ -58,16 +59,25 @@ const lockPathOf = async (root, which, slot = '') => {
 };
 
 /**
- * A run's log and lock.
+ * A run in the words its keep-awake hold goes by: its kind and its folder's name, `Test run in workkit`.
+ * @param {string} root
+ * @param {string} which `suite`, `run`, `ci`, `test` or `ship`
+ * @returns {string}
+ */
+const whatOf = (root, which) => `${RUNS[which].words} in ${path.basename(root)}`;
+
+/**
+ * A run's log and lock, and its words (whatOf).
  * @param {string} root
  * @param {string} which `suite`, `run`, `ci`, `test` or `ship`
  * @param {number|string} [slot] the pid of a `test` run's script-shell.js
- * @returns {Promise<{log: string, lock: string}>}
+ * @returns {Promise<{log: string, lock: string, what: string}>}
  * @throws {LogsDirError} a `logs.dir` outside the repo
  */
 const runPaths = async (root, which, slot = '') => ({
   log: await logPathOf(root, RUNS[which].log, which === 'test' ? String(slot) : ''),
   lock: await lockPathOf(root, which, slot),
+  what: whatOf(root, which),
 });
 
 /**
@@ -122,5 +132,5 @@ const removeSlot = ({ log, lock }) => {
 };
 
 module.exports = {
-  runPaths, lockPathOf, testSlots, NAMED, lockOf, runsWhere, removeSlot, startOf, LogsDirError, logPathOf, RUNS,
+  runPaths, whatOf, lockPathOf, testSlots, NAMED, lockOf, runsWhere, removeSlot, startOf, LogsDirError, logPathOf, RUNS,
 };

@@ -58,6 +58,7 @@ export const COMMANDS = [
   { command: 'prove', permission: 'none' },
   { command: 'supervise', permission: 'none' },
   { command: 'watch', permission: 'allow' },
+  { command: 'awake', permission: 'allow' },
 ];
 
 /**

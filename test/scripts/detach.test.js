@@ -4,8 +4,8 @@
 // a run started through `run` of runs.js on top of it, as the script shell starts one: whose lock a run drops, when a finished run's
 // lock is taken over, the code two attached calls get (one through attachRun), the whole run an
 // INT ends, and askEnd's answers. Then the supervisor's
-// checks (frozen, busy, a look, an end on request or one that fails, a failed process read, the
-// awake hold), codeOf's reading of a spawnSync result, and body.js's signal codes.
+// checks (frozen, busy, a look, an end on request or one that fails, a failed process read), the hold
+// that keeps the computer awake while it runs, codeOf's reading of a spawnSync result, and body.js's signal codes.
 
 const fs = require('fs');
 const path = require('path');
@@ -23,6 +23,11 @@ const {
 } = require('../lib/supervise');
 const { scratchWorkflowHome } = require('../lib/workflow-home');
 const { runJob, runUnder, startRun } = require('../lib/kit-under');
+const { mkWorld, workkitStart, waitsFor } = require('../lib/supervise-world');
+const { repoMarkerPath } = require('../lib/suite-record');
+const {
+  skipWithoutKeeper, mkWorld: awakeWorld, idsIn, recordOf, runOf, kept, psRows,
+} = require('../lib/awake-world');
 
 const LIB = path.join(__dirname, '..', '..', 'workflow', 'lib');
 const DETACH = path.join(LIB, 'detach.js');
@@ -31,7 +36,8 @@ const detach = (...args) => run(process.execPath, [DETACH, ...args]);
 
 /** attachRun's node argv on the run runJob placed in <dir>, <marker> touched first; it exits with the attach's rc. */
 const attachTo = (dir, pid, marker) => attachArgv(path.join(dir, 'log'), path.join(dir, 'lock'), pid, marker);
-const RUN_ENV = { PATH: systemPathWith(NODE_DIR) };
+// It names no home, so a run under it alone would ask the machine's own manager to keep the computer awake: that is off.
+const RUN_ENV = { PATH: systemPathWith(NODE_DIR), WORKKIT_AWAKE: 'off' };
 
 /**
  * A scratch machine folder, so no case reads the machine's own settings: the env
@@ -684,28 +690,64 @@ describe('detach: the checks and their setting', () => {
   });
 });
 
-describe('detach: the awake hold', () => {
-  test('awakeCommand: the caffeinate argument list on darwin, null on linux and win32', () => {
-    const { awakeCommand } = require(DETACH);
-    assert.deepStrictEqual(awakeCommand(123, 'darwin'), ['caffeinate', '-i', '-w', '123'], 'darwin');
-    for (const platform of ['linux', 'win32']) assert.strictEqual(awakeCommand(123, platform), null, platform);
+describe('detach: a run on the list of what keeps the computer awake', { skip: skipWithoutKeeper() }, () => {
+  /** A run of node -e <script> under <env> to its end, its words `A run`: the code its done file holds, and its log. */
+  const ranUnder = async (t, env, script) => {
+    const dir = mkTmp('detach-asks-');
+    const [log, done] = [path.join(dir, 'log'), path.join(dir, 'done')];
+    const res = run(process.execPath, [DETACH, log, done, '--what', 'A run', '--', process.execPath, '-e', script], { env });
+    assert.strictEqual(res.status, 0, `detach.js exits 0, stderr: ${res.stderr}`);
+    await t.waitFor(() => assert.notStrictEqual(read(done), '', `the done file never appeared at ${done}`), { timeout: SPAWN_TIMEOUT });
+    return { code: read(done), log: read(log) };
+  };
+
+  test('case 31: a `workkit supervise` call: the list holds its supervisor\'s one hold, "Supervised run in <folder>", kept by the manager while the command runs and off the list after it, and the supervisor starts no caffeinate', async (t) => {
+    const awake = awakeWorld(t);
+    const { repo, out, env } = mkWorld();
+    const pidFile = path.join(out, 'cmd.pid');
+    const go = path.join(out, 'go');
+    const lockPid = path.join(repoMarkerPath(awake.userDir, 'claude-run-lock', repo), 'pid');
+    const call = workkitStart(['supervise', '--', 'node', '-e', waitsFor(pidFile, go, { lines: [], code: 4 })], { cwd: repo, env: { ...env, ...awake.env } });
+    try {
+      const supervisor = await pidOf(t, lockPid);
+      await pidOf(t, pidFile);
+      const wanted = [{ what: `Supervised run in ${path.basename(repo)}`, owner: runOf(awake, supervisor) }];
+      const holds = () => idsIn(awake).map((id) => recordOf(awake, id)).map(({ what, owner }) => ({ what, owner }));
+      await t.waitFor(() => assert.deepStrictEqual(holds(), wanted, `the run's hold is on the list, output: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
+      await kept(t, awake);
+      // The Mac's program alone: no other system has a caffeinate to start.
+      const own = IS_WINDOWS ? [] : psRows('-A').filter(({ ppid, command }) => ppid === supervisor && /^(?:\S*\/)?caffeinate /.test(command));
+      assert.deepStrictEqual(own, [], 'the supervisor started none of its own');
+      fs.writeFileSync(go, '');
+      const { status } = await call.done;
+      assert.strictEqual(status, 4, `the command's own code, output: ${call.output()}`);
+      await t.waitFor(() => assert.deepStrictEqual(holds(), [], 'the hold left the list'), { timeout: SPAWN_TIMEOUT });
+    } finally {
+      reap(pidIn(pidFile), pidIn(lockPid));
+      await call.end('SIGKILL');
+    }
   });
 
-  test('a Mac and a supervised command: a caffeinate naming the supervisor\'s pid lives while the command runs', {
-    skip: process.platform !== 'darwin' && 'caffeinate is macOS only',
-  }, async (t) => {
-    const dir = mkTmp('detach-awake-');
-    const pidFile = path.join(dir, 'cmd.pid');
-    let supervisor;
-    try {
-      supervisor = launch(dir, silent(pidFile));
-      const cmd = await pidOf(t, pidFile);
-      const holds = new RegExp(`(?:^|/)caffeinate -i -w ${supervisor}$`);
-      const awake = () => run('ps', ['-A', '-o', 'command=']).stdout.split('\n').some((l) => holds.test(l.trim()));
-      await t.waitFor(() => assert.ok(awake(), `no caffeinate -i -w ${supervisor} is running`), { timeout: SPAWN_TIMEOUT });
-      assert.ok(alive(cmd), `while the command ${cmd} runs`);
-    } finally {
-      reap(pidIn(pidFile), supervisor);
+  test('case 32: an ask that fails, its user folder under a plain file: one line in the log gives the reason, and the done file holds the command\'s own code', async (t) => {
+    const plain = path.join(mkTmp('detach-refused-'), 'plain');
+    fs.writeFileSync(plain, '');
+    const { env } = awakeWorld(t, { WORKKIT_USER_DIR: path.join(plain, 'user') });
+    const { code, log } = await ranUnder(t, env, 'process.exit(3)');
+    assert.strictEqual(code, '3\n', 'the command\'s own code');
+    const said = log.split('\n').filter((line) => /^detach: the computer may sleep during the run \(.+\)$/.test(line));
+    assert.strictEqual(said.length, 1, `the line, once, got: ${JSON.stringify(log)}`);
+  });
+
+  test('case 33: a run under homeEnv, and one under a suite\'s own environment: no list and no manager in the user folder of either', async (t) => {
+    const world = machineEnv();
+    const own = mkTmp('detach-suite-home-');
+    for (const [who, env, userDir] of [
+      ['homeEnv', world, path.join(world.USERPROFILE, '.workkit')],
+      ['the suite', { ...process.env, WORKKIT_USER_DIR: own }, own],
+    ]) {
+      const { code, log } = await ranUnder(t, env, 'process.exit(0)');
+      assert.strictEqual(code, '0\n', `${who}: the run ended by itself, log: ${JSON.stringify(log)}`);
+      assert.strictEqual(fs.existsSync(path.join(userDir, 'awake')), false, `${who}: the run asked for nothing`);
     }
   });
 });
@@ -749,4 +791,14 @@ describe('body.js: a detached body\'s end on a signal', () => {
       }
     });
   }
+});
+
+describe('body.js: a detached body\'s last line', () => {
+  test('a body whose reader is gone, as a typed ship\'s piped into `head`: its command\'s own code, and nothing on stderr', async () => {
+    const [node, ...args] = nodeBody(path.join(mkTmp('detach-cut-'), 'body.pid'), 'process.exit(3)');
+    const body = start(node, args, { env: machineEnv() });
+    body.child.stdout.destroy();
+    const { status } = await body.done;
+    assert.deepStrictEqual({ status, err: body.stderr() }, { status: 3, err: '' });
+  });
 });

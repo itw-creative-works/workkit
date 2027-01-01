@@ -1,7 +1,8 @@
 // Tests for workflow/workkit.js and workflow/workkit/main.js, the entry: the help
 // and its text, the refusal of an unknown word, each argument handed on as typed
 // through the links a machine reaches the command by, a kit missing one of the
-// command's own files, and the entry started by its own path.
+// command's own files, a reader that leaves before the command or a program it
+// starts has printed, and the entry started by its own path.
 // The shared prologue is ./helpers.js.
 
 const fs = require('fs');
@@ -16,7 +17,7 @@ const {
 const { recordArgvJs, readArgv } = require('../../lib/argv-log');
 const { recordingNode } = require('../../lib/node-fakes');
 const {
-  CLI, SLUG, HELP, mkWorld, runCli, mkKit,
+  CLI, SLUG, HELP, mkWorld, runCli, mkKit, mkRepo,
 } = require('./helpers');
 
 const lines = (text) => text.split('\n').filter(Boolean);
@@ -143,21 +144,37 @@ describe('workkit: the caller\'s environment and its reader', () => {
     }
   });
 
+  /** `workkit <args>` from <cwd>, the reader of its stdout closed by <leave>: its code, and all it said on stderr. */
+  const cutShort = async (world, args, leave, cwd = world.root) => {
+    const child = spawn(process.execPath, [CLI, ...args], { cwd, env: world.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let err = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk) => { err += chunk; });
+    leave(child.stdout);
+    const { status } = await new Promise((resolve) => { child.once('close', (code, signal) => resolve({ status: code ?? signal })); });
+    return { status, err };
+  };
+
   test('a reader that closes after the first chunk: the command ends with 141, and says nothing of it on stderr', async () => {
     const world = mkWorld();
     fs.mkdirSync(world.workflowHome, { recursive: true });
     const count = 200000;
     fs.writeFileSync(path.join(world.workflowHome, 'hooks.log'), Array.from({ length: count }, (_, i) => `hook line ${i}\n`).join(''));
-    const child = spawn(process.execPath, [CLI, 'log', '-n', String(count)], { cwd: world.root, env: world.env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let err = '';
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (chunk) => { err += chunk; });
-    child.stdout.once('data', () => child.stdout.destroy());
-    const end = await new Promise((resolve) => { child.once('close', (status, signal) => resolve({ status, signal })); });
-    assert.strictEqual(end.status, 141, `exit 141, got: ${JSON.stringify(end)}, stderr: ${err}`);
-    assert.strictEqual(err.includes('EPIPE'), false, `no EPIPE on stderr, got: ${err}`);
-    assert.doesNotMatch(err, /^\s+at /m, `no stack on stderr, got: ${err}`);
+    const end = await cutShort(world, ['log', '-n', String(count)], (stdout) => stdout.once('data', () => stdout.destroy()));
+    assert.deepStrictEqual(end, { status: 141, err: '' }, '141, and no EPIPE and no stack on stderr');
   });
+
+  // The reader is gone before the program prints, since each of these prints less than a pipe holds.
+  for (const [how, args] of [
+    ['writes to the descriptor and prints the error its top caught', ['awake']],
+    ['writes to the descriptor with no catch around it', ['work', 'show']],
+    ['writes through process.stdout', ['state']],
+  ]) {
+    test(`a program the command starts that ${how} (workkit ${args.join(' ')}), its reader gone: 141, and nothing of it on stderr`, async () => {
+      const end = await cutShort(mkWorld(), args, (stdout) => stdout.destroy(), mkRepo({ optIn: true }));
+      assert.deepStrictEqual(end, { status: 141, err: '' }, '141, and no EPIPE and no stack on stderr');
+    });
+  }
 });
 
 describe('workkit.js started by its own path', () => {

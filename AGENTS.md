@@ -31,7 +31,7 @@
 ├── agents/               # the crew: surface as workkit:<name> (roster + contract: docs/agents.md)
 ├── briefs/               # the role brief templates, each serving one crew job or several, the manager fills the slots: docs/agents.md § File-handoff convention
 ├── skills/               # the eight workflow skills: surface as workkit:<name>
-├── workflow/             # the agent-agnostic engine (labels.json, standards.js + standards/, workkit.js + workkit.cmd + workkit/, note.js, home.js + home/, publish.js + publish/, lib/, cloud/ (cloud test runs), morning-task.js (the starter of both machines' 9am jobs), changelog/, ship/, review/, triage/, batch/, work/, proof/, public/, issue/, gitshim/ (the `git` shim), templates)
+├── workflow/             # the agent-agnostic engine (labels.json, standards.js + standards/, workkit.js + workkit.cmd + workkit/, note.js, home.js + home/, publish.js + publish/, lib/, awake/ (keep-awake), cloud/ (cloud test runs), morning-task.js (starts the 9am jobs), changelog/, ship/, review/, triage/, batch/, work/, proof/, public/, issue/, gitshim/ (the `git` shim), templates)
 ├── defaults/             # settings.json: every setting with its default, the layer under ~/.workkit/settings.json and each repo's .workkit/settings.json (docs/project-state.md § The model)
 ├── packages/core/        # workkit-core, the npm package of the test runner and its library (`workkit test`, `workkit-core/test`) plus the kit's `workflow/lib/run.js` packed as `workkit-core/run` and its `workflow/lib/expand-workspaces.js`, `proc-state.js`, `owned-temp.js` and `whole-write.js` packed for the runner and its library, a workspace package at the kit's version
 ├── tower/                # mission control: api/ (the JSON API + its libs) + app/ (the OMEGA dashboard)
@@ -96,14 +96,14 @@
   - Those are the plugin's install and list, and `claude setup-token`.
   - The test library's `modCase` (`claude plugin test`) lives in `workkit-core`.
 - `workkit.js` is the one command and the from-zero entry point, a Node program `~/.local/bin/workkit` links to (on Windows also `~/.local/bin/workkit.cmd`, for cmd and PowerShell):
-  - `setup [--token|--login|--bot|--home|--cloud|--cloud-tests]` · `update [--auto]` · `doctor` · `publish [--quiet]` · `brief [--local]` · `log [-n N] [--follow]` · `tower` · `enable` · `decline` · `heal` · `note` · `state` · `repos` · `test [paths] [--filter=<text>] [--pool=<n>] [--cloud|--local]` · `tools` · `prove` · `supervise -- <command>` · `watch [--end] [suite|run|<pid>]`
+  - `setup [--token|--login|--bot|--home|--cloud|--cloud-tests]` · `update [--auto]` · `doctor` · `publish [--quiet]` · `brief [--local]` · `log [-n N] [--follow]` · `tower` · `enable` · `decline` · `heal` · `note` · `state` · `repos` · `test [paths] [flags]` · `tools` · `prove` · `supervise -- <command>` · `watch [--end] [suite|run|<pid>]` · `awake [hold|release]`
   - the verbs with subcommands, each running `workflow/<verb>/<sub>.js` as the command's child: `public intake|mirror|close` · `issue comment|create|edit|close|transfer|check` · `ship commit|push|merge|release|publish|deploy|items|plan` · `review covers|mark` · `triage mark` · `batch show|add|edit|remove|move|go` · `work show|new|take` · `proof red` · `changelog lint`.
     - The ship's six stages, and bare `ship` (through the repo's last: `deploy` where it has a deploy script, else `publish`), run `workflow/ship/ship.js` instead.
     - A new verb of a command with `verbs` is typed in that entry's `verbs` in `COMMANDS` (`hooks/mods/commands.js`); a new ship stage is a `STAGES` word (`hooks/mods/stages.js`), and a new `ship` or `proof` subcommand its own entry, `<command> <verb>`.
       - Then its file and its help lines are written; `test/scripts/command-names.test.js` names each doc line still missing it.
   - Every write command fires its own `before<Name>` and `after<Name>` hooks through one wrapper, `withHooks` in `workflow/lib/hooks.js`, the runner every event shares (`docs/project-state.md` § The model, the `hooks` bullet).
 - Beside it live:
-  - the label SSOT, the heal, the CHANGELOG linter in `changelog/`, the capture CLI, the once-a-day cleanup of the kit's own leftovers on the machine (`lib/leftovers.js`, which `workflow:standards` starts), a test run in cloud sessions in `cloud/` (`docs/tests.md` § A run in the cloud);
+  - the label SSOT, the heal, the CHANGELOG linter in `changelog/`, the capture CLI, the once-a-day cleanup of the kit's own leftovers on the machine (`lib/leftovers.js`, which `workflow:standards` starts), the one manager that keeps the computer awake for every program that asks in `awake/`, a test run in cloud sessions in `cloud/` (`docs/tests.md` § A run in the cloud);
   - the ship in `ship/`: the program `ship.js` with its `preflight.js`, `progress.js` (`.workkit/state/ship.json`), `merge.js` and `releases.js` (CI's release wait), its libraries `commit.js`, `push.js`, `release.js`, `watch.js`, `close.js`, `publish.js`, `deploy.js`, the read-only `items.js` and `plan.js`, and `next.js`, the program the `workflow:next` hook runs;
   - the review and triage markers and the review tier in `review/` and `triage/`, the batch plan's verbs and the program the `workflow:batch` hook runs (`feed.js`) in `batch/`, the work folders' verbs and the program the `workflow:work` hook runs in `work/`, the verifier's red run in `proof/`;
   - the templates a repo receives on enable, the bot identity (`workflow/README.md` § The bot identity) and the program the `safety:owner-pass` hook runs (`pass-write.js`) in `identity/`, and the home repo's whole lifecycle.
@@ -162,7 +162,7 @@
 - Everything that differs lives in `test/lib/platform.js`, every export but the PATH ones (`docs/tests.md`) the identity on macOS and Linux.
   - What differs: the shell a case spawns, a PATH it controls, the POSIX spelling a shell script sees, how a tool reaches a stub PATH.
 - A world a case spawns comes from the same seam:
-  - `homeEnv()` is the scratch home in every spelling a tool reads one by, over the quiet git, the shared bounds on a `gh` and a lock, and Windows' `TEMP` (`docs/tests.md` § The shape).
+  - `homeEnv()` is the scratch home in every spelling a tool reads one by, over the quiet git, the keep-awake ask turned off, the shared bounds on a `gh` and a lock, and Windows' `TEMP` (`docs/tests.md` § The shape).
     - The spellings: HOME, USERPROFILE, `GH_CONFIG_DIR`, no ambient token, Node's compile cache off.
     - So no child of a test reads the developer's own home or reaches GitHub as them.
     - `nodeHomeEnv()` is the same env for a node a case starts, HOME native in place of the shell's spelling.

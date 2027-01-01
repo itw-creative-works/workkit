@@ -404,6 +404,8 @@ const samePath = (a, b, platform) => {
  */
 const homeEnv = (home, env = {}) => ({
   WORKKIT_TEST_SHARE: 'off',
+  // A supervised run of a suite starts no keep-awake manager; a case about one turns it on for its own user folder.
+  WORKKIT_AWAKE: 'off',
   ...QUIET_GIT,
   // The kit's bounds on a gh and on a lock are what every other wait of a suite has, so a slow machine fails no case.
   WORKKIT_GH_TIMEOUT: String(SPAWN_TIMEOUT),

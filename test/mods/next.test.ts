@@ -7,7 +7,7 @@
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
-  mkWorld, managerStop, kitLogs, feedRequests, nextAnswer, nextRequests, planBatch, planIssue, REPO, SID, OPTED_IN, OPTED_OUT,
+  mkWorld, managerStop, kitLogs, feedRequests, nextAnswer, nextRequests, planBatch, planIssue, WORLD, REPO, SID, OPTED_IN, OPTED_OUT,
 } from '../lib/mod-world.ts'
 import { planFile, workFolder } from '../lib/mod-batch.ts'
 import { gate, pauseOf, turns, until } from '../lib/mod-clock.ts'
@@ -138,7 +138,7 @@ describe('workflow:next: a step his yes covers already', () => {
 })
 
 describe('workflow:next: the repo the line is read in', () => {
-  const OTHER = '/w/other'
+  const OTHER = `${WORLD}/other`
   // SID holding other's work folder, whose plan holds one building batch.
   const THEIRS = planFile(OTHER, planBatch('their batch names', 'building', planIssue(7, 'acme/other')))
   const nextRuns = (w: any) => w.runs('/workflow/ship/next.js').map((c: any, i: number) => ({ cwd: c.init.cwd, folder: nextRequests(w)[i].folder }))

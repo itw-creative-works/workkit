@@ -88,7 +88,8 @@ const ALLOWED_STARTS = {
   osascript: 'macOS\'s copy of a whole folder in one call, which Node has no call for',
   chflags: 'takes Finder\'s lock off a copy, which Node has no call for',
   schtasks: 'the Windows job scheduler',
-  caffeinate: 'holds a Mac awake while a run lives',
+  caffeinate: 'holds a Mac awake while the keep-awake list holds anything',
+  pmset: 'the only reader of what else holds a Mac awake',
   open: 'the macOS browser opener',
   'xdg-open': 'the Linux browser opener',
   expect: 'a pty, which Node has no call for without a native dependency',
@@ -123,7 +124,7 @@ const HELD = [
 ];
 const HEAD = /\[\s*(['"`])([\w.-]+)\1/g;
 // What each `const <name> = <value to its first ;>` of the file holds, then what the name
-// the value starts with holds (`awake`, `opener()`). Names match as text, not by scope, so a
+// the value starts with holds (`opener()`). Names match as text, not by scope, so a
 // start handed a function's parameter stays unseen unless a constant shares its name.
 const heldBy = (text, name, unpacked = false, seen = new Set()) => {
   if (seen.has(name)) return [];

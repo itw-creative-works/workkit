@@ -4,7 +4,7 @@
 // with no final message note nothing. The plan's rules on their own: test/hooks/batch.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, managerStop, blockOf, planBatch, planIssue, stopNotesKey, feedRequests, REPO, SID, OPTED_IN } from '../lib/mod-world.ts'
+import { mkWorld, managerStop, blockOf, planBatch, planIssue, stopNotesKey, feedRequests, WORLD, REPO, SID, OPTED_IN } from '../lib/mod-world.ts'
 import { planFile, heldFolder, workFolder, batchList, BATCH_LIST } from '../lib/mod-batch.ts'
 
 // A complete batch, a building one and a waiting one in the work folder harness: the line is batch 2's.
@@ -77,7 +77,7 @@ describe('classic.Stop: workflow:batch, the session\'s list', () => {
 
 describe('classic.Stop: workflow:batch, the held folder\'s repo', () => {
   test('the chat holding other\'s work folder, its project a repo that has not opted in: the note naming other\'s plan\'s line', async ($, on) => {
-    const OTHER = '/w/other'
+    const OTHER = `${WORLD}/other`
     const w = mkWorld(on, { repos: { [REPO]: null, [OTHER]: OPTED_IN }, files: planFile(OTHER, planBatch('their batch names', 'building', planIssue(7, 'acme/other'))) })
     await managerStop($, w, REPLY)
     expect(batchLines(w)).toEqual([note('**[harness • Batch 1/1 • their batch names • `building`]**')])

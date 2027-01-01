@@ -1,7 +1,7 @@
 // The batch plan's files in the wiring world (./mod-world.ts), for the test/mods/*.test.ts suites: a work folder's
 // plan file, SID's work marker holding that folder, and the machine folder's batch list and refresh markers.
 
-import { HOME, REPO } from './mod-world.ts'
+import { HOME, REPO, sha1Of } from './mod-world.ts'
 
 /** The work folder every fixture plan sits in. */
 export const WORK = 'harness'
@@ -29,10 +29,6 @@ export const BATCH_LIST = `${HOME}/.workkit/markers/claude-batch-list/sess_1`
 
 /** The text of a list for the work folder WORK at `root` holding the id and the issues of each of `batches` under its place. */
 export const batchList = (root: string, ...batches: any[]) => JSON.stringify({ folder: workFolder(root), batches: batches.map(({ id, issues }) => ({ id, issues })) })
-
-// The SHA-1 of a text as lowercase hex, through the Web Crypto the test environment has.
-const sha1Of = async (text: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text)))]
-  .map((b) => b.toString(16).padStart(2, '0')).join('')
 
 /** The batch refresh marker of REPO's work folder WORK in the machine folder, keyed by the folder's SHA-1: when the hook last started `start`. */
 export const BATCH_FRESH = `${HOME}/.workkit/markers/claude-batch-fresh/${await sha1Of(workFolder(REPO))}`

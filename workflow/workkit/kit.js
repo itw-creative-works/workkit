@@ -26,6 +26,9 @@ const { isPlain } = require('../../hooks/mods/settings.js');
 const ENGINE = fs.realpathSync(path.join(__dirname, '..'));
 const ROOT = path.dirname(ENGINE);
 
+// The file preloaded into each Node program the command starts.
+const CLOSED_PIPE = require.resolve('../lib/closed-pipe');
+
 // The ms the token's hand-over waits for Pages to serve the publish, unless WORKKIT_PAGES_TIMEOUT sets it.
 const PAGES_TIMEOUT = 180000;
 
@@ -48,6 +51,7 @@ const filesOf = (engine, root) => ({
   prove: path.join(engine, 'prove.js'),
   supervise: path.join(engine, 'supervise.js'),
   watch: path.join(engine, 'watch.js'),
+  awake: path.join(engine, 'awake', 'awake.js'),
   identityClient: path.join(engine, 'identity', 'token.js'),
   identityLogin: path.join(engine, 'identity', 'login.js'),
   installer: path.join(root, 'jobs', 'install.js'),
@@ -111,6 +115,9 @@ const kitOf = (overrides = {}) => {
   return merged(base, overrides);
 };
 
+/** The running Node's argv for a program of the command: a reader that goes away ends it quietly, as it ends the command (lib/closed-pipe.js). */
+const nodeArgv = (file, args) => ['--require', CLOSED_PIPE, file, ...args];
+
 /**
  * A Node program started as a program, by the running Node, on this terminal.
  * @param {object} kit
@@ -120,7 +127,7 @@ const kitOf = (overrides = {}) => {
  * @returns {Promise<number>} the program's code
  */
 const nodeRun = async (kit, file, args = [], options = {}) => {
-  const end = await childEnd(() => spawn(process.execPath, [file, ...args], {
+  const end = await childEnd(() => spawn(process.execPath, nodeArgv(file, args), {
     stdio: 'inherit', env: kit.env, windowsHide: true, ...options,
   }));
   return end.code;
@@ -136,7 +143,7 @@ const nodeRun = async (kit, file, args = [], options = {}) => {
  * @throws {Error} a program that could not be started
  */
 const nodeRead = (kit, file, args = [], options = {}) => {
-  const res = spawnSync(process.execPath, [file, ...args], {
+  const res = spawnSync(process.execPath, nodeArgv(file, args), {
     stdio: ['inherit', 'pipe', 'pipe'], encoding: 'utf8', env: kit.env, windowsHide: true, ...options,
   });
   if (res.status === null && res.signal === null) throw res.error;

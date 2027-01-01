@@ -5,7 +5,7 @@
 // silence on a state already nagged about. The verdict's own cases are test/hooks/change-tracker.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, kitLogs, GH_JOURNAL, HOME, REPO, REPO_SHA1, PLAIN, SID, SESSION_NOW, OPTED_IN, OPTED_OUT } from '../lib/mod-world.ts'
+import { mkWorld, kitLogs, GH_JOURNAL, WORLD, HOME, REPO, REPO_SHA1, PLAIN, SID, SESSION_NOW, OPTED_IN, OPTED_OUT } from '../lib/mod-world.ts'
 import { ghEntry, journalText } from '../lib/mod-fixtures.mjs'
 
 const PROMPT = 'The working tree has uncommitted code/config changes. (fixture prompt.md)'
@@ -117,7 +117,7 @@ describe('classic.PostToolUse Bash: docs:change-tracker, the Contract cases', ()
 
   // The park is the session repo's, so the chain runs; the tracker judges the repo of the folder the call ended in.
   test('the call\'s folder in a repo that has not opted in: no nag', async ($, on) => {
-    const other = '/w/other'
+    const other = `${WORLD}/other`
     const w = world(on, {
       repos: { [REPO]: OPTED_IN, [other]: OPTED_OUT },
       status: { [REPO]: ' M app.js\n', [other]: ' M app.js\n' },
@@ -214,7 +214,7 @@ describe('classic.PostToolUse Bash: docs:change-tracker, the gathering', () => {
   })
 
   test('findings.file true in the global file: the status:inbox line with the Filed trail', async ($, on) => {
-    const w = world(on, { files: { '/w/home/.workkit/settings.json': JSON.stringify({ findings: { file: true } }) } })
+    const w = world(on, { files: { [`${HOME}/.workkit/settings.json`]: JSON.stringify({ findings: { file: true } }) } })
     expect(await parked($, w)).toContain(FINDINGS_ON)
   })
 

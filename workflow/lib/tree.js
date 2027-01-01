@@ -1,10 +1,11 @@
 /**
  * workflow/lib/tree.js: the processes under a pid by parent, each with the
- * processor time it has used, read from /proc on Linux and `ps` elsewhere, and
- * the end of that tree. A child in its own session is in the tree; one whose
- * parent was already gone is not. On Windows the end alone reads processes, from
- * two tables: the Windows one, through PowerShell, and Git Bash's own, `ps -el`.
- * Usage: const { treeOf, endTreeOf } = require('./tree');   (lib/detach.js, endRun in lib/run-lock.js)
+ * processor time it has used, read from /proc on Linux and `ps` elsewhere, those
+ * above one, and the end of that tree. A child in its own session is in the tree;
+ * one whose parent was already gone is not. On Windows the end reads two tables:
+ * the Windows one, through PowerShell, and Git Bash's own, `ps -el`. The processes
+ * above one come from the first there, and those under one are not read.
+ * Usage: const { treeOf, parentsOf, endTreeOf } = require('./tree');   (lib/detach.js, endRun in lib/run-lock.js, awake/{chats,others}.js)
  */
 
 const fs = require('fs');
@@ -20,7 +21,7 @@ const PLATFORM = process.platform;
 const GRACE_MS = 10000;
 const POLL_MS = 200;
 
-// How long the Windows end waits on each table read before it counts as not run.
+// How long each read of a Windows table may take before it counts as not run.
 const READ_MS = 60000;
 
 // Each Windows table reader's options: its output as text, bounded at READ_MS.
@@ -231,6 +232,29 @@ const membersOf = (windows, msys, tracked) => {
  */
 const treeOf = (pid) => (PLATFORM === 'win32' ? null : under(tableOf(), [pid]));
 
+/**
+ * The ids of the processes above `pid` by parent, the nearest first. On Windows, which hands a gone parent's id out
+ * again, they end before one created after its child.
+ * @param {number} pid
+ * @param {{ platform?: string, run?: function, systemRoot?: string }} [seams] - the platform, and the spawnSync and the SystemRoot its Windows table is read with
+ * @returns {number[]} none for a process the table lacks
+ * @throws {Error} a table that could not be read
+ */
+const parentsOf = (pid, { platform = PLATFORM, run = spawnSync, systemRoot = process.env.SystemRoot } = {}) => {
+  const table = platform === 'win32' ? windowsTableOf(run, windowsTableStart(systemRoot)) : tableOf();
+  const rows = new Map(table.map((row) => [row.pid, row]));
+  const seen = new Set();
+  let row = rows.get(pid);
+  // Windows' idle process is its own parent, so an id seen ends the walk too.
+  while (row !== undefined && !seen.has(row.pid)) {
+    seen.add(row.pid);
+    const parent = rows.get(row.ppid);
+    // A row read off Windows holds no creation time, so none is later there.
+    row = parent?.created > row.created ? undefined : parent;
+  }
+  return [...seen].slice(1);
+};
+
 /** Sends `signal` to each pid; one already gone is passed over, and a refusal is kept in `refused` by pid. */
 const signalEach = (pids, signal, refused) => {
   for (const pid of pids) {
@@ -331,4 +355,4 @@ const endTreeOf = async (pid, { platform = PLATFORM, run = spawnSync, systemRoot
   settled(refused, outlived);
 };
 
-module.exports = { treeOf, endTreeOf };
+module.exports = { treeOf, parentsOf, endTreeOf };

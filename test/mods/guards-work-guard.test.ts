@@ -5,11 +5,11 @@
 // own cases: test/hooks/work-guard.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, TOOL_SPY, REPO, OPTED_IN, denyOf } from '../lib/mod-world.ts'
+import { mkWorld, TOOL_SPY, WORLD, REPO, OPTED_IN, denyOf } from '../lib/mod-world.ts'
 import { heldFolder } from '../lib/mod-batch.ts'
 import { refusalMiss, agentRefusal } from '../lib/mod-fixtures.mjs'
 
-const OTHER = '/w/other'
+const OTHER = `${WORLD}/other`
 const FILE = `${REPO}/src/a.js`
 
 const editFile = ($: any, file: string) => $.tool.call({ tool: 'Edit', file_path: file, old_string: 'a', new_string: 'b' } as any)

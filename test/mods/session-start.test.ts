@@ -5,7 +5,7 @@
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
-  mkWorld, firstPrompt, contextOf, hooksLog, HOME, REPO, PLAIN, SID, MODELS, OPTED_OUT, OPT_IN_SHAPES, SESSION_NOW as NOW, daysBefore, briefMarker, GH_JOURNAL,
+  mkWorld, firstPrompt, contextOf, hooksLog, WORLD, HOME, REPO, PLAIN, SID, MODELS, OPTED_OUT, OPT_IN_SHAPES, SESSION_NOW as NOW, daysBefore, briefMarker, GH_JOURNAL,
   heals, HEAL, SET_UP, SWITCH_ON, setUpLine, journaledCall, BROKEN, faultLine,
 } from '../lib/mod-world.ts'
 import { ghEntry, journalText } from '../lib/mod-fixtures.mjs'
@@ -214,7 +214,7 @@ describe('a chat opened and written in: docs:state-check, the look for issues ou
   })
 
   test('case 64: every open issue in the format: no such line; a repo that has not opted in: none, and no read', async ($, on) => {
-    const other = '/w/other'
+    const other = `${WORLD}/other`
     const w = quietWorld(on, { repos: { [REPO]: OPT_IN_SHAPES.current, [other]: null }, gh: { issues: [], changed: [changedIssue(12)] } })
     expect(await told($)).toBeUndefined()
     expect(looks(w)).toHaveLength(1)
@@ -289,7 +289,7 @@ describe('a chat opened and written in: workflow:standards (workflow-standards s
   })
 
   test('the marker is dated, one file per repo', async ($, on) => {
-    const other = '/w/other'
+    const other = `${WORLD}/other`
     const w = quietWorld(on, { repos: { [REPO]: OPT_IN_SHAPES.current, [other]: OPT_IN_SHAPES.current }, standards: { heal: HEAL } })
     await start($, REPO)
     expect(markerPath(w)).toBeDefined()
@@ -310,7 +310,7 @@ describe('a chat opened and written in: workflow:standards (workflow-standards s
     await start($, REPO)
     const script = heals(w)[0].argv.find((a: string) => a.endsWith('standards.js'))
     expect(script.endsWith('/workflow/standards.js')).toBe(true)
-    expect(script.startsWith('/w/')).toBe(false)
+    expect(script.startsWith(`${WORLD}/`)).toBe(false)
   })
 
   test('the state and the heal are each node on <engine>/standards.js', async ($, on) => {
@@ -787,7 +787,7 @@ describe('a chat opened and written in: docs:session (session suite)', () => {
   })
 
   test('the marker is read from WORKKIT_USER_DIR, the folder the 9am job writes it to', async ($, on) => {
-    quietWorld(on, { now: NOW, env: { WORKKIT_USER_DIR: '/w/moved' }, files: { '/w/moved/brief-status.json': marker(10) } })
+    quietWorld(on, { now: NOW, env: { WORKKIT_USER_DIR: `${WORLD}/moved` }, files: { [`${WORLD}/moved/brief-status.json`]: marker(10) } })
     expect(contextOf(await start($, REPO)).startsWith('cloud brief: last posted')).toBe(true)
   })
 

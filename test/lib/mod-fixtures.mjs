@@ -9,6 +9,15 @@
  */
 export const TEST_WAIT = 60000
 
+/** The drive the kit's own folder is on where the engine runs the wiring suites, `C:` on Windows; '' anywhere else, and in Node. */
+export const KIT_DRIVE = /^[A-Za-z]:/.exec(import.meta.dir ?? '')?.[0] ?? ''
+
+/**
+ * The folder every made-up path stands under, `/w`, on Windows `C:/w`: a folder there is on a drive, and the engine puts
+ * a path that names none on the kit's. A suite spells its paths from here, so a path it sets or expects is the one the kit answers.
+ */
+export const WORLD = `${KIT_DRIVE}/w`
+
 /**
  * A repo's .workkit/settings.json text: `current` as the kit writes it, `extraKey`
  * the same opt-in carrying one more key, for a case that edits the file.
@@ -152,7 +161,7 @@ export const SID = 'sess-1'
  * `session: ''` a gh call made outside any session.
  */
 export const ghEntry = (over = {}) => ({
-  ms: SESSION_NOW, verb: 'issue', sub: 'edit', repo: 'acme/repo', numbers: [], add: [], remove: [], cwd: '/w/repo', session: SID, ...over,
+  ms: SESSION_NOW, verb: 'issue', sub: 'edit', repo: 'acme/repo', numbers: [], add: [], remove: [], cwd: `${WORLD}/repo`, session: SID, ...over,
 })
 
 /** One issue of a batch plan, `{ repo, number }`, of the session repo unless `repo` names another. */

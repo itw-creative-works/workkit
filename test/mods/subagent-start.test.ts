@@ -4,7 +4,7 @@
 // that cannot be read or is read while another chat writes it.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, hooksLog, contextOf, kitLogs, HOME, REPO, SID, OPTED_OUT } from '../lib/mod-world.ts'
+import { mkWorld, hooksLog, contextOf, kitLogs, WORLD, HOME, REPO, SID, OPTED_OUT } from '../lib/mod-world.ts'
 import { pauseOf } from '../lib/mod-clock.ts'
 
 const start = ($: any, agentType: string, cwd = REPO) => $.classic.SubagentStart({
@@ -13,8 +13,8 @@ const start = ($: any, agentType: string, cwd = REPO) => $.classic.SubagentStart
 
 describe('classic.SubagentStart: manager:addon', () => {
   test('workkit:verifier with an add-on gets the header and the text', async ($, on) => {
-    const file = '/w/wh/agents/verifier.md'
-    mkWorld(on, { env: { WORKKIT_USER_DIR: '/w/wh' }, files: { [file]: 'Always check the Windows lane.\nSecond line.\n' } })
+    const file = `${WORLD}/wh/agents/verifier.md`
+    mkWorld(on, { env: { WORKKIT_USER_DIR: `${WORLD}/wh` }, files: { [file]: 'Always check the Windows lane.\nSecond line.\n' } })
     const r = await start($, 'workkit:verifier')
     const [header, ...body] = contextOf(r).split('\n')
     expect(header).toBe(`Personal add-on for workkit:verifier (from ${file}):`)
@@ -22,7 +22,7 @@ describe('classic.SubagentStart: manager:addon', () => {
   })
 
   test("each agent reads its own file, not a sibling's", async ($, on) => {
-    mkWorld(on, { env: { WORKKIT_USER_DIR: '/w/wh' }, files: { '/w/wh/agents/verifier.md': 'verifier only', '/w/wh/agents/scout.md': 'scout only' } })
+    mkWorld(on, { env: { WORKKIT_USER_DIR: `${WORLD}/wh` }, files: { [`${WORLD}/wh/agents/verifier.md`]: 'verifier only', [`${WORLD}/wh/agents/scout.md`]: 'scout only' } })
     const ctx = contextOf(await start($, 'workkit:scout'))
     expect(ctx).toContain('scout only')
     expect(ctx).not.toContain('verifier only')
@@ -34,20 +34,20 @@ describe('classic.SubagentStart: manager:addon', () => {
   })
 
   test('no add-on file: exit 0, no output', async ($, on) => {
-    mkWorld(on, { env: { WORKKIT_USER_DIR: '/w/wh' }, files: { '/w/wh/agents/other.md': 'x' } })
+    mkWorld(on, { env: { WORKKIT_USER_DIR: `${WORLD}/wh` }, files: { [`${WORLD}/wh/agents/other.md`]: 'x' } })
     expect(contextOf(await start($, 'workkit:verifier'))).toBe('')
   })
 
   for (const type of ['Explore', 'verifier', 'other-plugin:verifier']) {
     test(`agent_type ${type} gets nothing, even with a matching file`, async ($, on) => {
-      mkWorld(on, { env: { WORKKIT_USER_DIR: '/w/wh' }, files: { '/w/wh/agents/verifier.md': 'must not leak' } })
+      mkWorld(on, { env: { WORKKIT_USER_DIR: `${WORLD}/wh` }, files: { [`${WORLD}/wh/agents/verifier.md`]: 'must not leak' } })
       expect(contextOf(await start($, type))).toBe('')
     })
   }
 
   test('an unreadable add-on exits non-zero naming the file: the agent runs as shipped', async ($, on) => {
-    const file = '/w/wh/agents/verifier.md'
-    mkWorld(on, { env: { WORKKIT_USER_DIR: '/w/wh' }, files: { [file]: 'locked away' }, unreadable: [file] })
+    const file = `${WORLD}/wh/agents/verifier.md`
+    mkWorld(on, { env: { WORKKIT_USER_DIR: `${WORLD}/wh` }, files: { [file]: 'locked away' }, unreadable: [file] })
     const r = await start($, 'workkit:verifier')
     expect(contextOf(r)).not.toContain('locked away')
     expect(r.block).toBeUndefined()
@@ -65,8 +65,8 @@ describe('classic.SubagentStart: manager:addon', () => {
 
 // The repo's committed .workkit/agents/<name>.md, tried before the machine's agents/<name>.md.
 const REPO_ADDON = `${REPO}/.workkit/agents/verifier.md`
-const MACHINE_ADDON = '/w/wh/agents/verifier.md'
-const WH = { WORKKIT_USER_DIR: '/w/wh' }
+const MACHINE_ADDON = `${WORLD}/wh/agents/verifier.md`
+const WH = { WORKKIT_USER_DIR: `${WORLD}/wh` }
 
 describe('classic.SubagentStart: manager:addon, the repo layer', () => {
   test("a repo add-on and a machine add-on: the repo file's text under its header, none of the machine's", async ($, on) => {

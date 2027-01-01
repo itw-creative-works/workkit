@@ -2,7 +2,7 @@
  * The world the `workkit supervise` and `workkit watch` suites share: a scratch
  * repo that ignores `.workkit/` on a scratch machine, the fake commands beyond
  * ./supervise.js's, and the one command called the way the workkit-cli suites do.
- * Consumers: test/scripts/supervise.test.js, watch.test.js and script-shell-detached.test.js.
+ * Consumers: test/scripts/supervise.test.js, watch.test.js, script-shell-detached.test.js and detach.test.js.
  */
 
 const fs = require('fs');

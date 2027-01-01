@@ -16,8 +16,9 @@ const { spawn, spawnSync } = require('./run');
 const { readOrNull } = require('./read');
 const { pidAlive } = require('./proc-state');
 const {
-  exitOf, startFailed, notRunnable, END_SIGNALS,
+  exitOf, startFailed, notRunnable, END_SIGNALS, keepAwake,
 } = require('./detach');
+const { writeErr } = require('./say');
 const { writeWhole } = require('./write');
 const { removeHeld } = require('./held');
 const { colorOn } = require('./voice');
@@ -287,18 +288,18 @@ const samePath = (a, b) => {
 };
 
 /**
- * <argv> under a supervisor already, on stdout and in <log>, <lock> held and
- * marked `foreground` (WORKKIT_RUN_LOCK) and ended as a detached run ends; under
- * WORKKIT_RUN_LOCK itself it runs bare. A HUP, INT or TERM is the command's: this
- * process never ends before it, and always writes the done file and the record.
+ * <argv> under a supervisor already, or typed at a terminal, on stdout and in <log>, <lock> held and marked
+ * `foreground` (WORKKIT_RUN_LOCK) and ended as a detached run ends; under WORKKIT_RUN_LOCK itself it runs bare. A HUP,
+ * INT or TERM is the command's: this process never ends before it, and always writes the done file and the record.
  * @param {string} log
  * @param {string} lock
  * @param {string[]} argv
- * @param {{onTaken?: function(): Promise<void>, terminal?: (string|null)}} [options] `onTaken` run once the lock is taken, before the log is written;
- *   `terminal` a prefix that keeps the command on this process's own stdio, untee'd, its log a note and `<terminal>: exit <code>`
+ * @param {{onTaken?: function(): Promise<void>, terminal?: (string|null), what?: (string|null)}} [options] `onTaken` run once the lock is taken, before the log is written;
+ *   `terminal` a prefix that keeps the command on this process's own stdio, untee'd, its log a note and `<terminal>: exit <code>`;
+ *   `what` the words of a hold that keeps the computer awake from the take to the record (keepAwake, lib/detach.js), none where a supervisor above holds
  * @returns {Promise<{rc: number, code: (number|null), held?: number}>} the command's code, or 3 with a live holder's pid, or 1 when the lock cannot be made
  */
-const runForeground = async (log, lock, argv, { onTaken = async () => {}, terminal = null } = {}) => {
+const runForeground = async (log, lock, argv, { onTaken = async () => {}, terminal = null, what = null } = {}) => {
   const enclosing = process.env.WORKKIT_RUN_LOCK || '';
   for (const signal of END_SIGNALS) process.on(signal, () => {});
   if (samePath(lock, enclosing)) {
@@ -310,6 +311,7 @@ const runForeground = async (log, lock, argv, { onTaken = async () => {}, termin
   // Before the pid, so no watch reads this lock unmarked: no supervisor reads its end file.
   fs.writeFileSync(path.join(lock, 'foreground'), `${enclosing}\n`);
   writePid(lock, process.pid);
+  const letSleep = what === null ? () => {} : keepAwake(what, (line) => writeErr(`${line}\n`));
   await onTaken();
   try {
     fs.mkdirSync(path.dirname(log), { recursive: true });
@@ -318,6 +320,7 @@ const runForeground = async (log, lock, argv, { onTaken = async () => {}, termin
   if (terminal !== null) writeWhole(log, `${offLogLine(`${terminal}:`)}${terminal}: exit ${rc}\n`);
   writeWhole(path.join(lock, 'done'), `${rc}\n`);
   leaveRecord(lock, process.pid, rc);
+  letSleep();
   await dropRunLock(lock, process.pid);
   return { rc, code: rc };
 };

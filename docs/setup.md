@@ -269,6 +269,7 @@ claude plugin install workkit@workkit
   - `cloud/` holds the address and the token `workkit setup --cloud-tests` keeps, readable by you alone.
   - `scheduled/` holds, on Windows, the copy of the task file the installer registered, its "installed" mark ([`jobs/README.md`](../jobs/README.md#install)).
   - `logs/` holds the last run of `workkit setup`, `update`, `doctor` and `publish`, one plain file each (`setup.log` and so on), ending `workkit <command>: exit <code>`; the terminal shows the same run in color. The daily cleanup's is `leftovers.log`. The token mint and the GitHub sign-in show on the terminal, or on an agent's call's own output, never in a log.
+    - `awake.log` has a line for each program that began or stopped keeping this computer awake; the list itself is in `awake/`, which `workkit awake` prints.
   - `morning.d/` is yours too: every executable `*.sh` in it is the 9am job's sixth step, run in name order ([`jobs/README.md`](../jobs/README.md#the-morning-on-this-machine)).
 - The full rules for this global layer: [`project-state.md`](project-state.md) § The global layer.
 

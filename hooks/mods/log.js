@@ -1,7 +1,8 @@
 /**
  * hooks/mods/log.js: the hooks log's path, its line and its cap (docs/hooks.md
  * § The hooks log), the machine folder it lives in, the kit's engine folder, and its
- * addresses under the home: its cache folder, the Windows script shell, the roster file.
+ * addresses under the home: its cache folder, the Windows script shell, the roster file,
+ * the keep-awake manager's log.
  */
 
 import { rowsOf } from './text.js';
@@ -120,14 +121,32 @@ export function logLine(iso, hook, event, sid, cwd, verdict) {
 }
 
 /**
+ * The keep-awake manager's log in the machine folder <dir>, its one spelling: `<dir>/logs/awake.log`.
+ * @param {string} dir the machine folder
+ * @returns {string}
+ */
+export function awakeLog(dir) {
+  return `${dir}/logs/awake.log`;
+}
+
+/**
+ * A log cut to its newest 5,000 lines; a shorter one as it stands.
+ * @param {string} text the log
+ * @returns {string}
+ */
+export function cutLog(text) {
+  const rows = rowsOf(text);
+  return rows.length <= LOG_KEEP_LINES ? text : `${rows.slice(-LOG_KEEP_LINES).join('\n')}\n`;
+}
+
+/**
  * The log after `lines` are added: a log past 10,000 lines is first cut to its
- * last 5,000.
+ * last 5,000 (cutLog).
  * @param {string} text the log as it stands, '' when there is none
  * @param {string} lines the lines to add, each ending in a newline
  * @returns {string}
  */
 export function appendLog(text, lines) {
   const count = (text.match(/\n/g) ?? []).length;
-  if (count <= LOG_MAX_LINES) return `${text}${lines}`;
-  return `${rowsOf(text).slice(-LOG_KEEP_LINES).join('\n')}\n${lines}`;
+  return `${count <= LOG_MAX_LINES ? text : cutLog(text)}${lines}`;
 }

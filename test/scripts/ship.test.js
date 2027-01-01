@@ -1,14 +1,15 @@
 // Tests for workflow/ship/ship.js (`workkit ship [<stage>]`), the whole ship as one program,
 // on the default branch: each stage up to the one named, every stage's hooks where its work
-// happens, the release wait, the owner's word (the preflight's stageCovered beside the guard's verdicts), and the
-// detached body. Each case runs the program in its own world (test/lib/ship-world.js), reading back the order file
-// the hooks, the root test and the fake gh append to, the bare origin, and the session's ship pass.
+// happens, the release wait, the owner's word (the preflight's stageCovered beside the guard's verdicts), the
+// detached body, and a ship typed at a terminal, its keep-awake hold and its end once that terminal is gone. Each
+// case runs the program in its own world (test/lib/ship-world.js), reading back the order file the hooks, the root
+// test and the fake gh append to, the bare origin, and the session's ship pass.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, SPAWN_TIMEOUT,
+  describe, test, alive, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, shellPath, skipWithoutModes, stubToolJs,
@@ -21,8 +22,17 @@ const {
 const {
   heldLines, recordLines, recordOf, passFile, lockPass, OPENS,
 } = require('../lib/ship-pass');
+const {
+  skipWithoutKeeper, mkWorld: awakeWorld, idsIn, recordOf: recordOfHold, psRows,
+} = require('../lib/awake-world');
+const { reap } = require('../lib/supervise');
+const { repoMarkerPath } = require('../lib/suite-record');
+const { atTerminal, startAtTerminal, NO_TERMINAL } = require('../lib/terminal');
 const { mods } = require('../lib/mods-inputs');
 const { NOT_FOUND } = require('../lib/issues-read-answers');
+
+// The command, for a ship typed as a person types it.
+const CLI = path.join(KIT, 'workflow', 'workkit.js');
 
 // A hook noting `<name> <HEAD's sha>`, so a case sees which commit it ran around.
 const atHead = (w, name) => w.note(`"${name} $(git rev-parse HEAD)"`);
@@ -444,6 +454,96 @@ describe('ship: failures and running', () => {
     const log = path.join(rootOf(w), '.workkit', 'logs', 'ship.log');
     assert.ok(all.includes(`ship: the ship did not finish, so there is no answer; its output is in ${log}`), `the line naming the log, got: ${JSON.stringify(all)}`);
     assert.doesNotMatch(shipLog(w), /^ship: exit /m, 'the log holds no exit line');
+  });
+});
+
+describe('ship: typed at a terminal, on the list of what keeps the computer awake', { skip: NO_TERMINAL || skipWithoutKeeper() }, () => {
+  /** <pids> and every process below them. */
+  const treeOf = (pids) => {
+    const rows = psRows('-A');
+    const all = new Set(pids);
+    for (const pid of all) for (const row of rows) if (row.ppid === pid) all.add(row.pid);
+    return all;
+  };
+
+  /**
+   * A ship world with a commit to push and a deploy script, its env on the keep-awake world's machine folder, which gets
+   * its pass and its work marker. `held(stage)` types the ship, its <event> hook waiting, and answers once that hook
+   * waits and the ship's hold is on the list; `left()` is each of its programs that still runs, ended with the case.
+   */
+  const typedWorld = (t, event = null) => {
+    let call = null;
+    let noted = new Set();
+    // One whose terminal went away is below nobody any more, so a look goes on from those of the look before.
+    const note = () => { noted = treeOf([call.pid, ...noted]); };
+    const left = () => [...noted].filter(alive);
+    // Ahead of the keep-awake world's own end, so a ship that a red run left asks for no new hold meanwhile.
+    t.after(async () => {
+      if (call === null) return;
+      note();
+      reap(...left());
+      await call.end('SIGKILL');
+    });
+    const w = mkShipWorld({
+      hooks: (g) => (event === null ? {} : { [event]: [gateHook(g, 'held')] }), work: ['fix(ship): a thing\n\nFixes #5'], scripts: { deploy: 'node mark.js deploy' },
+    });
+    const awake = awakeWorld(t);
+    fs.cpSync(w.workflowHome, awake.userDir, { recursive: true });
+    const { WORKKIT_USER_DIR, WORKKIT_AWAKE, WORKKIT_AWAKE_INTERVAL } = awake.env;
+    const opts = { cwd: w.repo, env: { ...w.env, WORKKIT_USER_DIR, WORKKIT_AWAKE, WORKKIT_AWAKE_INTERVAL } };
+    const holds = () => idsIn(awake).map((id) => recordOfHold(awake, id).what);
+    const held = async (stage) => {
+      call = startAtTerminal(CLI, ['ship', stage], opts);
+      await t.waitFor(() => assert.strictEqual(orderOf(w, 'held').length, 1, `the body never reached its ${event}, got: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
+      await t.waitFor(() => assert.deepStrictEqual(holds(), [`Ship in ${path.basename(w.repo)}`], `the ship's hold is on the list, got: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
+      note();
+      return call;
+    };
+    return {
+      w, awake, opts, holds, held, left,
+    };
+  };
+
+  test('its one hold, "Ship in <folder>", is on the list while the body runs, and off it once the ship ended', async (t) => {
+    const { w, holds, held } = typedWorld(t, 'beforeShip');
+    const call = await held('push');
+    openGate(w, 'held');
+    const { status } = await call.done;
+    assert.strictEqual(status, 0, `the ship ends 0, got: ${call.output()}`);
+    await t.waitFor(() => assert.deepStrictEqual(holds(), [], 'the hold left the list'), { timeout: SPAWN_TIMEOUT });
+  });
+
+  // The second has a step next that prints nothing before it starts npm.
+  for (const [stage, event] of [['push', 'beforeShip'], ['deploy', 'beforeDeploy']]) {
+    test(`\`workkit ship ${stage}\` whose terminal goes away while ${event} waits: it ends by itself, its code recorded, its hold and its lock gone, and the same call again ends the ship`, async (t) => {
+      const {
+        w, awake, opts, holds, held, left,
+      } = typedWorld(t, event);
+      const call = await held(stage);
+      // The terminal goes with the `expect` that holds it.
+      await call.end('SIGKILL');
+      openGate(w, 'held');
+      await t.waitFor(() => assert.deepStrictEqual(left(), [], `programs of the ship still run, log: ${shipLog(w)}`), { timeout: SPAWN_TIMEOUT });
+      assert.match(shipLog(w), /^ship: exit 141$/m, 'the code of a program nobody reads any more');
+      assert.deepStrictEqual(holds(), [], 'the hold left the list');
+      assert.strictEqual(fs.existsSync(repoMarkerPath(awake.userDir, 'claude-ship-lock', w.repo)), false, 'the lock is gone');
+      assert.deepStrictEqual(orderOf(w, 'deploy'), [], 'no deploy began');
+      const again = atTerminal(CLI, ['ship', stage], opts);
+      assert.strictEqual(again.status, 0, `the same call ends 0, got: ${again.stdout}`);
+      assert.strictEqual(originHas(w, 'main'), headOf(w), 'the commit is pushed');
+      assert.deepStrictEqual(orderOf(w, 'deploy'), stage === 'deploy' ? ['deploy'] : [], 'the deploy ran once, where it was asked for');
+    });
+  }
+
+  test('an ask that fails, a plain file in the list\'s place: one line at the terminal gives the reason, and the ship runs to its end', (t) => {
+    const { w, awake, opts } = typedWorld(t);
+    fs.writeFileSync(awake.awake, '');
+    const { status, stdout } = atTerminal(CLI, ['ship', 'push'], opts);
+    assert.strictEqual(status, 0, `the ship ends 0, got: ${stdout}`);
+    assert.strictEqual(originHas(w, 'main'), headOf(w), 'the commit was pushed');
+    const said = stdout.split(/\r?\n/).filter((line) => /^detach: the computer may sleep during the run \(could not write the keep-awake list .+\)$/.test(line));
+    // The CI watch below the ship asks for itself, and its line is the same.
+    assert.strictEqual(said.length, 2, `the ship's line and the CI watch's, got: ${stdout}`);
   });
 });
 

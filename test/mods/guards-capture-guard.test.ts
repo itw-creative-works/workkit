@@ -6,10 +6,10 @@
 // The guard on its boolean is test/hooks/capture-guard/bash-path.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, hooksLog, TOOL_SPY, REPO, HOME, REPO_SHA1, bash, denyOf } from '../lib/mod-world.ts'
+import { mkWorld, hooksLog, TOOL_SPY, WORLD, REPO, HOME, REPO_SHA1, bash, denyOf } from '../lib/mod-world.ts'
 
 const NOW = 1800000000000
-const TMPDIR = '/w/tmp'
+const TMPDIR = `${WORLD}/tmp`
 const REPO_MARKER = `${HOME}/.workkit/markers/claude-triage-marker/${REPO_SHA1}`
 
 const verdicts = (w: any) => hooksLog(w).filter((l: any) => l.hook === 'safety:capture-guard').map((l: any) => l.verdict)

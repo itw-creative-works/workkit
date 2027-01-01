@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('./run');
 const { writeErr, writeOut, drained } = require('./say');
+const { isClosedPipe } = require('./closed-pipe');
 const { skip } = require('./voice');
 const { openDevice } = require('./spin');
 const { nativePath } = require('./platform');
@@ -173,7 +174,7 @@ const relay = (from, write, rawFd) => {
     try {
       write(bytes);
     } catch (err) {
-      if (err.code !== 'EPIPE') throw err;
+      if (!isClosedPipe(err)) throw err;
       open = false;
     }
   };

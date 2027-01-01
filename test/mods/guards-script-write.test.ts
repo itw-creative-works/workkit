@@ -6,9 +6,9 @@
 // and real shell spellings is test/hooks/script-write.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, contextOf, hooksLog, kitLogs, REPO, PLAIN, SID, OPTED_IN } from '../lib/mod-world.ts'
+import { mkWorld, contextOf, hooksLog, kitLogs, WORLD, REPO, PLAIN, SID, OPTED_IN } from '../lib/mod-world.ts'
 
-const OTHER = '/w/other'
+const OTHER = `${WORLD}/other`
 const LINK = '[#4](https://github.com/o/r/issues/4)'
 const DOC = `# Changelog\n\n## [Unreleased]\n\n### Added\n\n- ${LINK} - A good entry.\n`
 const BAD = `${DOC}\n- An entry with no issue link.\n`

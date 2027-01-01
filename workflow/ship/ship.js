@@ -40,6 +40,7 @@ const {
   repoRoot, headSha, currentBranch, gitIn, gitLine, ignored,
 } = require('../lib/git');
 const { participatingRoot } = require('../lib/settings');
+const { askTerminals } = require('../lib/closed-pipe');
 const { unreadPathStop } = require('../lib/platform');
 const { sayAs, endOf } = require('../lib/say');
 const { stdinText } = require('../lib/stdin');
@@ -133,6 +134,8 @@ const between = async (ctx, stage, { key, version = null, write }) => {
     say(`a ${eventName('before', stage)} hook failed; nothing was ${DONE[stage]}`);
     return 1;
   }
+  // A write may start npm before it prints a line, and npm waits for ever on a terminal that went away.
+  askTerminals();
   const done = await write();
   return done === null ? 1 : after(ctx, stage, done.key, version, done.what);
 };
@@ -471,7 +474,8 @@ const body = async (inputs) => {
 /**
  * The call: its inputs and message read, then the body detached, or at a terminal
  * in the foreground on the terminal's own streams (runForeground's `terminal`), for
- * npm's one-time password and a deploy script, under the repo's one ship lock.
+ * npm's one-time password and a deploy script, under the repo's one ship lock. Either way
+ * the computer is kept awake until the body's code is recorded.
  * @param {string[]} argv
  * @returns {Promise<number>} the exit code
  */
@@ -497,7 +501,7 @@ const main = async (argv) => {
     say(err.message);
     return 1;
   }
-  const { log, lock } = paths;
+  const { log, lock, what } = paths;
   // The inputs travel in a file: a long message passes no system's argument limit.
   const inputsDir = ownedFolder('workkit-ship-');
   fs.writeFileSync(path.join(inputsDir, 'inputs.json'), JSON.stringify(inputs));
@@ -505,10 +509,8 @@ const main = async (argv) => {
   let done;
   try {
     done = process.stdout.isTTY || process.stderr.isTTY
-      ? await runForeground(log, lock, bodyArgv, { terminal: 'ship' })
-      : await run({
-        log, lock, root: null, argv: bodyArgv,
-      });
+      ? await runForeground(log, lock, bodyArgv, { terminal: 'ship', what })
+      : await run({ ...paths, root: null, argv: bodyArgv });
   } finally {
     // The body removes the folder once read; one that never started, or died first, leaves it here.
     fs.rmSync(inputsDir, { recursive: true, force: true });

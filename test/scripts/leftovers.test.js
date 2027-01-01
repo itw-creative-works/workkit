@@ -453,9 +453,9 @@ describe('leftovers: the rest of the machine', () => {
     assert.deepStrictEqual(left(dead, live), [live], 'its process is gone, so nobody finishes that write');
   });
 
-  test('in the machine folder, its logs and the two folders that hold a secret, a killed write\'s temp file goes and the file beside it stays', () => {
+  test('in the machine folder, its logs, the two folders that hold a secret, the keep-awake folder and its list, a killed write\'s temp file goes and the file beside it stays', () => {
     const w = mkWorld();
-    const [cut, kept] = [`x.json.tmp.${deadPid()}`, 'x.json'].map((name) => ['', 'logs', 'identity', 'cloud'].map((dir) => {
+    const [cut, kept] = [`x.json.tmp.${deadPid()}`, 'x.json'].map((name) => ['', 'logs', 'identity', 'cloud', 'awake', path.join('awake', 'holds')].map((dir) => {
       fs.mkdirSync(path.join(w.workflowHome, dir), { recursive: true });
       return agedFile(path.join(w.workflowHome, dir, name), 2);
     }));

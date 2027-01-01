@@ -1,7 +1,7 @@
 // Tests for workflow/lib/runs.js's run, which takes a run's lock, launches, attaches and ends it,
 // called in a node of its own as the script shell calls it: a free lock, the take's judge (a run
 // that is over, a live holder, a launch under way, a removal under way), two takers on one lock, a
-// launch that fails, a signal before the pid, an end that fails, a run under a supervisor already,
+// launch that fails, the words that name it, a signal before the pid, an end that fails, a run under a supervisor already,
 // a painted and a plain view whose reader goes away, and the supervisor's parent. Then attach.js's
 // attach to a run that ended without its code, and run-lock.js's end request,
 // drop, end and the record it leaves beside the lock.
@@ -272,6 +272,22 @@ describe('runs.js run: a launch that fails', () => {
     assert.strictEqual(answers.code ?? null, null, 'no code: the runner failed, not the command');
     assert.strictEqual(holding(lock), null, 'the lock was retired');
     assert.strictEqual(runOn(lock, 'process.exit(6)', { env }).res.status, 6, 'the next run takes the lock with its own code');
+  });
+});
+
+describe('runs.js run: the words that name the run', () => {
+  test('words handed to run reach the supervisor as --what, before the command; with none handed there is no --what', () => {
+    const dir = mkTmp('runs-what-');
+    const seen = path.join(dir, 'argv.json');
+    // A launch that keeps what it was handed and starts nothing, so run ends at once.
+    const launch = `(args) => { require('fs').writeFileSync(${jsPath(seen)}, JSON.stringify(args)); return { code: 1 }; }`;
+    const flagsOf = (words) => {
+      runUnder({ ...runJob(dir, 'process.exit(0)'), ...words }, { env: envOf(), launch });
+      const args = JSON.parse(read(seen));
+      return args.slice(2, args.indexOf('--'));
+    };
+    assert.deepStrictEqual(flagsOf({ what: 'Test run in shop' }), ['--what', 'Test run in shop'], 'the words handed');
+    assert.deepStrictEqual(flagsOf({}), [], 'none handed');
   });
 });
 

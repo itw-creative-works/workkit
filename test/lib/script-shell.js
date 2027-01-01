@@ -7,7 +7,7 @@
  * env a `workkit` verb runs npm under (wiredNpmEnv). The wrapper is also started
  * with no npm, over the call npm would make (npmCall, asNpm, testCall).
  * Consumers: test/scripts/script-shell.test.js, script-shell-deploy.test.js, script-shell-detached.test.js,
- * again.test.js, test-again.test.js, test-resume.test.js, suite-hold.test.js, prove.test.js, git-vars.test.js and workkit-cli/test-verb.test.js.
+ * again.test.js, test-again.test.js, test-resume.test.js, suite-hold.test.js, prove.test.js, git-vars.test.js, workkit-cli/test-verb.test.js and test/lib/awake-world.js.
  */
 
 const fs = require('fs');

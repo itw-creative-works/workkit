@@ -5,7 +5,7 @@
  * gh's hosts file and the repo a gh call acts on, a Bash call's commands, the write a command makes and whether
  * an engine fs refusal means a path is not there; whether the owner passes hold an order of his, the read of the open
  * issues at `status:building`, whether a file is generated, a test file or code, and whose words a prompt is,
- * each answered by the kit's own rule. A plugin that lists `workkit@workkit` under
+ * each answered by the kit's own rule; and the ask that keeps the computer awake. A plugin that lists `workkit@workkit` under
  * `dependencies` gets this file laid into its `.claude-plugin/types/workkit/`.
  */
 
@@ -107,11 +107,40 @@ export type WorkkitRun = {
 };
 
 /**
+ * One hold on the computer's keep-awake list. It ends when it is let go, when the program that asked ends (for a plugin's
+ * ask, Claude Code), and at whichever end of its own it names, `until` or `quiet`.
+ */
+export type WorkkitHold = {
+  /** Its name on the list, of letters, digits, `.`, `_` and `-`; the same id asked again is the same hold. */
+  id: string;
+  /** What holds the computer awake, in words a person reads. */
+  what: string;
+  /** When it ends, in milliseconds since the epoch. */
+  until?: number;
+  /** It ends once none of these files changed for that many minutes, a folder counting by its newest file. */
+  quiet?: { paths: string[]; minutes: number };
+  /** The screen stays on too. */
+  screen?: boolean;
+  /** On mains power a sleep that is not idle sleep is refused too. Windows has no such call and ignores it. */
+  strict?: boolean;
+};
+
+/** What an ask to stay awake answers. */
+export type WorkkitHeld = {
+  /** Whether the holds are on the list, with a manager running or started. */
+  held: boolean;
+  /** Whether this system can hold at all; false with the ask turned off (`WORKKIT_AWAKE=off`) too. */
+  isSupported: boolean;
+  /** Why the holds are not held, as a line for a person; null when they are, or when nothing here can hold. */
+  why: string | null;
+};
+
+/**
  * The noun: every method one plain-data argument and its answer: a string (`ghRepo`, `workFolderOf` and `codeFamily`
  * also null, `runSaid`, `placeAt`), a boolean (`stagesCall`, `gone`, `orderCovers`, `runFailed`, `testName`, `testPath`,
  * `parked`, `ownerOrigin`, `ownerPrompt`), word lists (`commandsIn`, `buildingRead`), a list of writes (`writesOf`), or an
- * object (`buildingIssues` also null, `generatedReads`, `generated`, `runRead`, `runThrown`, `placeReads`, `place`). The
- * one that runs a program itself, `runBeside`, answers a stream.
+ * object (`buildingIssues` also null, `generatedReads`, `generated`, `runRead`, `runThrown`, `placeReads`, `place`,
+ * `holdAwake`), nothing for `letSleep`. The one that runs a caller's program, `runBeside`, answers a stream.
  */
 export type Workkit = {
   /** The temp folder the kit keeps per-session files under. */
@@ -213,6 +242,13 @@ export type Workkit = {
    * `$.process.run` or a plain noun call still goes, one left running after its hook too, and never for a stream.
    */
   runBeside: (input: { argv: string[]; cwd?: string; env?: Record<string, string>; timeoutMs?: number }) => AsyncGenerator<never, WorkkitRun> & { readonly result: Promise<WorkkitRun> };
+  /**
+   * Keeps the computer awake for as long as the holds stand, all of them asked at once. Holds that stand already, each with
+   * the same `until`, cost a few file reads and start no program, so a caller asks again as often as it likes.
+   */
+  holdAwake: (input: { holds: WorkkitHold[] }) => Promise<WorkkitHeld>;
+  /** Lets go each of these holds that is there, starting no program; it rejects for one it could not let go. */
+  letSleep: (input: { ids: string[] }) => Promise<void>;
   /** Whether a path's name is a test file's (`*.test.*`, `*.spec.*`, `*_test.*`). */
   testName: (input: { path: string }) => Promise<boolean>;
   /** Whether a path is a test file: a test name, or a file under a `test/`, `tests/` or `__tests__/` folder. */

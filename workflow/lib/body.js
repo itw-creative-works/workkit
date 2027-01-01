@@ -11,6 +11,7 @@ const fs = require('fs');
 const { signalCode, END_SIGNALS } = require('./detach');
 const { lastLines } = require('./attach');
 const { readOrNull } = require('./read');
+const { isClosedPipe } = require('./closed-pipe');
 const { chomp } = require('../../hooks/mods/text.js');
 
 /**
@@ -30,6 +31,15 @@ const endTraps = () => {
   return { stop: stop.signal, code: () => signalled };
 };
 
+/** A body's last line on stdout: a typed ship's reader or terminal may be gone, so then its code stands with nothing said. */
+const sayLast = (line) => {
+  try {
+    fs.writeSync(1, line);
+  } catch (err) {
+    if (!isClosedPipe(err)) throw err;
+  }
+};
+
 /**
  * Set a body's end. A signal ends nothing at once: the body ends as it would,
  * with the first signal's code (129, 130, 143), so it never ends before its
@@ -46,7 +56,7 @@ const bodyEnd = (prefix, cleanup = () => {}) => {
     try {
       cleanup();
     } finally {
-      fs.writeSync(1, `${prefix}: exit ${process.exitCode ?? code}\n`);
+      sayLast(`${prefix}: exit ${process.exitCode ?? code}\n`);
     }
   });
   return traps.stop;

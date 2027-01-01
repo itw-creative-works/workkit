@@ -8,7 +8,7 @@
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
   mkWorld, managerStop, passRequests, contextOf, hooksLog, row, issueLink, readerReply, planBatch, planIssue,
-  HOME, REPO, SID, MODELS, OPTED_OUT,
+  WORLD, HOME, REPO, SID, MODELS, OPTED_OUT,
 } from '../lib/mod-world.ts'
 import { BATCH_LIST, batchList, heldFolder, planFile } from '../lib/mod-batch.ts'
 import { PASS_FILES, heldLines as held } from '../lib/mod-passes.ts'
@@ -22,7 +22,7 @@ const openedLines = (w: any) => w.logs.filter((l: string) => l.startsWith('safet
 const gitConfig = (slug: string) => `[remote "origin"]\n\turl = https://github.com/${slug}.git\n`
 /** The files that put the repo acme/<name> on the roster. */
 const rostered = (name: string) => ({
-  [`${HOME}/.workkit/.repos.json`]: JSON.stringify({ repos: { [`/w/${name}`]: 'enabled' } }), [`/w/${name}/.git/config`]: gitConfig(`acme/${name}`),
+  [`${HOME}/.workkit/.repos.json`]: JSON.stringify({ repos: { [`${WORLD}/${name}`]: 'enabled' } }), [`${WORLD}/${name}/.git/config`]: gitConfig(`acme/${name}`),
 })
 /** The first `n` parts of each line a pass holds, sorted: an ask's number and act at 4, its target at 5. */
 const heads = (w: any, pass: string, n: number) => held(w, pass).map((l) => l.split(' ').slice(0, n).join(' ')).sort()

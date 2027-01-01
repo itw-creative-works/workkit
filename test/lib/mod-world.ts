@@ -1,10 +1,10 @@
 // The world beneath the kit's hooks module for the test/mods/*.test.ts wiring
 // suites: a file tree, git, gh, the engine scripts (the owner-pass program's edits applied in memory), the store (`opts.storeFails` refusing
 // its writes) and the session, each answered from memory through the test kit's `on`. World paths live
-// under /w/; any other path is the kit's own folder, answered from KIT.
+// under WORLD; any other path is the kit's own folder, answered from KIT.
 
 import { mock } from './mod-testing.ts'
-import { MODELS, OPT_IN_SHAPES, DEFAULTS, row, journalText, SID, faultLine } from './mod-fixtures.mjs'
+import { KIT_DRIVE, WORLD, MODELS, OPT_IN_SHAPES, DEFAULTS, row, journalText, SID, faultLine } from './mod-fixtures.mjs'
 import { askEdits, promptEdits } from '../../hooks/mods/owner-pass.js'
 import { workFeedRun } from './mod-work.ts'
 import { ok, touchedGit, commitGit, checkAttr } from './mod-git.ts'
@@ -13,7 +13,7 @@ import { isLook, lookAnswer } from './mod-format.ts'
 import { PASS_PROGRAM, requestOf, feedAnswer, nextRun, answersPrograms } from './mod-programs.ts'
 
 export { feedAnswer, feedRequests, nextAnswer, nextRequests, passRequests } from './mod-programs.ts'
-export { MODELS, OPT_IN_SHAPES, DEFAULTS, row, SESSION_NOW, daysBefore, briefMarker, ghEntry, journalText, planIssue, planBatch, ghView, SID, issueLink, readerReply, BROKEN, faultLine } from './mod-fixtures.mjs'
+export { KIT_DRIVE, WORLD, MODELS, OPT_IN_SHAPES, DEFAULTS, row, SESSION_NOW, daysBefore, briefMarker, ghEntry, journalText, planIssue, planBatch, ghView, SID, issueLink, readerReply, BROKEN, faultLine } from './mod-fixtures.mjs'
 
 // hooks/manager/resources/ladder.json, the fields the module reads; the test
 // environment has no fs and imports no JSON, so the fixture carries its own copy,
@@ -24,9 +24,9 @@ export const LADDER = {
   classes: { scout: 'fast', worker: 'workhorse', verifier: 'workhorse', advisor: 'frontier' },
 }
 
-export const HOME = '/w/home'
-export const REPO = '/w/repo'
-export const PLAIN = '/w/plain'
+export const HOME = `${WORLD}/home`
+export const REPO = `${WORLD}/repo`
+export const PLAIN = `${WORLD}/plain`
 export const OPTED_IN = OPT_IN_SHAPES.current
 export const OPTED_OUT = '{ "enabled": false }\n'
 
@@ -44,24 +44,27 @@ const KIT_DEFAULT: Record<string, string> = {
   'docs/project-state.md': '# project state\n',
 }
 
+// The kit's own folder, in the one spelling a path has here (norm).
+const KIT_ROOT = import.meta.dir.replace(/\\/g, '/').replace(/\/test\/lib$/, '')
+
 // The most bytes one engine read answers.
 const READ_MAX = 4 * 1024 * 1024
 
 // A text's length in bytes, the size the engine's stat and list answer.
 const byteLength = (text: string) => new TextEncoder().encode(text).length
 
-// A Windows path (`C:\repo\x`) is kept under its drive with forward slashes,
-// the spelling git for Windows answers in, so both spellings name one file.
-// On a Mac the engine resolves one under the session folder first, so the
-// drive is found wherever it sits in the path.
+// The one spelling of a path. A Windows path (`C:\repo\x`) is kept under its drive
+// with forward slashes, as git for Windows answers, and one that names no drive is on
+// the kit's, as the engine puts it. On a Mac the engine resolves a Windows path under
+// the session folder first, so the drive is found wherever it sits in the path.
 const DRIVE = /^[A-Za-z]:[\\/]/
 const DRIVE_TAIL = /(?:^|[\\/])([A-Za-z]:[\\/].*)$/
 const norm = (raw: string, cwd: string): string => {
   const p = raw.match(DRIVE_TAIL)?.[1] ?? raw
   if (!DRIVE.test(p) && !p.startsWith('/')) return norm(`${cwd}/${p}`, cwd)
-  const drive = DRIVE.test(p) ? p.slice(0, 2) : ''
+  const drive = DRIVE.test(p) ? p.slice(0, 2) : KIT_DRIVE
   const parts: string[] = []
-  for (const seg of p.slice(drive.length).replace(/\\/g, '/').split('/')) {
+  for (const seg of p.replace(DRIVE, '').replace(/\\/g, '/').split('/')) {
     if (!seg || seg === '.') continue
     if (seg === '..') parts.pop()
     else parts.push(seg)
@@ -149,7 +152,7 @@ export const mkWorld = (on: any, opts: any = {}) => {
     return on ? ok(`${on.tag}\n`) : ok('', 'fatal: No names found, cannot describe anything.\n', 128)
   }
 
-  const inWorld = (p: string) => p.startsWith('/w/') || DRIVE.test(p)
+  const inWorld = (p: string) => p.startsWith(`${WORLD}/`) || (DRIVE.test(p) && !p.startsWith(`${KIT_ROOT}/`))
   const kitRel = (p: string) => {
     if (inWorld(p)) return undefined
     for (const rel of kit.keys()) if (p.endsWith(`/${rel}`)) return rel
@@ -613,8 +616,12 @@ export const agentStop = ($: any, agent: string, live: any[], active = false) =>
 /** A classic stop result's `block` text; null when it did not block. */
 export const blockOf = (r: any) => (typeof r?.block === 'string' ? r.block : null)
 
-/** The SHA-1 of REPO (/w/repo), the key of every marker and cache name REPO has. */
-export const REPO_SHA1 = '2d98e56dc36b7431b8f668bf4d7715c564698d73'
+/** The SHA-1 of a text as lowercase hex, through the Web Crypto the test environment has. */
+export const sha1Of = async (text: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text)))]
+  .map((b) => b.toString(16).padStart(2, '0')).join('')
+
+/** The SHA-1 of REPO, the key of every marker and cache name REPO has. */
+export const REPO_SHA1 = await sha1Of(REPO)
 
 /** REPO's gh journal in the machine's journal folder, keyed by the root's SHA-1: every file there is read after a Bash call. */
 export const GH_JOURNAL = `${HOME}/.workkit/markers/claude-gh-journal/${REPO_SHA1}`

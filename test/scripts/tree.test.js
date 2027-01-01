@@ -1,8 +1,8 @@
 // Tests for workflow/lib/tree.js: treeOf, the processes under a pid by parent,
 // a child in its own session included and an unrelated process left out, each
-// with the processor time it has used so far; and endTreeOf, the one home of the
-// Windows tree end, its Windows arm reached on any machine through its seams, and
-// this machine's own arm ending a live process.
+// with the processor time it has used so far; parentsOf, the processes above one;
+// and endTreeOf, the one home of the Windows tree end, its Windows arm reached on
+// any machine through its seams, and this machine's own arm ending a live process.
 
 const fs = require('fs');
 const path = require('path');
@@ -22,7 +22,7 @@ const { startNeverCollects, childOf } = require('../lib/never-collects');
 
 const LIB = path.join(__dirname, '..', '..', 'workflow', 'lib');
 const TREE = path.join(LIB, 'tree.js');
-const { treeOf, endTreeOf } = require(TREE);
+const { treeOf, parentsOf, endTreeOf } = require(TREE);
 const { ended } = require(path.join(LIB, 'proc-state.js'));
 
 const PLATFORM = path.join(__dirname, '..', 'lib', 'platform.js');
@@ -134,6 +134,18 @@ describe('tree: treeOf', () => {
       reap(...Object.values(pids));
       await handle.end('SIGKILL');
     }
+  });
+});
+
+describe('tree: parentsOf', () => {
+  test('on Windows the processes above one, the nearest first, up to the one a later process took the id of', () => {
+    const world = windowsTables([
+      { pid: 100, ppid: 4, created: at('03:00:09.0000000') },
+      { pid: 200, ppid: 100, created: at('03:00:01.0000000') },
+      { pid: 300, ppid: 200, created: at('03:00:02.0000000') },
+      { pid: 400, ppid: 300, created: at('03:00:03.0000000') },
+    ]);
+    assert.deepStrictEqual(parentsOf(400, { platform: 'win32', run: world.run, systemRoot: SYSTEM_ROOT }), [300, 200], 'never 100, which began after its child');
   });
 });
 

@@ -14,6 +14,8 @@ const {
 } = require('../lib/voice');
 const { nativePath, physicalPath } = require('../lib/platform');
 const { isFile } = require('../lib/lock');
+const { tempOf } = require('../lib/temp');
+const { whileHeld } = require('../lib/held');
 const { chomp } = require('../../hooks/mods/text.js');
 
 // The values npm prints for a script-shell nobody set.
@@ -47,12 +49,44 @@ const scriptShellExeCurrent = (kit) => {
   return source === null || source <= mtimeOf(exe);
 };
 
+/** The old program renamed aside, which Windows allows on one that runs, an overwrite never: its temp name (tempOf), null for none renamed. */
+const movedAside = (out) => {
+  const aside = tempOf(out);
+  try {
+    whileHeld(() => fs.renameSync(out, aside));
+    return aside;
+  } catch {
+    // None there yet, or one that will not move: the new one's rename to its place then fails and says so.
+    return null;
+  }
+};
+
+/**
+ * The built program put at <out> and removed from <built>, in two renames, so npm finds a script shell there but for an
+ * instant. A program still running from the old one (the keep-awake manager's) goes on from it.
+ * @returns {string|null} null once it is there, else why it is not, the old one in its place again
+ */
+const putInPlace = (built, out) => {
+  const aside = movedAside(out);
+  try {
+    whileHeld(() => fs.renameSync(built, out));
+  } catch (err) {
+    if (aside !== null) whileHeld(() => fs.renameSync(aside, out));
+    return err.message;
+  }
+  try {
+    if (aside !== null) fs.rmSync(aside);
+  } catch { /* a program still runs from it, so the daily cleanup takes it (leftTempsIn in lib/leftovers.js) */ }
+  return null;
+};
+
 /**
  * The Windows script shell built with the compiler every Windows ships, when
- * missing or older than its source. The compiler is
+ * missing or older than its source, beside the old one, which stands until the
+ * new one takes its place (putInPlace). The compiler is
  * started directly, every path in its Windows form.
  * @param {object} kit
- * @returns {number} 0 when current or built, 1 after its skip or warning
+ * @returns {number} 0 when current or built, 1 after its skip or warning, the old one as it was
  */
 const scriptShellExe = (kit) => {
   const root = kit.env.SYSTEMROOT || kit.env.SystemRoot || 'C:/Windows';
@@ -63,16 +97,21 @@ const scriptShellExe = (kit) => {
     skip(`npm: no C# compiler at ${nativePath(csc)}, so the Windows script shell cannot be built and script-shell stays unset`);
     return 1;
   }
-  const args = ['-nologo', '-optimize', '-target:exe', `-out:${windowsPath(out)}`, windowsPath(path.join(kit.engine, 'script-shell.cs'))];
+  // No temp name (tempOf): the compiler reads the ending of its output's name, so this one keeps it. The next build
+  // writes over one a killed build left.
+  const built = `${path.dirname(out)}/new-${path.basename(out)}`;
+  const args = ['-nologo', '-optimize', '-target:exe', `-out:${windowsPath(built)}`, windowsPath(path.join(kit.engine, 'script-shell.cs'))];
   try {
     fs.mkdirSync(path.dirname(out), { recursive: true });
   } catch { /* the compile that follows fails and says so */ }
   const res = spawnSync(csc, args, { stdio: 'ignore', env: kit.env, windowsHide: true });
-  if (res.status === 0) {
+  const why = res.status === 0 ? putInPlace(built, out) : `run \`${[csc, ...args].join(' ')}\` to see why`;
+  if (why === null) {
     ok(`npm: built ${nativePath(out)} from script-shell.cs`);
     return 0;
   }
-  warn(`npm: could not build ${nativePath(out)}; run \`${[csc, ...args].join(' ')}\` to see why`);
+  fs.rmSync(built, { force: true });
+  warn(`npm: could not build ${nativePath(out)}; ${why}`);
   return 1;
 };
 

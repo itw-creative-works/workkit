@@ -131,9 +131,10 @@ async function shimCall(argv, env) {
 /**
  * A failure the call did not answer, as one line and 1 (errorStop): a path
  * nativePath could not read is its stop line, any other names gh and the
- * reason, as does a kit whose lib/platform will not load.
+ * reason, as does a kit whose lib/platform will not load. A write nobody reads
+ * any more is 141 with nothing said.
  * @param {*} err
- * @returns {number} 1
+ * @returns {number} 1, or 141 for that write
  */
 function failed(err) {
   const lineOf = (e) => `gh: the workkit shim failed: ${e && e.message ? e.message : String(e)}`;
@@ -148,7 +149,7 @@ function failed(err) {
 }
 
 /**
- * One gh call through the shim; any failure is one line and 1, never a stack.
+ * One gh call through the shim; any failure is failed's answer, never a stack.
  * @param {string[]} argv gh's argv, the verb first
  * @param {object} env the call's variables
  * @returns {Promise<number>} the exit code
