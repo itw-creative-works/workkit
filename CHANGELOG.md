@@ -19,7 +19,6 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#689](../../issues/689) - With `tests.cloud.when` on `busy`, a test run expected to take over 5 minutes goes to the cloud by itself while your computer is busy, and one of over 20 minutes at any time. A file saved while a run gets ready to leave goes along.
 - [#689](../../issues/689) - How long your tests take is kept from a run in the cloud as from one on your computer. So a suite that always went to the cloud and got shorter runs on your computer again.
 - [#704](../../issues/704) - When your tests took over 20 minutes in the last check on GitHub, the next one runs them on several machines at once, so it ends well before its time limit. You set nothing. Every machine runs to its end, so one check shows every red test.
-- (no issue) - One program now keeps your Mac or Windows computer awake for a test run, a ship, or a chat whose plugin asks. `workkit awake` lists what holds it and since when. `workkit help` says how a script of yours joins. On Windows, run `workkit update` once by hand first.
 
 ### Changed
 - [#694](../../issues/694) - Every issue now has one format: the same headings in the same order, and a title of area then problem in 10 words or fewer. Claude cannot file or edit one out of it, and a new chat rewrites up to five it finds in an older shape.
@@ -70,6 +69,11 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#701](../../issues/701) - On a Mac, `workkit prove` and `workkit proof red` no longer turn your Touch ID off. The run's own keychain was named `login`, and macOS tried its empty password on your account. It has a name of its own now.
 - [#700](../../issues/700) - Moving an issue to `status:building` copies your repo once, however many chats are open. Each chat busy at that moment used to copy it, which slowed a Mac for a day. Several moves at once share a copy. No chat gets another's clean-up note. Each open chat needs one `/reload-plugins`.
 - [#700](../../issues/700) - The copies of your repo that `workkit proof red` reads no longer pile up. The daily cleanup removes one nobody claimed an issue on for 7 days, unless an issue of it is being built. `"snapshot": { "keepDays": 30 }` changes the days, and `false` turns that off.
+
+## [0.131.0] - 2026-12-31
+
+### Added
+- (no issue) - One program now keeps your Mac or Windows computer awake for a test run, a ship, or a chat whose plugin asks. `workkit awake` lists what holds it and since when. `workkit help` says how a script of yours joins. On Windows, run `workkit update` once by hand first.
 
 ## [0.130.3] - 2026-12-30
 
