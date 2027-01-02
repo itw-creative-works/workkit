@@ -1408,7 +1408,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
     - The first failure fails the job, exit 1, naming the command.
     - A variable for the later steps is appended to `$GITHUB_ENV`.
     - The kit's CI takes no `uses:` step from a repo: an action's work is a command in one of the two events.
-  - Then it runs `xvfb-run -a npm test` on Linux, plain `npm test` on Windows, when the repo has a test script.
+  - Then it runs `npm test` under `xvfb-run` on Linux, one screen for the whole run, and plain `npm test` on Windows, when the repo has a test script.
   - Its `test` job fans the legs in: it fails unless every leg passed or the scope job answered skip, and it is the one check every caller reports, `checks / test`.
   - The changelog check is a job of its own that runs either way.
 - A repo customizes its CI only through its own `.workkit/settings.json`: `hooks.beforeInstall`, `hooks.afterInstall` and `ci.windows`.

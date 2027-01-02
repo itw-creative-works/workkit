@@ -69,6 +69,7 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#701](../../issues/701) - On a Mac, `workkit prove` and `workkit proof red` no longer turn your Touch ID off. The run's own keychain was named `login`, and macOS tried its empty password on your account. It has a name of its own now.
 - [#700](../../issues/700) - Moving an issue to `status:building` copies your repo once, however many chats are open. Each chat busy at that moment used to copy it, which slowed a Mac for a day. Several moves at once share a copy. No chat gets another's clean-up note. Each open chat needs one `/reload-plugins`.
 - [#700](../../issues/700) - The copies of your repo that `workkit proof red` reads no longer pile up. The daily cleanup removes one nobody claimed an issue on for 7 days, unless an issue of it is being built. `"snapshot": { "keepDays": 30 }` changes the days, and `false` turns that off.
+- [#706](../../issues/706) - On Linux, tests that open and close windows one after the other keep their screen for the whole run, on GitHub and in a cloud session. Before, it started anew as the last window closed, and a program that came just then failed.
 
 ## [0.131.0] - 2026-12-31
 

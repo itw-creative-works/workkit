@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // .github/scripts/ci-test.js [repo] [-- <words>]: ci.yml's test step, from the repo root, for its leg's part, and a cloud
 // session's (workflow/cloud/session.js), which names a package's folder and the words `npm test` gets. With a test script,
-// `xvfb-run -a npm test` (a suite that opens a window runs on Linux), plain `npm test` where xvfb-run is absent, each through a
-// shell on PATH's Node; none is one line and a pass. Whether a push runs it at all is ci.yml's Scope step's to say.
+// `npm test` under `xvfb-run -a` (a suite that opens a window runs on Linux), plain `npm test` where xvfb-run is absent, each
+// through a shell on PATH's Node; none is one line and a pass. Whether a push runs it at all is ci.yml's Scope step's to say.
 
 const path = require('path');
 const { spawnSync } = require('../../workflow/lib/run');
@@ -15,8 +15,12 @@ const { hasTestScript } = require('../../hooks/mods/suite.js');
 const { begin } = require('../../packages/core/test/lib/done-suites.js');
 const { readTimes } = require('./ci-times');
 
+// Without -noreset the screen starts anew as its last window closes, and a program that comes just then finds none. The size
+// is xvfb-run's own, which `-s` takes the place of.
+const SCREEN = '-screen 0 1280x1024x24 -noreset';
+
 // By name through a shell, so npm and the suite it starts are PATH's, never the kit's Node.
-const SUITE = 'if command -v xvfb-run >/dev/null 2>&1; then exec xvfb-run -a npm test "$@"; fi; exec npm test "$@"';
+const SUITE = `if command -v xvfb-run >/dev/null 2>&1; then exec xvfb-run -a -s "${SCREEN}" npm test "$@"; fi; exec npm test "$@"`;
 
 const say = sayAs('ci-test');
 

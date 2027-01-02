@@ -57,13 +57,14 @@ const withTestScript = (code = 0) => ({
 });
 
 // A stand-in, not the real xvfb-run: a Mac has none, and this is the only way to see
-// the wrapper there. It records its argv, then runs the command after `-a`, passing its exit on.
+// the wrapper there. It records its argv, then runs the command after its options, passing its exit on.
 const xvfbStub = (w) => {
   const log = path.join(w.dir, 'xvfb-argv.log');
   stubToolJs(w.bin, 'xvfb-run', [
     recordArgvJs(JSON.stringify(log)),
     'const args = process.argv.slice(2);',
     "if (args[0] === '-a') args.shift();",
+    "if (args[0] === '-s') args.splice(0, 2);",
     `const res = require(${JSON.stringify(RUN_JS)}).spawnSync(args[0], args.slice(1), { stdio: 'inherit' });`,
     'process.exit(res.status === null ? 1 : res.status);',
   ].join('\n'));
@@ -328,12 +329,12 @@ describe('ci-hooks.js: the event', () => {
 });
 
 describe('ci-test.js: the suite', () => {
-  test('a test script with xvfb-run on PATH: the suite runs as xvfb-run -a npm test', () => {
+  test('a test script with xvfb-run on PATH: the suite runs under it, on a screen that outlives its last window', () => {
     const w = mkWorld(withTestScript());
     const xvfb = xvfbStub(w);
     const { code, all } = run(w, 'ci-test.js', { PATH: xvfb.PATH });
     assert.strictEqual(code, 0, `exit 0, got: ${all}`);
-    assert.strictEqual(fmtCalls(xvfb.calls()), fmtCalls([['-a', 'npm', 'test']]), 'the wrapper got -a npm test');
+    assert.strictEqual(fmtCalls(xvfb.calls()), fmtCalls([['-a', '-s', '-screen 0 1280x1024x24 -noreset', 'npm', 'test']]), 'the wrapper got the screen with -noreset');
     assert.strictEqual(w.read('ran.txt'), 'ran', 'and the repo\'s test script ran');
   });
 
